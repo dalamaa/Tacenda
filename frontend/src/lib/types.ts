@@ -2,6 +2,13 @@ export type NetworkMode = "simulator" | "testnet";
 
 export type AuthProvider = "passkey" | "freighter" | "varial";
 
+export type SettlementRail =
+  | "solana"
+  | "base"
+  | "arbitrum"
+  | "bnb"
+  | "stellar";
+
 export interface WalletSession {
   connected: boolean;
   provider: AuthProvider;
@@ -13,10 +20,13 @@ export interface WalletSession {
 export interface MuxedInvoice {
   muxedId: number;
   muxedAddress: string;
+  clientName: string;
+  clientEmail?: string;
+  dueDate: string;
   amountUsdc: number;
   memo: string;
   paid: boolean;
-  paidVia?: "stellar-usdc" | "cctp-base" | "cctp-arbitrum";
+  paidVia?: SettlementRail;
   txHash?: string;
   receiptCommitment: string;
   viewKey: string;
@@ -37,7 +47,7 @@ export interface AuditorProof {
 }
 
 export interface PocketSource {
-  id: "stellar" | "base" | "arbitrum";
+  id: "base" | "arbitrum" | "solana" | "stellar";
   label: string;
   chain: string;
   balanceUsdc: number;
@@ -48,6 +58,7 @@ export interface PocketSource {
 export interface BurnerPaymentReceipt {
   burnerAddress: string;
   merchantAddress: string;
+  destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
   txHash: string;

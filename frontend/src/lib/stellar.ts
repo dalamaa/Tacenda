@@ -1,4 +1,9 @@
-import { AuditorProof, BurnerPaymentReceipt, MuxedInvoice } from "./types";
+import {
+  AuditorProof,
+  BurnerPaymentReceipt,
+  MuxedInvoice,
+  SettlementRail,
+} from "./types";
 
 export const STELLAR_TESTNET_RPC = "https://soroban-testnet.stellar.org";
 export const PRIVATE_SHIELD_CONTRACT_ID =
@@ -49,7 +54,6 @@ export async function sha256Hex(input: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, "0"))
       .join("");
   }
-  // Deterministic fallback for non-browser environments
   let hash = 0;
   for (let i = 0; i < input.length; i++) {
     hash = (hash * 31 + input.charCodeAt(i)) >>> 0;
@@ -96,20 +100,26 @@ export function randomTxHash(): string {
  */
 export async function createMuxedInvoice(params: {
   muxedId: number;
+  clientName: string;
+  clientEmail?: string;
+  dueDate: string;
   amountUsdc: number;
   memo: string;
 }): Promise<MuxedInvoice> {
-  const viewKey = `vk_stellar_${params.muxedId}_${Math.random()
+  const viewKey = `vk_tacenda_${params.muxedId}_${Math.random()
     .toString(36)
     .slice(2, 10)}`;
   const viewKeyHash = await sha256Hex(viewKey);
   const receiptCommitment = await sha256Hex(
-    `receipt:${params.muxedId}:${params.amountUsdc}:${params.memo}`
+    `receipt:${params.muxedId}:${params.clientName}:${params.amountUsdc}:${params.memo}`
   );
 
   return {
     muxedId: params.muxedId,
     muxedAddress: formatMuxedAddress(params.muxedId),
+    clientName: params.clientName || "Client",
+    clientEmail: params.clientEmail || undefined,
+    dueDate: params.dueDate,
     amountUsdc: params.amountUsdc,
     memo: params.memo || "Private Invoice",
     paid: false,
@@ -145,10 +155,12 @@ export async function verifyAuditorViewKey(
 
 /**
  * Calls `burner_pay` on private_shield: atomically unshields exact checkout
- * amount into a one-time ephemeral burner sub-account and pays the merchant.
+ * amount into a one-time ephemeral burner sub-account and pays the merchant
+ * on their chosen destination network via CCTP/intent settlement.
  */
 export async function executeBurnerPay(params: {
   merchantAddress: string;
+  destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
   nonce: number;
@@ -156,6 +168,7 @@ export async function executeBurnerPay(params: {
   return {
     burnerAddress: generateEphemeralBurnerAddress(params.nonce),
     merchantAddress: params.merchantAddress,
+    destinationChain: params.destinationChain,
     totalUsdc: params.totalUsdc,
     sources: params.sources,
     txHash: randomTxHash(),

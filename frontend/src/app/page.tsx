@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight } from "lucide-react";
+import { ArrowDownLeft, ArrowUpRight, Lock } from "lucide-react";
 import { VaultHeader } from "@/components/VaultHeader";
 import { ReceivePrivatelyTab } from "@/components/ReceivePrivatelyTab";
 import { SpendPrivatelyTab } from "@/components/SpendPrivatelyTab";
@@ -10,6 +10,7 @@ import {
   BurnerPaymentReceipt,
   MuxedInvoice,
   NetworkMode,
+  SettlementRail,
   WalletSession,
 } from "@/lib/types";
 import {
@@ -22,13 +23,16 @@ const INITIAL_INVOICES: MuxedInvoice[] = [
   {
     muxedId: 1,
     muxedAddress: formatMuxedAddress(1),
+    clientName: "Kestrel Labs",
+    clientEmail: "ap@kestrellabs.xyz",
+    dueDate: "2026-12-30",
     amountUsdc: 250.0,
     memo: "Q4 Security Audit Retainer",
     paid: true,
-    paidVia: "stellar-usdc",
+    paidVia: "stellar",
     receiptCommitment:
       "8f4e2a1b9c0d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f",
-    viewKey: "vk_stellar_1_demo99a",
+    viewKey: "vk_tacenda_1_demo99a",
     viewKeyHash:
       "0000000000000000000000000000000000000000000000000000000000000000",
     createdAt: "2026-12-25T10:00:00.000Z",
@@ -39,6 +43,7 @@ export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"receive" | "spend">("receive");
   const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
   const [vaultBalanceUsdc, setVaultBalanceUsdc] = useState<number>(250.0);
+  const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
   const [receipts, setReceipts] = useState<BurnerPaymentReceipt[]>([]);
   const [testnetStatus, setTestnetStatus] = useState<TestnetStatus>({
@@ -50,8 +55,7 @@ export default function HomePage() {
   const [session, setSession] = useState<WalletSession>({
     connected: true,
     provider: "passkey",
-    smartAccountAddress:
-      "CB7XPASSKEYSMARTACCOUNT2026STELLARSHIELDPRIVACY777",
+    smartAccountAddress: "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777",
     evmAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
   });
 
@@ -65,8 +69,8 @@ export default function HomePage() {
       provider,
       smartAccountAddress:
         provider === "passkey"
-          ? "CB7XPASSKEYSMARTACCOUNT2026STELLARSHIELDPRIVACY777"
-          : "GDWALLETFALLBACK2026STELLARSHIELDPRIVACY999",
+          ? "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777"
+          : "GDWALLETFALLBACK2026TACENDAPRIVACY999",
       evmAddress: session.evmAddress,
     });
   };
@@ -81,7 +85,7 @@ export default function HomePage() {
 
   const handleInvoicePaid = (
     muxedId: number,
-    paidVia: "stellar-usdc" | "cctp-base" | "cctp-arbitrum",
+    paidVia: SettlementRail,
     txHash: string
   ) => {
     setInvoices((prev) =>
@@ -104,7 +108,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#090A0D]">
+    <div className="min-h-screen bg-[#090A0D] pb-20 md:pb-0">
       <VaultHeader
         session={session}
         onConnect={handleConnect}
@@ -113,11 +117,13 @@ export default function HomePage() {
         networkMode={networkMode}
         onToggleNetworkMode={setNetworkMode}
         testnetStatus={testnetStatus}
+        vaultDecrypted={vaultDecrypted}
+        onToggleVaultDecrypted={() => setVaultDecrypted((prev) => !prev)}
       />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        {/* Segmented Tab Bar */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+        {/* Desktop Segmented Tab Bar */}
+        <div className="mb-6 hidden flex-wrap items-center justify-between gap-4 md:flex">
           <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#111318] p-1">
             <button
               type="button"
@@ -176,6 +182,45 @@ export default function HomePage() {
           />
         )}
       </main>
+
+      {/* Sticky Bottom Mobile Navigation Bar (< md screens, 48px+ touch targets) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-3 border-t border-white/[0.1] bg-[#090A0D]/95 backdrop-blur-md md:hidden"
+      >
+        <button
+          type="button"
+          onClick={() => setActiveTab("receive")}
+          className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+            activeTab === "receive" ? "text-emerald-400" : "text-slate-400"
+          }`}
+        >
+          <ArrowDownLeft className="h-4 w-4" />
+          <span>Receive</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("spend")}
+          className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+            activeTab === "spend" ? "text-sky-400" : "text-slate-400"
+          }`}
+        >
+          <ArrowUpRight className="h-4 w-4" />
+          <span>Spend</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setVaultDecrypted((prev) => !prev)}
+          className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
+            vaultDecrypted ? "text-emerald-400" : "text-slate-400"
+          }`}
+        >
+          <Lock className="h-4 w-4" />
+          <span>
+            {vaultDecrypted ? `$${vaultBalanceUsdc.toFixed(0)}` : "Vault"}
+          </span>
+        </button>
+      </nav>
     </div>
   );
 }
