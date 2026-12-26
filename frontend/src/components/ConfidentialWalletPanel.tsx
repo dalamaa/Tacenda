@@ -20,7 +20,11 @@ import {
 } from "@/lib/confidentialWallet";
 import { stellarTxUrl } from "@/lib/stellar";
 import { NetworkMode, WalletSession } from "@/lib/types";
-import { smartAccountAuthorization } from "@/lib/smartAccountAdapter";
+import {
+  getPasskeyDeploymentEvidence,
+  smartAccountAuthorization,
+  type PasskeyDeploymentEvidence,
+} from "@/lib/smartAccountAdapter";
 
 const RECIPIENT2_ADDRESS = "GBAN6WPUFATGXVZZXMSTA3DYEP52YM3BL2RR57EQTB3LAOSKJT72J6TG";
 
@@ -29,6 +33,8 @@ interface ConfidentialWalletPanelProps {
   networkMode: NetworkMode;
   onBalanceChange: (balanceUsdc: number) => void;
   onRuntimeChange?: (runtime: ConfidentialRuntime | null) => void;
+  onConnectPasskey?: () => Promise<void>;
+  connectionError?: string | null;
 }
 
 function errorText(error: unknown): string {
@@ -50,6 +56,8 @@ export function ConfidentialWalletPanel({
   networkMode,
   onBalanceChange,
   onRuntimeChange,
+  onConnectPasskey,
+  connectionError,
 }: ConfidentialWalletPanelProps) {
   const address = session.smartAccountAddress &&
     (session.smartAccountAddress.startsWith("G") || session.smartAccountAddress.startsWith("C"))
@@ -82,6 +90,8 @@ export function ConfidentialWalletPanel({
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasBackup, setHasBackup] = useState(false);
+  const [deploymentEvidence, setDeploymentEvidence] =
+    useState<PasskeyDeploymentEvidence | null>(null);
 
   useEffect(() => {
     setRuntime(null);
@@ -92,6 +102,22 @@ export function ConfidentialWalletPanel({
     setMessage(null);
     setHasBackup(Boolean(address && hasEncryptedIdentity(address)));
   }, [address, onRuntimeChange]);
+
+  useEffect(() => {
+    setDeploymentEvidence(null);
+    if (!liveSmartAccount || !address) return;
+    let active = true;
+    getPasskeyDeploymentEvidence(address)
+      .then((evidence) => {
+        if (active) setDeploymentEvidence(evidence);
+      })
+      .catch(() => {
+        if (active) setDeploymentEvidence(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [address, liveSmartAccount]);
 
   const confidentialBalance = useMemo(() => {
     if (!snapshot) return "—";
@@ -142,8 +168,8 @@ export function ConfidentialWalletPanel({
       setBackup("");
       setMessage(snapshotMessage(
           prepared.registration
-          ? `Identity registered. The encrypted recovery record stays in this browser; ${liveSmartAccount ? "the passkey smart account authorized the transaction" : "Freighter authorized the transaction"}.`
-          : "Confidential identity recovered and event state verified against the on-chain commitment.",
+          ? `Identity registered. The encrypted recovery record stays in this browser; ${liveSmartAccount ? "the passkey smart account authorized the transaction" : "Freighter authorized the transaction"}.${prepared.admission?.admissionTransactionHash ? ` The C address was admitted on Testnet in ${prepared.admission.admissionTransactionHash}.` : ""}`
+          : `Confidential identity recovered and event state verified against the on-chain commitment.${prepared.admission?.admissionTransactionHash ? ` The C address was admitted on Testnet in ${prepared.admission.admissionTransactionHash}.` : ""}`,
         next,
       ));
     });
@@ -235,6 +261,27 @@ export function ConfidentialWalletPanel({
               Live confidential operations require a real Stellar G-account signer in Live Testnet mode. The Demo Simulator is isolated and cannot submit these operations.
             </p>
           )}
+          {connectionError && (
+            <p className="rounded-md border border-rose-500/25 bg-rose-500/[0.06] p-2 text-[11px] leading-5 text-rose-200">
+              {connectionError}
+            </p>
+          )}
+          {onConnectPasskey && (
+            <button
+              type="button"
+              onClick={() =>
+                run("Setting up passkey…", async () => {
+                  await onConnectPasskey();
+                })
+              }
+              disabled={Boolean(busy)}
+              className="min-h-[40px] rounded-lg bg-emerald-500 px-3.5 py-2 text-xs font-semibold text-slate-950 disabled:opacity-40"
+            >
+              {busy === "Setting up passkey…"
+                ? "Setting up passkey…"
+                : "Set up Passkey Smart Account"}
+            </button>
+          )}
           <details className="pt-1 text-[11px] text-amber-100/70">
             <summary className="cursor-pointer font-medium text-amber-200/90">Why this is separate</summary>
             <p className="mt-1.5 leading-5">
@@ -250,6 +297,16 @@ export function ConfidentialWalletPanel({
               <span>USDC SAC: <span className="font-mono text-slate-300">{shortAddress(CONFIDENTIAL_USDC_SAC)}</span></span>
             </div>
             <p className="mt-2">The confidential identity is separate from the wallet. Its root and event openings are encrypted locally and never sent to Tacenda servers. Passkey authorization controls the C address; it does not make the public funding path unlinkable.</p>
+            {liveSmartAccount && deploymentEvidence && (
+              <details className="mt-2 border-t border-white/[0.08] pt-2">
+                <summary className="cursor-pointer text-slate-300">Verified passkey deployment evidence</summary>
+                <div className="mt-2 space-y-1 font-mono text-[10px] text-slate-500">
+                  <p className="break-all">C address: {deploymentEvidence.address}</p>
+                  <p className="break-all">Deployment transaction: {deploymentEvidence.deploymentTransactionHash}</p>
+                  <p>Creation ledger: {deploymentEvidence.creationLedger}</p>
+                </div>
+              </details>
+            )}
           </div>
 
           {!runtime ? (

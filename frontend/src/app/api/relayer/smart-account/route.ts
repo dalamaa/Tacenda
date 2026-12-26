@@ -7,7 +7,7 @@ import {
   TransactionBuilder,
   rpc,
   xdr,
-} from "@stellar/stellar-sdk";
+} from "../../../../../node_modules/smart-account-kit/node_modules/@stellar/stellar-sdk/lib/esm/index.js";
 
 export const dynamic = "force-dynamic";
 
@@ -35,16 +35,18 @@ function contractAddress(scAddress: xdr.ScAddress): string {
 }
 
 function hostFunctionIsAllowed(func: xdr.HostFunction): boolean {
-  const kind = func.switch().name;
+  const kind = func.type;
   if (kind === "hostFunctionTypeCreateContractV2") {
-    const hash = Buffer.from(func.createContractV2().executable().wasmHash()).toString("hex");
+    const executable = func.createContractV2.executable;
+    if (executable.type !== "contractExecutableWasm") return false;
+    const hash = Buffer.from(executable.wasmHash.toBytes()).toString("hex");
     return hash === SMART_ACCOUNT_WASM_HASH;
   }
   if (kind !== "hostFunctionTypeInvokeContract") return false;
 
-  const call = func.invokeContract();
-  const target = contractAddress(call.contractAddress());
-  const method = call.functionName().toString();
+  const call = func.invokeContract;
+  const target = contractAddress(call.contractAddress);
+  const method = call.functionName.toString();
   if (target === CONFIDENTIAL_TOKEN_ID) return ALLOWED_TOKEN_METHODS.has(method);
   if (target === CCTP_FORWARDER) return method === "mint_and_forward";
   if (target === CCTP_TOKEN_MESSENGER_MINTER) return method === "deposit_for_burn";
@@ -61,12 +63,14 @@ export async function POST(request: Request) {
     return invalid("Testnet fee sponsorship is not configured on this server.", 503);
   }
 
+  let stage = "request validation";
   try {
     const body = (await request.json()) as { func?: unknown; auth?: unknown };
     if (typeof body.func !== "string" || !Array.isArray(body.auth) || body.auth.some((item) => typeof item !== "string")) {
       return invalid("The smart-account relayer requires a host-function XDR and authorization-entry XDRs.");
     }
 
+    stage = "XDR decoding";
     const func = xdr.HostFunction.fromXDR(body.func, "base64");
     const auth = (body.auth as string[]).map((entry) =>
       xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64"),
@@ -77,7 +81,9 @@ export async function POST(request: Request) {
 
     const sponsor = Keypair.fromSecret(sponsorSecret);
     const server = new rpc.Server("https://soroban-testnet.stellar.org");
+    stage = "sponsor account lookup";
     const account = await server.getAccount(sponsor.publicKey());
+    stage = "Testnet transaction simulation";
     const transaction = new TransactionBuilder(account, {
       fee: "100000",
       networkPassphrase: Networks.TESTNET,
@@ -87,6 +93,7 @@ export async function POST(request: Request) {
       .build();
 
     const prepared = await server.prepareTransaction(transaction);
+    stage = "sponsored transaction submission";
     prepared.sign(sponsor);
     const sent = await server.sendTransaction(prepared);
     if (sent.status === "ERROR") {
@@ -95,6 +102,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, hash: sent.hash, status: sent.status });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Smart-account relayer failure.";
-    return invalid(message, 502);
+    return invalid(`Smart-account relayer failed during ${stage}: ${message}`, 502);
   }
 }

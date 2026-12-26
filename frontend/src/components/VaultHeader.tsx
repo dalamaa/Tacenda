@@ -31,7 +31,7 @@ interface VaultHeaderProps {
   onConnect: (
     provider: AuthProvider,
     options?: { chain?: SettlementRail; label?: string }
-  ) => void;
+  ) => void | Promise<void>;
   onDisconnect: () => void;
   vaultBalanceUsdc: number;
   networkMode: NetworkMode;
@@ -101,7 +101,11 @@ export function VaultHeader({
   ) => {
     setModalOpen(false);
     setAssetsOpen(false);
-    onConnect(provider, { chain, label });
+    void Promise.resolve(onConnect(provider, { chain, label })).catch(() => {
+      // The page owns the visible error state. This boundary prevents a
+      // rejected WebAuthn/relayer promise from becoming an unhandled event
+      // error while the picker is closing.
+    });
   };
 
   return (

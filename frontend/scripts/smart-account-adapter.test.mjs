@@ -45,3 +45,39 @@ test("smart-account adapter re-encodes confidential SDK arguments at the XDR bou
   assert.equal(encoded.length, 3);
   assert.match(encoded[2].toXdr("base64"), /^AAAAEAAA/);
 });
+
+test("official SDK17 deployment host XDR survives the fee-only relayer boundary", () => {
+  const deployer = smartAccountSdk.Keypair.random().publicKey();
+  const preimage =
+    smartAccountSdk.xdr.ContractIdPreimage.contractIdPreimageFromAddress(
+      new smartAccountSdk.xdr.ContractIdPreimageFromAddress({
+        address: smartAccountSdk.Address.fromString(deployer).toScAddress(),
+        salt: new Uint8Array(32).fill(9),
+      }),
+    );
+  const func = smartAccountSdk.xdr.HostFunction.hostFunctionTypeCreateContractV2(
+    new smartAccountSdk.xdr.CreateContractArgsV2({
+      contractIdPreimage: preimage,
+      executable: smartAccountSdk.xdr.ContractExecutable.contractExecutableWasm(
+        "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+      ),
+      constructorArgs: [],
+    }),
+  );
+  const funcXdr = func.toXdr("base64");
+
+  // The browser kit and the fee-only route now use the kit's SDK17 XDR class
+  // for the deployment payload. The confidential SDK14 boundary is covered by
+  // the argument test above; it never receives this host-function instance.
+  const decoded = smartAccountSdk.xdr.HostFunction.fromXDR(funcXdr, "base64");
+  const transaction = new smartAccountSdk.TransactionBuilder(
+    new smartAccountSdk.Account(deployer, "0"),
+    { fee: "100000", networkPassphrase: smartAccountSdk.Networks.TESTNET },
+  )
+    .addOperation(smartAccountSdk.Operation.invokeHostFunction({ func: decoded, auth: [] }))
+    .setTimeout(180)
+    .build();
+
+  assert.equal(decoded.toXDR("base64"), funcXdr);
+  assert.ok(transaction.toXDR().length > 0);
+});

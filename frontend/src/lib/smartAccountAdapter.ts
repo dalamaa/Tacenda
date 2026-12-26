@@ -36,6 +36,23 @@ export interface SmartAccountAuthorization {
   kit: SmartAccountKit;
 }
 
+export interface PasskeyDeploymentEvidence {
+  address: string;
+  deploymentTransactionHash: string;
+  creationLedger: number;
+  birthWasmHash: string;
+  deploymentStatus: string;
+}
+
+export interface ConfidentialAdmissionResult {
+  address: string;
+  deploymentTransactionHash: string;
+  creationLedger: number;
+  alreadyAllowed: boolean;
+  admissionTransactionHash?: string;
+  admissionLedger?: number;
+}
+
 let kitInstance: SmartAccountKit | null = null;
 
 export function getSmartAccountKit(): SmartAccountKit {
@@ -64,14 +81,78 @@ export async function createPasskeySmartAccount(): Promise<{
   if (!kit.relayer) {
     throw new Error("Passkey setup is unavailable until the Testnet fee-sponsoring relayer is configured.");
   }
+
+  // A WebAuthn credential is persisted before the kit submits its deployment.
+  // Resume that credential first so a relayer/RPC failure cannot create a
+  // second passkey (or a second predicted C address) on the next click.
+  const pending = await kit.credentials.getPending();
+  const unresolved = pending.filter((credential) =>
+    credential.deploymentStatus === "pending" || credential.deploymentStatus === "failed",
+  );
+  if (pending.some((credential) => credential.deploymentStatus === "occupied")) {
+    throw new Error(
+      "A previous passkey deployment may already occupy its Testnet C address but is not verified locally. Reconnect or inspect that credential before retrying; no new passkey was created.",
+    );
+  }
+  if (unresolved.length > 1) {
+    throw new Error(
+      "Multiple incomplete passkey deployments are stored in this browser. No new credential was created; resolve the existing deployment records before retrying.",
+    );
+  }
+  if (unresolved.length === 1) {
+    const credential = unresolved[0];
+    const wasOnChain = await kit.credentials.sync(credential.credentialId);
+    if (wasOnChain) {
+      throw new Error(
+        "The existing passkey deployment is present on Testnet but its local birth record is incomplete. No duplicate deployment was attempted.",
+      );
+    }
+    const refreshed = (await kit.credentials.getAll()).find(
+      (candidate) => candidate.credentialId === credential.credentialId,
+    );
+    if (refreshed?.deploymentStatus === "occupied") {
+      throw new Error(
+        "A previous passkey deployment occupies its Testnet C address but is not verified locally. No duplicate deployment was attempted.",
+      );
+    }
+    const resumed = await kit.credentials.deploy(credential.credentialId, {
+      autoSubmit: true,
+      forceMethod: "relayer",
+    });
+    if (resumed.submitResult && !resumed.submitResult.success) {
+      throw deploymentFailure(resumed.submitResult);
+    }
+    if (!resumed.submitResult?.success) {
+      throw new Error("Passkey smart-account deployment did not return a submission result.");
+    }
+    const connected = await kit.connectWallet({
+      credentialId: credential.credentialId,
+      contractId: resumed.contractId,
+      prompt: false,
+    });
+    if (!connected) throw new Error("The resumed passkey deployment could not be connected.");
+    return { address: connected.contractId, credentialId: connected.credentialId };
+  }
+
   const result = await kit.createWallet("Tacenda", "Private payments", {
     autoSubmit: true,
     forceMethod: "relayer",
   });
   if (result.submitResult && !result.submitResult.success) {
-    throw new Error(`Passkey smart-account deployment failed: ${result.submitResult.error.message}`);
+    throw deploymentFailure(result.submitResult);
+  }
+  if (!result.submitResult?.success) {
+    throw new Error("Passkey smart-account deployment did not return a submission result.");
   }
   return { address: result.contractId, credentialId: result.credentialId };
+}
+
+function deploymentFailure(result: TransactionResult): Error {
+  if (result.success) return new Error("Unexpected successful deployment failure.");
+  const message = result.error?.message || "The Testnet smart-account deployment failed.";
+  const code = result.error?.code ? ` [kit error ${result.error.code}]` : "";
+  const hash = result.hash ? ` Testnet transaction: ${result.hash}.` : "";
+  return new Error(`Passkey smart-account deployment failed: ${message}${code}${hash}`);
 }
 
 export async function connectPasskeySmartAccount(prompt = true): Promise<{
@@ -82,6 +163,94 @@ export async function connectPasskeySmartAccount(prompt = true): Promise<{
   const result = await kit.connectWallet({ prompt });
   if (!result) throw new Error("No deployed Tacenda passkey smart account was found.");
   return { address: result.contractId, credentialId: result.credentialId };
+}
+
+/**
+ * Reads the immutable deployment facts saved by the official kit. The
+ * credential ID and WebAuthn public key never leave this browser; only the
+ * public C address and its already-confirmed creation transaction are returned.
+ */
+export async function getPasskeyDeploymentEvidence(
+  address: string,
+): Promise<PasskeyDeploymentEvidence> {
+  const kit = getSmartAccountKit();
+  if (kit.contractId !== address) {
+    throw new Error("Reconnect the passkey smart account before reading its deployment record.");
+  }
+  const records = (await kit.credentials.getAll()).filter(
+    (credential) => credential.contractId === address,
+  );
+  if (records.length !== 1) {
+    throw new Error("The browser has no unique deployment record for this passkey smart account.");
+  }
+  const record = records[0];
+  if (
+    record.deploymentStatus !== "deployed" ||
+    !record.creationTransactionHash ||
+    !Number.isSafeInteger(record.creationLedger) ||
+    !record.birthWasmHash
+  ) {
+    throw new Error("The passkey deployment record is incomplete or not confirmed on Testnet.");
+  }
+  const creationLedger = record.creationLedger;
+  if (creationLedger === undefined) {
+    throw new Error("The passkey deployment record is missing its confirmed creation ledger.");
+  }
+  const birthWasmHash = record.birthWasmHash;
+  return {
+    address,
+    deploymentTransactionHash: record.creationTransactionHash,
+    creationLedger,
+    birthWasmHash,
+    deploymentStatus: record.deploymentStatus,
+  };
+}
+
+/**
+ * Admit one verified passkey C address to Tacenda's fixed deployed allowlist.
+ * The manager secret remains server-side; this request contains no credential,
+ * root, signer or arbitrary contract/method input.
+ */
+export async function ensureConfidentialAccountAdmission(
+  address: string,
+): Promise<ConfidentialAdmissionResult> {
+  const evidence = await getPasskeyDeploymentEvidence(address);
+  const response = await fetch("/api/relayer/confidential-admission", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      address: evidence.address,
+      deploymentTransactionHash: evidence.deploymentTransactionHash,
+    }),
+  });
+  const payload = (await response.json().catch(() => null)) as
+    | Partial<ConfidentialAdmissionResult> & { success?: boolean; error?: string }
+    | null;
+  if (!response.ok || !payload?.success) {
+    throw new Error(
+      payload?.error ||
+        "The passkey C address could not be admitted to the deployed confidential-token allowlist.",
+    );
+  }
+  if (
+    payload.address !== address ||
+    payload.deploymentTransactionHash !== evidence.deploymentTransactionHash ||
+    !Number.isSafeInteger(payload.creationLedger)
+  ) {
+    throw new Error("The admission service returned unverifiable deployment evidence.");
+  }
+  const creationLedger = payload.creationLedger;
+  if (creationLedger === undefined) {
+    throw new Error("The admission service returned no confirmed creation ledger.");
+  }
+  return {
+    address,
+    deploymentTransactionHash: payload.deploymentTransactionHash,
+    creationLedger,
+    alreadyAllowed: Boolean(payload.alreadyAllowed),
+    admissionTransactionHash: payload.admissionTransactionHash,
+    admissionLedger: payload.admissionLedger,
+  };
 }
 
 function toSmartAccountScVal(value: confidentialXdr.ScVal): smartAccountXdr.ScVal {

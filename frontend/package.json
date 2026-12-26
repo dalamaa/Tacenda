@@ -11,6 +11,7 @@
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
     "test:cctp": "node --test scripts/cctp-regression.test.mjs",
     "test:external": "node --test scripts/external-wallet-regression.test.mjs",
+    "test:admission": "node --test scripts/confidential-admission-regression.test.mjs",
     "test:smart-account": "node --test scripts/smart-account-adapter.test.mjs"
   },
   "dependencies": {

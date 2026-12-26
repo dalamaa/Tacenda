@@ -11,7 +11,9 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Official SDK dependency | PASS | `stellar-confidential-token-sdk` pinned to commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` |
-| Smart Account Kit XDR adapter | PASS | `npm run test:smart-account`; actual SDK14 confidential `ScVal`s reproduce the foreign-class serializer failure before re-encoding and serialize successfully through the SDK17 generated smart-account binding after conversion |
+| Smart Account Kit XDR/deployment boundary | PASS | `npm run test:smart-account`, 2/2; actual SDK14 confidential `ScVal`s reproduce the foreign-class serializer failure before re-encoding, and an SDK17 `CreateContractV2` host function survives the fee-only route's SDK17 XDR construction and serialization |
+| Smart-account deployment simulation | READ-ONLY PASS | Official kit `buildDeployTransaction()` with a synthetic credential produced one `CreateContractV2` authorization entry on Stellar Testnet; the sponsor route prepared the transaction successfully; nothing was signed or submitted |
+| Passkey failure recovery | SOURCE PASS / MANUAL PENDING | Pending/failed credentials are resumed through `kit.credentials.deploy()`; occupied or ambiguous records stop setup before a new WebAuthn credential; browser reuse of Michael's Apple Passwords credential remains manual |
 | TypeScript | PASS | `cd frontend && npx tsc --noEmit` |
 | Existing pay regression suite | PASS | `npm run test:pay`, 5/5 |
 | Confidential regression suite | PASS | `npm run test:confidential`, 10/10; fail-closed routes, encrypted identity material, registered-root derivation matching, staged recovery, actual SDK XDR serialization and isolated balance-read failure coverage |
@@ -28,7 +30,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Freighter Stellar Testnet connection | BROWSER-VERIFIED for the reported sequence | `walletPersistence.ts`; real Alice and Bob G addresses were used for the live confidential operations |
 | Confidential identity creation | IMPLEMENTED BUT UNVERIFIED | `confidentialWallet.ts`; a browser-generated root is encrypted with AES-GCM/PBKDF2 before storage |
 | Identity recovery | BROWSER-VERIFIED for Alice and Bob | Original identities recovered independently; incorrect passphrase rejected and correct passphrase unlocked the existing identity. Registered-account recovery still stages and verifies before persistence |
-| Allowlist and registration | IMPLEMENTED BUT UNVERIFIED | Reads the deployed allowlist, builds/registers the official proof in-browser, and requires Freighter transaction approval |
+| Allowlist and registration | IMPLEMENTED BUT UNVERIFIED | Reads the deployed allowlist; passkey onboarding now verifies the stored C-account deployment and calls fixed server-side `allow(C, manager)` admission when the existing manager secret is configured. Confidential registration still requires the user's passkey authorization. |
 | Public USDC balance | BROWSER-VERIFIED for the reported sequence | Final Horizon reads: Alice `19.5200000`, Bob `0.1000000` |
 | Confidential state recovery | BROWSER-VERIFIED for the reported sequence | StateEngine recovery returned Alice `0.2300000`, Bob `0.1500000`, both receiving balances `0`, and commitment consistency at ledger `6453500`; persistence after reload remains pending |
 | Deposit + merge | PARTIAL | Bob's and Alice's merges are browser-observed and chain-confirmed; the browser deposit path remains pending |
@@ -37,7 +39,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Invalid proof rejection | IMPLEMENTED BUT UNVERIFIED in browser | Official prover verifies locally and refuses submission when verification is false; the prior Milestone 1 on-chain control remains separately recorded |
 | Duplicate/partial execution handling | IMPLEMENTED BUT UNVERIFIED | Each SDK invocation is awaited to confirmed status; no local balance is changed until refresh and commitment consistency succeed |
 | Simulator separation | SOURCE-VERIFIED; browser panel pending | Live confidential controls require Freighter + Live Testnet; legacy API routes now return sanitized HTTP 410 and never simulate/fabricate settlement |
-| External-wallet smart account | IMPLEMENTED BUT UNVERIFIED | Official kit deployment/connect/execute adapter and fee-only relayer are wired; manual WebAuthn/deployment, deployed-token allowlist admission and live C-account authorization remain pending |
+| External-wallet smart account | IMPLEMENTED BUT UNVERIFIED LIVE | Official kit deployment/connect/execute adapter, SDK17 relayer boundary, safe retry, fee-only relayer and fixed admission route are wired; the existing manager secret is not configured, so no admission transaction or live C-account authorization has been run |
 
 ## Corrected product scope and cross-chain route matrix
 
@@ -193,11 +195,11 @@ The constitution requires at least three independent successful frontend executi
 
 1. Base/Arbitrum USDC discovery remains visible and the connected-assets list contains no Stellar XLM unless an explicit Stellar `G...` address was connected.
 2. The Pay Privately action reads **Set up private payments** and opens Vault; it does not request an EVM signature or pretend that the EVM address unlocks the confidential account.
-3. Vault identifies the external wallet as a funding source. Choose **Passkey Smart Account** only when ready for the manual WebAuthn ceremony; the account deployment is fee-sponsored only and must not receive payment principal.
+3. Vault identifies the external wallet as a funding source. Use the direct **Set up Passkey Smart Account** action only when ready for the manual WebAuthn ceremony; the account deployment is fee-sponsored only and must not receive payment principal. If the prior Apple Passwords credential is offered, reuse it; do not create a second credential.
 4. The active contract link resolves to the deployed Confidential USDC token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`.
 5. Dust-Sweep preferences persist after reload. Test a strict 25% ceiling, then enable adaptive mode and confirm any increase is exactly 5 percentage points at a time and never exceeds 100%.
 
-The exact current blocker is recorded in `STATUS.md`: a newly deployed C address is not automatically admitted to the deployed Confidential Token allowlist. Stop after recording the WebAuthn/deployment result and the exact allowlist error; do not submit an allowlist transaction, confidential transaction or CCTP transaction in this check.
+Record the relayer stage and any returned Testnet transaction hash. The browser now reads the complete C address and creation hash from the official kit deployment record. After the existing allowlist manager secret is configured server-side, **Create & register** will verify that deployment, admit only that exact C address and then stop for the user's manual passkey authorization of confidential registration. Until that secret is configured, expect the fixed admission-service configuration error; do not substitute the fee sponsor or submit an allowlist transaction manually.
 
 For privacy verification, record that the EVM funding address, CCTP burn, C-account recipient, timing and amounts remain correlatable. Passkeys do not provide unlinkability. A separate, independently funded EVM source address is the smallest supported operational separation from Michael's primary wallet; do not claim that separation was performed unless it is actually used.
 

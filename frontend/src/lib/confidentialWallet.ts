@@ -40,7 +40,9 @@ import withdrawCircuit from "stellar-confidential-token-sdk/circuits/withdraw.js
 import { STELLAR_TESTNET_RPC } from "./stellar";
 import {
   SmartAccountChainClient,
+  ensureConfidentialAccountAdmission,
   smartAccountSigner,
+  type ConfidentialAdmissionResult,
   type SmartAccountAuthorization,
 } from "./smartAccountAdapter";
 
@@ -702,12 +704,20 @@ export async function prepareConfidentialRuntime(params: {
   backup?: string;
   confirmReplace?: () => boolean | Promise<boolean>;
   authorization?: SmartAccountAuthorization;
-}): Promise<{ runtime: ConfidentialRuntime; registration?: ConfidentialTxReceipt }> {
+}): Promise<{
+  runtime: ConfidentialRuntime;
+  registration?: ConfidentialTxReceipt;
+  admission?: ConfidentialAdmissionResult;
+}> {
   if (!validAddress(params.address)) throw new Error("Only a valid Stellar G or C address can use the live confidential wallet.");
   if (StrKey.isValidContract(params.address) && !params.authorization) {
     throw new Error("Reconnect the passkey smart account before opening its confidential identity.");
   }
   if (!params.passphrase) throw new Error("Enter a recovery passphrase before creating or unlocking the identity.");
+  const admission =
+    params.authorization && StrKey.isValidContract(params.address)
+      ? await ensureConfidentialAccountAdmission(params.address)
+      : undefined;
   const client = makeClient(params.authorization);
   let allowed: boolean;
   try {
@@ -752,7 +762,7 @@ export async function prepareConfidentialRuntime(params: {
     } catch (error) {
       throw eventRecoveryError(error);
     }
-    if (params.mode !== "import") return { runtime };
+    if (params.mode !== "import") return { runtime, admission };
 
     if (hasEncryptedConfidentialRecord(params.address)) {
       if (!params.confirmReplace) {
@@ -767,7 +777,10 @@ export async function prepareConfidentialRuntime(params: {
       throw new Error("Event recovery failure: no recovered confidential state was produced.");
     }
     await commitRecoveredIdentity(params.address, root, recoveredState, params.passphrase);
-    return { runtime: runtimeFromRoot(params.address, keys, params.passphrase, undefined, params.authorization) };
+    return {
+      runtime: runtimeFromRoot(params.address, keys, params.passphrase, undefined, params.authorization),
+      admission,
+    };
   }
 
   const derived = deriveSk(root, CONFIDENTIAL_TOKEN_ID, params.address);
@@ -785,6 +798,7 @@ export async function prepareConfidentialRuntime(params: {
   if (params.mode === "import") await saveEncryptedIdentity(params.address, root, params.passphrase);
   return {
     runtime,
+    admission,
     registration: {
       label: "Register confidential identity",
       hash: result.hash,

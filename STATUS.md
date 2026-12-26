@@ -68,7 +68,7 @@ they are planner-only and remain unverified on a live route.
 
 ## Smart-account authorization follow-up
 
-Status: **IMPLEMENTED BUT UNVERIFIED — stopped before manual passkey authorization**.
+Status: **IMPLEMENTED — deployment fix verified read-only; browser deployment observed; stopped at administrator admission**.
 
 The official `smart-account-kit@0.11.1` is configured for Stellar Testnet with account WASM hash
 `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`, WebAuthn verifier
@@ -76,6 +76,35 @@ The official `smart-account-kit@0.11.1` is configured for Stellar Testnet with a
 `/api/relayer/smart-account` fee-only endpoint. Account deployment and smart-account calls use the kit's
 `createWallet`, `connectWallet` and `executeAndSubmit` flows. The relayer accepts only the published account WASM
 deployment and configured Confidential Token/CCTP methods; it pays fees only and never accepts payment principal.
+
+### Passkey deployment failure trace and correction
+
+The reported line 72 was only the adapter unwrapping the official kit's `TransactionFailure`. In
+`smart-account-kit@0.11.1`, `createWallet()` saves the WebAuthn credential as `pending`, builds and simulates one
+`CreateContractV2` operation, and `submitDeploymentTx()` catches relayer/RPC failures and returns the typed failure.
+Therefore the Apple Passwords credential had already been created locally before this error was displayed. The
+reported message did not include a transaction hash, so it does not prove whether the sponsored deployment reached
+Testnet; the corrected UI now includes any hash returned before a failure and preserves the kit's pending record.
+
+The failing boundary was the fee-only relayer route: the browser kit and generated account binding use Stellar SDK 17,
+while the route was decoding and preparing the kit's host-function payload with Tacenda's SDK 14 copy. The route now
+uses the kit's SDK 17 XDR class for decoding, simulation, signing and submission. The separate confidential SDK 14 →
+SDK 17 `ScVal` conversion remains in `SmartAccountChainClient`; it is not bypassed. A read-only Testnet reproduction
+with a synthetic credential built the configured WASM/verifier deployment with one authorization entry and prepared
+the sponsored transaction successfully. Michael's browser has since returned a deployed C address, but its complete
+address and creation hash remain in the official browser deployment record; no allowlist change or confidential
+registration transaction was sent by this pass.
+
+The original downstream `Cannot read properties of undefined (reading '0')` was not caused by a missing array in the
+adapter's line 72. The supplied browser error omitted the relayer stage and transaction hash, so the exact internal
+RPC response array cannot be named without the original browser network response. The corrected relayer reports the
+stage (`XDR decoding`, sponsor lookup, simulation or submission), and the adapter reports a returned Testnet hash;
+this makes any remaining failure attributable on the next manual attempt without guessing or hiding it.
+
+Retries are now safe: a stored `pending` or `failed` credential is checked for on-chain occupancy and redeployed
+through `kit.credentials.deploy()`; an `occupied` or ambiguous record blocks setup instead of creating another
+credential. The Vault onboarding panel has a direct **Set up Passkey Smart Account** action, catches the rejected
+promise, and preserves the existing OKX/EVM funding session. No merchant address is involved in setup.
 
 `SmartAccountChainClient` is the minimum adapter for the pinned confidential SDK. Reads and StateEngine recovery stay
 on the SDK 14 `ChainClient`; only `invoke` crosses into the official kit. Each SDK 14 `ScVal` is re-decoded by the
@@ -86,9 +115,43 @@ This covers register, deposit, merge, confidential transfer, withdrawal and the 
 Compatibility remains conditional, not a live success claim. OpenZeppelin confidential operations accept a Soroban
 `Address` and require authorization, so a C address can be a principal in principle. This deployed token also has a
 separate allowlist: a new C address cannot register or hold USDC until the token administrator adds that exact C
-address. No allowlist transaction or sponsor-funded transaction was performed. The next browser action is manual:
-from the external-wallet session choose **Passkey Smart Account**, complete WebAuthn setup/deployment if required,
-then enter the vault passphrase. The vault will fail closed with the exact allowlist blocker until admission.
+address. The browser has now returned Michael's deployed C address and retained its official deployment record. The
+remaining gate is server-side admission of that exact address; see the admission section below. No allowlist or
+sponsor-funded transaction was performed by this pass.
+
+## Confidential-token smart-account admission
+
+Status: **IMPLEMENTED BUT UNVERIFIED — BLOCKED ON THE EXISTING ADMIN SECRET**.
+
+The deployed policy was inspected read-only on Stellar Testnet. Its allowlist is
+`CAYQKHJ2PP37Z6ADSD27I7O2Q2GACC2SCU6BPVFHVF76VIJTZLPCDACS`; `get_admin` returns
+`GC3GCHLDLAJHUDWYCVSEDSE4TCJT5T626FLOZUMF72NTVZ2MZFS4FB4B`, and that address currently holds the `manager` role.
+The previously verified Alice admission transaction
+`33064fc7a8a7409e096b41fd6c52a2b963720c9226bf5fb7ec2bc4f0d4009eeb` was publicly sourced by that administrator at
+ledger `6450776`. The configured fee-only sponsor
+`GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5` does not hold `manager` and is not used for admission.
+
+`frontend/src/app/api/relayer/confidential-admission/route.ts` is a fixed server-side admission endpoint. It accepts
+only the complete C address and the official kit's stored creation transaction hash; it verifies a successful
+`CreateContractV2`, the accepted smart-account WASM and live contract instance, checks `allowed(C)`, validates that
+the configured `STELLAR_CONFIDENTIAL_ADMIN_SECRET` (or compatibility alias `STELLAR_ALLOWLIST_MANAGER_SECRET`)
+matches the on-chain admin and manager role, simulates and submits only `allow(C, manager)`, and reads `allowed(C)`
+after finalization. A per-address in-flight guard plus the on-chain preflight makes retries idempotent within the
+server process. The fee sponsor is deliberately not a fallback, and no secret, passkey credential, WebAuthn public key
+or confidential root crosses the browser boundary.
+
+The browser now recovers the complete C address and creation hash from `smart-account-kit`'s IndexedDB deployment
+record and invokes admission automatically from **Create & register** before confidential registration. The Vault's
+advanced deployment evidence shows the full public C address, creation transaction and ledger. Freighter users keep
+their existing path unchanged. The exact Michael C address and deployment hash were not available outside his browser
+record in this worktree, so no address or transaction hash is invented here; the browser record is the authoritative
+recovery source.
+
+No admission transaction was submitted in this pass because the existing manager secret is not configured on the
+server. `STELLAR_SPONSOR_SECRET` is present only for fee sponsorship and cannot authorize this operation. Once the
+existing administrator secret is configured server-side, the next browser action is to use Michael's already connected
+passkey session, open Vault, click **Create & register**, and approve the manual passkey authorization for confidential
+identity registration. Do not create another credential.
 
 Privacy finding: passkey control does not provide unlinkability. The primary EVM funding address, CCTP burn, Stellar C
 recipient, public contract activity, timing and amounts remain correlatable. The smallest supported correction is
@@ -101,7 +164,7 @@ Status: **PARTIAL — browser sequence verified; deposit, persistence and remain
 
 The Vault tab now integrates the pinned OpenZeppelin v0.8.0 SDK through `frontend/src/lib/confidentialWallet.ts` and `frontend/src/components/ConfidentialWalletPanel.tsx`. It keeps confidential roots and state openings encrypted in browser local storage, generates and verifies proofs in the browser, requests public transaction signatures from Freighter, replays StateEngine events, reads the exact Circle USDC issuer and SAC backing balance, and exposes confirmed hashes/ledgers with explorer links.
 
-The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks and local live-mode deductions were removed. The legacy `/api/pay`, `/api/relayer/inbound` and `/api/relayer/outbound` routes return sanitized HTTP 410 responses, while `/api/relayer/smart-account` is the narrowly allowlisted fee-only passkey route. The browser prover assets are served with COOP/COEP headers.
+The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks and local live-mode deductions were removed. The legacy `/api/pay`, `/api/relayer/inbound` and `/api/relayer/outbound` routes return sanitized HTTP 410 responses, while `/api/relayer/smart-account` is the narrowly allowlisted fee-only passkey route and `/api/relayer/confidential-admission` is the fixed server-only allowlist manager route. The browser prover assets are served with COOP/COEP headers.
 
 Alice and Bob independently recovered their original confidential identities in the browser. An incorrect passphrase was rejected and the correct passphrase unlocked the existing identity. The browser then completed an Alice → Bob confidential transfer, Bob's merge, Bob → Alice confidential transfer, Alice's merge and Alice's withdrawal. The transaction sequence and final balances were independently confirmed with read-only Horizon and Soroban RPC queries below. `TESTING.md` records the remaining manual evidence matrix: browser deposit, persistence/reload proof, targeted negative checks, repeatability and a browser network-panel check confirming simulator separation.
 
@@ -118,7 +181,7 @@ The Pay Privately surface now contains a real wallet-authorized execution path f
 | Stellar confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Requires a destination EVM wallet/merchant address and destination gas for `receiveMessage`; no sponsor principal. |
 | Stellar-native Receive Privately invoice | UNSUPPORTED | Current `M...` preview is synthetic; no genuine `W...` muxed contract address or invoice deposit route is exposed. |
 | Solana route | UNSUPPORTED IN TACENDA | Official support is conditional here until an exact Testnet contract/API path is executed and reconciled. |
-| Passkey smart account | IMPLEMENTED BUT UNVERIFIED | Official kit adapter, Testnet deployment configuration and fee-only relayer are wired; manual WebAuthn, allowlist admission and live C-account authorization remain pending. |
+| Passkey smart account | IMPLEMENTED BUT UNVERIFIED | Official kit adapter, Testnet deployment configuration, fee-only relayer and fixed server-side allowlist admission are wired; existing manager secret, manual passkey registration and live C-account authorization remain pending. |
 | Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy boundary are present; transaction-specific selective disclosure is not yet wired. |
 
 Official route constants were checked against Circle documentation: Base Sepolia domain `6`, Arbitrum Sepolia domain `3`, Stellar domain `27`; Stellar Testnet uses TokenMessengerMinter `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, MessageTransmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` and `CctpForwarder` `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`. Stellar CCTP delivery and confidential deposit are separate state transitions in this implementation.

@@ -71,6 +71,7 @@ export default function HomePage() {
   const [hasSessionDeductions, setHasSessionDeductions] = useState(false);
   const [confidentialRuntime, setConfidentialRuntime] =
     useState<ConfidentialRuntime | null>(null);
+  const [connectionError, setConnectionError] = useState<string | null>(null);
 
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
@@ -114,32 +115,43 @@ export default function HomePage() {
     provider: AuthProvider,
     options?: { chain?: SettlementRail; label?: string }
   ) => {
-    if (provider === "sample") {
-      const next = connectSampleFragmentedWallet();
-      setNetworkMode("simulator");
-      setSession(applySessionDeductions(next, loadSessionDeductions()));
-      return;
+    setConnectionError(null);
+    try {
+      if (provider === "sample") {
+        const next = connectSampleFragmentedWallet();
+        setNetworkMode("simulator");
+        setSession(applySessionDeductions(next, loadSessionDeductions()));
+        return;
+      }
+      const connected = await connectWalletWithPersistence(provider, options);
+      // Passkey authorization is an additional Stellar settlement principal. Keep
+      // the already-connected EVM wallet as the external funding source.
+      const next =
+        provider === "passkey"
+          ? {
+              ...connected,
+              evmAddress: session.evmAddress || connected.evmAddress,
+              solanaAddress: session.solanaAddress || connected.solanaAddress,
+            }
+          : connected;
+      setSession(next);
+      if (next.isRealWallet) {
+        setNetworkMode("testnet");
+      }
+      const enriched = await fetchDiscoveredPortfolio(next);
+      setSession(enriched);
+    } catch (nextError) {
+      const message =
+        nextError instanceof Error
+          ? nextError.message
+          : "Wallet setup failed. No wallet session was replaced.";
+      setConnectionError(message);
+      throw nextError;
     }
-    const connected = await connectWalletWithPersistence(provider, options);
-    // Passkey authorization is an additional Stellar settlement principal. Keep
-    // the already-connected EVM wallet as the external funding source.
-    const next =
-      provider === "passkey"
-        ? {
-            ...connected,
-            evmAddress: session.evmAddress || connected.evmAddress,
-            solanaAddress: session.solanaAddress || connected.solanaAddress,
-          }
-        : connected;
-    setSession(next);
-    if (next.isRealWallet) {
-      setNetworkMode("testnet");
-    }
-    const enriched = await fetchDiscoveredPortfolio(next);
-    setSession(enriched);
   };
 
   const handleDisconnect = () => {
+    setConnectionError(null);
     const clean = disconnectWallet();
     setSession(clean);
   };
@@ -387,6 +399,13 @@ export default function HomePage() {
               networkMode={networkMode}
               onBalanceChange={setLiveVaultBalanceUsdc}
               onRuntimeChange={setConfidentialRuntime}
+              onConnectPasskey={() =>
+                handleConnect("passkey", {
+                  chain: "stellar",
+                  label: "Passkey Smart Account",
+                })
+              }
+              connectionError={connectionError}
             />
 
             {/* Connected Wallet Assets Breakdown */}
