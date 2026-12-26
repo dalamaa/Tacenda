@@ -27,6 +27,7 @@ interface ConfidentialWalletPanelProps {
   session: WalletSession;
   networkMode: NetworkMode;
   onBalanceChange: (balanceUsdc: number) => void;
+  onRuntimeChange?: (runtime: ConfidentialRuntime | null) => void;
 }
 
 function errorText(error: unknown): string {
@@ -47,6 +48,7 @@ export function ConfidentialWalletPanel({
   session,
   networkMode,
   onBalanceChange,
+  onRuntimeChange,
 }: ConfidentialWalletPanelProps) {
   const address = session.smartAccountAddress?.startsWith("G")
     ? session.smartAccountAddress
@@ -63,7 +65,9 @@ export function ConfidentialWalletPanel({
   const [runtime, setRuntime] = useState<ConfidentialRuntime | null>(null);
   const [snapshot, setSnapshot] = useState<ConfidentialSnapshot | null>(null);
   const [receipts, setReceipts] = useState<ConfidentialTxReceipt[]>([]);
-  const [amount, setAmount] = useState("1.0000000");
+  const [depositAmount, setDepositAmount] = useState("1.0000000");
+  const [withdrawalAmount, setWithdrawalAmount] = useState("1.0000000");
+  const [transferAmount, setTransferAmount] = useState("1.0000000");
   const [recipient, setRecipient] = useState(RECIPIENT2_ADDRESS);
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -72,12 +76,13 @@ export function ConfidentialWalletPanel({
 
   useEffect(() => {
     setRuntime(null);
+    onRuntimeChange?.(null);
     setSnapshot(null);
     setReceipts([]);
     setError(null);
     setMessage(null);
     setHasBackup(Boolean(address && hasEncryptedIdentity(address)));
-  }, [address]);
+  }, [address, onRuntimeChange]);
 
   const confidentialBalance = useMemo(() => {
     if (!snapshot) return "—";
@@ -119,6 +124,7 @@ export function ConfidentialWalletPanel({
             : undefined,
       });
       setRuntime(prepared.runtime);
+      onRuntimeChange?.(prepared.runtime);
       setHasBackup(true);
       if (prepared.registration) setReceipts((current) => [prepared.registration!, ...current]);
       const next = await refreshConfidentialRuntime(prepared.runtime);
@@ -143,7 +149,7 @@ export function ConfidentialWalletPanel({
   const handleDeposit = () =>
     run("Depositing…", async () => {
       if (!runtime) throw new Error("Unlock or create the confidential identity first.");
-      const result = await depositConfidentialUsdc(runtime, amount);
+      const result = await depositConfidentialUsdc(runtime, depositAmount);
       setReceipts((current) => [...result.receipts.reverse(), ...current]);
       applySnapshot(result.snapshot);
       setMessage(snapshotMessage("Public USDC deposit and receiving-balance merge confirmed on-chain.", result.snapshot));
@@ -161,7 +167,7 @@ export function ConfidentialWalletPanel({
   const handleTransfer = () =>
     run("Proving transfer…", async () => {
       if (!runtime) throw new Error("Unlock or create the confidential identity first.");
-      const result = await transferConfidentialUsdc(runtime, recipient, amount);
+      const result = await transferConfidentialUsdc(runtime, recipient, transferAmount);
       setReceipts((current) => [result.receipt, ...current]);
       applySnapshot(result.snapshot);
       setMessage(snapshotMessage("Proof verified in the browser and confidential transfer confirmed on-chain.", result.snapshot));
@@ -170,7 +176,7 @@ export function ConfidentialWalletPanel({
   const handleWithdraw = () =>
     run("Proving withdrawal…", async () => {
       if (!runtime) throw new Error("Unlock or create the confidential identity first.");
-      const result = await withdrawConfidentialUsdc(runtime, amount);
+      const result = await withdrawConfidentialUsdc(runtime, withdrawalAmount);
       setReceipts((current) => [result.receipt, ...current]);
       applySnapshot(result.snapshot);
       setMessage(snapshotMessage("Proof verified in the browser and public USDC withdrawal confirmed on-chain.", result.snapshot));
@@ -284,9 +290,9 @@ export function ConfidentialWalletPanel({
               <div className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {[
                   ["Public USDC", snapshot?.publicUsdc != null ? formatUsdc(snapshot.publicUsdc) : "—"],
-                  ["Confidential", confidentialBalance],
+                  ["Spendable", snapshot ? formatUsdc(snapshot.spendableUsdc) : "—"],
                   ["Receiving", snapshot ? formatUsdc(snapshot.receivingUsdc) : "—"],
-                  ["Backing SAC", snapshot?.backingUsdc != null ? formatUsdc(snapshot.backingUsdc) : "—"],
+                  ["Total confidential", confidentialBalance],
                 ].map(([label, value]) => (
                   <div key={label} className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
                     <div className="text-[10px] uppercase tracking-wider text-slate-500">{label}</div>
@@ -305,25 +311,50 @@ export function ConfidentialWalletPanel({
                 </div>
               </div>
 
-              <div className="grid gap-3 sm:grid-cols-2">
+              <details className="mb-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
+                <summary className="cursor-pointer text-[11px] font-medium text-slate-300">Advanced wallet details</summary>
+                <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[10px] text-slate-500">
+                  <span>Backing SAC: {snapshot?.backingUsdc != null ? `${formatUsdc(snapshot.backingUsdc)} USDC` : "—"}</span>
+                  {snapshot?.balanceReadErrors.map((readError) => <span key={readError} className="text-amber-300">{readError}</span>)}
+                </div>
+              </details>
+
+              <button type="button" onClick={handleMerge} disabled={Boolean(busy)} className="mb-3 min-h-[38px] w-full rounded-lg border border-white/[0.1] px-2 py-2 text-[11px] font-semibold text-slate-300 disabled:opacity-40">Merge incoming funds</button>
+
+              <div className="grid gap-3 sm:grid-cols-3">
                 <div className="space-y-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
-                  <div className="text-xs font-semibold text-white">Public ↔ confidential</div>
+                  <div className="text-xs font-semibold text-white">Deposit to vault</div>
                   <input
-                    value={amount}
-                    onChange={(event) => setAmount(event.target.value)}
+                    value={depositAmount}
+                    onChange={(event) => setDepositAmount(event.target.value)}
                     inputMode="decimal"
                     className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 font-mono text-xs text-white outline-none focus:border-emerald-500/60"
-                    aria-label="USDC amount"
+                    aria-label="Deposit USDC amount"
                   />
-                  <div className="grid grid-cols-2 gap-2">
-                    <button type="button" onClick={handleDeposit} disabled={Boolean(busy)} className="min-h-[38px] rounded-lg bg-emerald-500 px-2 py-2 text-[11px] font-semibold text-slate-950 disabled:opacity-40">Deposit USDC</button>
-                    <button type="button" onClick={handleWithdraw} disabled={Boolean(busy)} className="min-h-[38px] rounded-lg border border-amber-500/30 px-2 py-2 text-[11px] font-semibold text-amber-200 disabled:opacity-40">Withdraw USDC</button>
-                  </div>
-                  <button type="button" onClick={handleMerge} disabled={Boolean(busy)} className="min-h-[36px] w-full rounded-lg border border-white/[0.1] px-2 py-2 text-[11px] text-slate-300 disabled:opacity-40">Merge receiving balance</button>
+                  <button type="button" onClick={handleDeposit} disabled={Boolean(busy)} className="min-h-[38px] w-full rounded-lg bg-emerald-500 px-2 py-2 text-[11px] font-semibold text-slate-950 disabled:opacity-40">Deposit USDC</button>
+                </div>
+
+                <div className="space-y-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
+                  <div className="text-xs font-semibold text-white">Withdraw to wallet</div>
+                  <input
+                    value={withdrawalAmount}
+                    onChange={(event) => setWithdrawalAmount(event.target.value)}
+                    inputMode="decimal"
+                    className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 font-mono text-xs text-white outline-none focus:border-amber-500/60"
+                    aria-label="Withdrawal USDC amount"
+                  />
+                  <button type="button" onClick={handleWithdraw} disabled={Boolean(busy)} className="min-h-[38px] w-full rounded-lg border border-amber-500/30 px-2 py-2 text-[11px] font-semibold text-amber-200 disabled:opacity-40">Withdraw USDC</button>
                 </div>
 
                 <div className="space-y-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
                   <div className="text-xs font-semibold text-white">Confidential transfer</div>
+                  <input
+                    value={transferAmount}
+                    onChange={(event) => setTransferAmount(event.target.value)}
+                    inputMode="decimal"
+                    className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
+                    aria-label="Transfer USDC amount"
+                  />
                   <input
                     value={recipient}
                     onChange={(event) => setRecipient(event.target.value)}
@@ -331,10 +362,10 @@ export function ConfidentialWalletPanel({
                     className="min-h-[38px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 font-mono text-[10px] text-white outline-none focus:border-sky-500/60"
                     aria-label="Recipient Stellar address"
                   />
-                  <p className="text-[10px] text-slate-500">The recipient must already be registered and allowlisted. Their public viewing key is read from the deployed token contract; no recipient secret is requested.</p>
                   <button type="button" onClick={handleTransfer} disabled={Boolean(busy)} className="min-h-[38px] w-full rounded-lg bg-sky-500 px-2 py-2 text-[11px] font-semibold text-slate-950 disabled:opacity-40">Prove &amp; transfer USDC</button>
                 </div>
               </div>
+              <p className="mt-3 text-[10px] text-slate-500">Spendable, receiving and total confidential holdings are shown separately. The recipient must already be registered and allowlisted; no recipient secret is requested.</p>
             </>
           )}
         </>

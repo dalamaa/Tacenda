@@ -39,29 +39,19 @@ interface ReceivePrivatelyTabProps {
 
 const CHECKOUT_RAILS: { id: SettlementRail; label: string; sub: string }[] = [
   {
-    id: "solana",
-    label: "Solana Devnet USDC",
-    sub: "No Stellar wallet needed — relayed & shielded on Stellar Testnet",
-  },
-  {
     id: "base",
     label: "Base Sepolia USDC",
-    sub: "1-step Circle CCTP → shielded Stellar vault",
+    sub: "Circle CCTP route foundation — manual verification pending",
   },
   {
     id: "arbitrum",
     label: "Arbitrum Sepolia USDC",
-    sub: "1-step Circle CCTP → shielded Stellar vault",
-  },
-  {
-    id: "bnb",
-    label: "BNB Testnet USDC",
-    sub: "Relayed into shielded Stellar vault",
+    sub: "Circle CCTP route foundation — manual verification pending",
   },
   {
     id: "stellar",
     label: "Stellar Testnet USDC",
-    sub: "Direct Soroban deposit_invoice",
+    sub: "Use the verified Vault deposit flow; invoice mapping is not live",
   },
 ];
 
@@ -129,9 +119,9 @@ export function ReceivePrivatelyTab({
 
   const handleWhatsAppShare = (inv: MuxedInvoice) => {
     const url = getInvoiceUrl(inv);
-    const text = `Tacenda Private Invoice #${inv.muxedId}: $${inv.amountUsdc.toFixed(
+    const text = `Tacenda Private Invoice Preview #${inv.muxedId}: $${inv.amountUsdc.toFixed(
       2
-    )} USDC (${inv.memo}). Pay from Solana, Base, Arbitrum, BNB, or Stellar: ${url}`;
+    )} USDC (${inv.memo}). Live invoice settlement is not enabled in this release: ${url}`;
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       "_blank",
@@ -161,11 +151,10 @@ export function ReceivePrivatelyTab({
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-white">
-              Legacy Invoice Preview (not live in 1B)
+              Receive Privately — route design (not live)
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Muxed invoices, relayers and cross-chain receive are outside this
-              milestone. The live path is the official confidential-token wallet.
+              A genuine validated Stellar muxed contract address and invoice deposit route are still pending. The verified live receive path today is the Vault's direct public-USDC deposit.
             </p>
           </div>
 
@@ -212,7 +201,7 @@ export function ReceivePrivatelyTab({
           </form>
 
           <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            Live receive status: <span className="font-medium text-slate-300">not implemented in Milestone 1B</span>. No hash or balance is created by this preview.
+            Live receive status: <span className="font-medium text-slate-300">invoice route not implemented</span>. No hash, balance or synthetic payment evidence is created by this preview.
           </div>
         </div>
       </div>
@@ -222,10 +211,10 @@ export function ReceivePrivatelyTab({
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <div className="mb-4 flex items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-white">
-              Muxed Invoices ({invoices.length})
+              Invoice previews ({invoices.length})
             </h2>
             <span className="text-[11px] text-slate-500">
-              Share /invoice/[id] with any client
+              Share only after a real invoice route is verified
             </span>
           </div>
 
@@ -421,14 +410,14 @@ export function ReceivePrivatelyTab({
               <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
                 Source Tx Hash{" "}
                 <span className="normal-case text-slate-500">
-                  (optional — auto-simulated if blank)
+                  (preview field — settlement is disabled)
                 </span>
               </label>
               <input
                 type="text"
                 value={clientTxHash}
                 onChange={(e) => setClientTxHash(e.target.value)}
-                placeholder="0x... or Solana/Stellar tx hash"
+                placeholder="Unavailable until invoice settlement is implemented"
                 className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
               />
             </div>

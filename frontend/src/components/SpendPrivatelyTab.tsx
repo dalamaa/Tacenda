@@ -4,862 +4,215 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
   Check,
-  ClipboardPaste,
+  ChevronDown,
   ExternalLink,
-  Eye,
-  EyeOff,
-  Flame,
+  Info,
   Layers,
   ShieldAlert,
   ShieldCheck,
-  Target,
   Wallet,
 } from "lucide-react";
+import { ConfidentialRuntime } from "@/lib/confidentialWallet";
 import {
-  BurnerPaymentReceipt,
-  NetworkMode,
-  PocketSource,
-  SettlementRail,
-  WalletSession,
-} from "@/lib/types";
-import {
-  DEPLOYER_SPONSOR_ADDRESS,
-} from "@/lib/stellar";
-import { ChainTokenBadge } from "@/components/ChainTokenBadge";
+  CCTP_EVM_TESTNET_ROUTES,
+  CCTP_STELLAR_DOMAIN,
+  CctpExecutionReceipt,
+  executeConfidentialToEvm,
+  executeEvmToConfidentialVault,
+  fetchCctpFees,
+  grossUpForBps,
+} from "@/lib/cctp-runtime";
+import { NetworkMode, PocketSource, WalletSession } from "@/lib/types";
 import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
+import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 
 interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
   session: WalletSession;
+  confidentialRuntime: ConfidentialRuntime | null;
   onOpenWalletPicker: () => void;
-  onBurnerPaid: (stellarUsedUsdc: number, receipt: BurnerPaymentReceipt) => void;
-  receipts: BurnerPaymentReceipt[];
   networkMode: NetworkMode;
   onRefreshPortfolio?: () => Promise<void>;
 }
 
-const DESTINATION_CHAINS: {
-  id: SettlementRail;
-  label: string;
-  placeholder: string;
-  defaultAddress: string;
-}[] = [
-  {
-    id: "stellar",
-    label: "Stellar Testnet",
-    placeholder: "Enter Stellar address (G...)",
-    defaultAddress: DEPLOYER_SPONSOR_ADDRESS,
-  },
-  {
-    id: "solana",
-    label: "Solana Devnet",
-    placeholder: "Enter Solana address (e.g. 7xKXtg2CW87d97...)",
-    defaultAddress: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
-  },
-  {
-    id: "base",
-    label: "Base Sepolia",
-    placeholder: "Enter Base address (0x...)",
-    defaultAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-  },
-  {
-    id: "arbitrum",
-    label: "Arbitrum Sepolia",
-    placeholder: "Enter Arbitrum address (0x...)",
-    defaultAddress: "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B",
-  },
-  {
-    id: "bnb",
-    label: "BNB Testnet",
-    placeholder: "Enter BEP-20 address (0x...)",
-    defaultAddress: "0x8Ba1f109551bD432803012645Ac136ddd64DBA72",
-  },
-];
+const DESTINATIONS = ["base", "arbitrum"] as const;
+type DestinationChain = (typeof DESTINATIONS)[number];
+type FundingPriority = "smallest" | "largest";
+
+function units6(value: string): bigint | null {
+  if (!/^\d+(\.\d{0,6})?$/.test(value.trim())) return null;
+  const [whole, fraction = ""] = value.trim().split(".");
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0") || "0");
+}
+
+function addressLooksValid(value: string): boolean {
+  return /^0x[0-9a-f]{40}$/i.test(value.trim());
+}
 
 export function SpendPrivatelyTab({
   vaultBalanceUsdc,
   session,
+  confidentialRuntime,
   onOpenWalletPicker,
-  onBurnerPaid,
-  receipts,
   networkMode,
   onRefreshPortfolio,
 }: SpendPrivatelyTabProps) {
-  const [destinationChain, setDestinationChain] =
-    useState<SettlementRail>("stellar");
-  const [merchantAddress, setMerchantAddress] = useState(
-    DESTINATION_CHAINS[0].defaultAddress
-  );
-  const [checkoutAmount, setCheckoutAmount] = useState("5.00");
-
-  // Routing Mode: Auto-Combine (default) vs Single-Chain (intentional pick)
-  const [routingMode, setRoutingMode] = useState<
-    "auto-combine" | "single-chain"
-  >("auto-combine");
-  const [singleChainSource, setSingleChainSource] =
-    useState<PocketSource["id"]>("solana");
+  const [destinationChain, setDestinationChain] = useState<DestinationChain>("base");
+  const [merchantAddress, setMerchantAddress] = useState("");
+  const [checkoutAmount, setCheckoutAmount] = useState("0.10");
+  const [fundingPriority, setFundingPriority] = useState<FundingPriority>("smallest");
   const [disabledSourceIds, setDisabledSourceIds] = useState<string[]>([]);
-
-  // Private Memo for Audit (never shared on-chain with the merchant)
-  const [privateMemo, setPrivateMemo] = useState("");
-
+  const [quotes, setQuotes] = useState<{ destinationBps: number | null; sourceBps: Record<string, number>; error?: string }>({ destinationBps: null, sourceBps: {} });
+  const [quoteLoading, setQuoteLoading] = useState(false);
   const [paying, setPaying] = useState(false);
-  const [payStepLabel, setPayStepLabel] = useState<string | null>(null);
+  const [payStep, setPayStep] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
-  const [fundingXlm, setFundingXlm] = useState(false);
-  const [friendbotMessage, setFriendbotMessage] = useState<string | null>(null);
+  const [receipts, setReceipts] = useState<CctpExecutionReceipt[]>([]);
 
-  // Read-only Fragmented Balance Scanner (wallet untouched until checkout)
   const scannedPockets: PocketSource[] = useMemo(() => {
-    const hasDiscovered =
-      session.connected &&
-      !session.isSampleWallet &&
-      Array.isArray(session.discoveredAssets) &&
-      session.discoveredAssets.length > 0;
+    const sources: PocketSource[] = [];
+    const add = (source: PocketSource) => {
+      if (source.balanceUsdc > 0) sources.push(source);
+    };
 
-    if (hasDiscovered && session.discoveredAssets) {
-      const seenContracts = new Set<string>();
-      const seenAmounts = new Set<string>();
-      const dedupedAssets = session.discoveredAssets.filter((asset) => {
-        const contractKey = asset.contractAddress
-          ? `${asset.chainId}-${asset.contractAddress.toLowerCase()}`
-          : null;
-        const amountKey = `${asset.chainId}-${asset.symbol.toUpperCase()}-${Number(
-          asset.balance
-        ).toFixed(2)}`;
-        if (
-          (contractKey && seenContracts.has(contractKey)) ||
-          seenAmounts.has(amountKey)
-        ) {
-          return false;
-        }
-        if (contractKey) seenContracts.add(contractKey);
-        seenAmounts.add(amountKey);
-        return true;
-      });
-
-      const dynamicPockets: PocketSource[] = dedupedAssets.map(
-        (asset, idx) => ({
-          id: `${asset.chainId}-${asset.symbol}-${idx}`,
-          chainId: asset.chainId,
-          symbol: asset.symbol,
-          label: `${asset.chainLabel} ${asset.symbol}`,
-          chain: asset.chainLabel,
-          balanceUsdc: getDiscoveredAssetUsdValue(asset),
-          assetBalance: asset.balance,
-          selected: false,
-          pullAmountUsdc: 0,
-        })
-      );
-      if (vaultBalanceUsdc > 0) {
-        dynamicPockets.push({
-          id: "stellar-vault",
-          chainId: "stellar",
-          symbol: "USDC",
-          label: "Stellar Confidential Vault",
-          chain: "Shielded Balance",
-          balanceUsdc: vaultBalanceUsdc,
-          assetBalance: vaultBalanceUsdc,
-          selected: false,
-          pullAmountUsdc: 0,
-        });
+    if (session.isSampleWallet) {
+      add({ id: "base", chainId: "base", symbol: "USDC", label: "Base Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.base ?? 0, assetBalance: session.balances?.base ?? 0, selected: true, pullAmountUsdc: 0 });
+      add({ id: "arbitrum", chainId: "arbitrum", symbol: "USDC", label: "Arbitrum Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.arbitrum ?? 0, assetBalance: session.balances?.arbitrum ?? 0, selected: true, pullAmountUsdc: 0 });
+    } else if (session.discoveredAssets?.length) {
+      for (const asset of session.discoveredAssets) {
+        if ((asset.chainId !== "base" && asset.chainId !== "arbitrum") || asset.symbol.toUpperCase() !== "USDC") continue;
+        add({ id: `${asset.chainId}-${asset.contractAddress.toLowerCase()}`, chainId: asset.chainId, symbol: asset.symbol, label: `${asset.chainLabel} USDC`, chain: "Circle CCTP", balanceUsdc: getDiscoveredAssetUsdValue(asset), assetBalance: asset.balance, selected: true, pullAmountUsdc: 0 });
       }
-      return dynamicPockets;
     }
 
-    if (session.connected && !session.isSampleWallet && networkMode === "testnet") {
-      const pockets: PocketSource[] = [
-        {
-          id: "stellar-vault",
-          chainId: "stellar",
-          symbol: "USDC",
-          label: "Stellar Confidential Vault",
-          chain: "Shielded Balance",
-          balanceUsdc: vaultBalanceUsdc,
-          assetBalance: vaultBalanceUsdc,
-          selected: false,
-          pullAmountUsdc: 0,
-        },
-      ];
-      if (session.smartAccountAddress?.startsWith("G")) {
-        pockets.push({
-          id: "stellar-xlm",
-          chainId: "stellar",
-          symbol: "XLM",
-          label: "Stellar Testnet XLM",
-          chain: "Stellar Testnet",
-          balanceUsdc: 0,
-          assetBalance: 0,
-          selected: false,
-          pullAmountUsdc: 0,
-        });
-      }
-      return pockets;
+    if (vaultBalanceUsdc > 0) {
+      add({ id: "stellar-vault", chainId: "stellar", symbol: "USDC", label: "Stellar confidential vault", chain: "Private settlement", balanceUsdc: vaultBalanceUsdc, assetBalance: vaultBalanceUsdc, selected: true, pullAmountUsdc: 0 });
     }
+    return sources;
+  }, [session.balances, session.discoveredAssets, session.isSampleWallet, vaultBalanceUsdc]);
 
-    const useSampleOrConnected =
-      session.connected && (session.isSampleWallet || networkMode === "testnet");
-    const bal = useSampleOrConnected ? session.balances : undefined;
-
-    return [
-      {
-        id: "solana",
-        chainId: "solana",
-        symbol: "USDC",
-        label: "Solana Devnet USDC",
-        chain: "Phantom / Devnet",
-        balanceUsdc: bal ? bal.solana : 3.0,
-        assetBalance: bal ? bal.solana : 3.0,
-        selected: false,
-        pullAmountUsdc: 0,
-      },
-      {
-        id: "base",
-        chainId: "base",
-        symbol: "USDC",
-        label: "Base Sepolia USDC",
-        chain: "Circle CCTP",
-        balanceUsdc: bal ? bal.base : 18.5,
-        assetBalance: bal ? bal.base : 18.5,
-        selected: false,
-        pullAmountUsdc: 0,
-      },
-      {
-        id: "arbitrum",
-        chainId: "arbitrum",
-        symbol: "USDC",
-        label: "Arbitrum Sepolia USDC",
-        chain: "Circle CCTP",
-        balanceUsdc: bal ? bal.arbitrum : 24.0,
-        assetBalance: bal ? bal.arbitrum : 24.0,
-        selected: false,
-        pullAmountUsdc: 0,
-      },
-      {
-        id: "bnb",
-        chainId: "bnb",
-        symbol: "USDC",
-        label: "BNB Testnet USDC",
-        chain: "BNB Chain",
-        balanceUsdc: bal ? bal.bnb : 8.0,
-        assetBalance: bal ? bal.bnb : 8.0,
-        selected: false,
-        pullAmountUsdc: 0,
-      },
-      {
-        id: "stellar-vault",
-        chainId: "stellar",
-        symbol: "USDC",
-        label: "Stellar Confidential Vault",
-        chain: "Shielded Balance",
-        balanceUsdc: vaultBalanceUsdc,
-        assetBalance: vaultBalanceUsdc,
-        selected: false,
-        pullAmountUsdc: 0,
-      },
-    ];
-  }, [
-    networkMode,
-    session.balances,
-    session.connected,
-    session.discoveredAssets,
-    session.isSampleWallet,
-    vaultBalanceUsdc,
-  ]);
-
-  const targetAmount = useMemo(() => {
-    const v = parseFloat(checkoutAmount);
-    return isNaN(v) || v < 0 ? 0 : v;
-  }, [checkoutAmount]);
-
-  const spendablePockets = useMemo(
-    () =>
-      scannedPockets.filter(
-        (p) => (p.symbol || "USDC").toUpperCase() !== "XLM" && p.balanceUsdc > 0
-      ),
-    [scannedPockets]
-  );
+  const targetUnits = units6(checkoutAmount);
+  const destinationBps = quotes.destinationBps;
+  const requiredConfidentialUnits = targetUnits !== null && destinationBps !== null ? grossUpForBps(targetUnits, destinationBps) : targetUnits;
+  const requiredConfidentialUsdc = requiredConfidentialUnits === null ? 0 : Number(requiredConfidentialUnits) / 1_000_000;
 
   useEffect(() => {
-    if (!spendablePockets.some((p) => p.id === singleChainSource)) {
-      setSingleChainSource(spendablePockets[0]?.id || "");
-    }
-  }, [singleChainSource, spendablePockets]);
-
-  // Compute exact split automatically based on routing mode
-  const computedSources = useMemo(() => {
-    if (targetAmount <= 0) return [];
-
-    if (routingMode === "single-chain") {
-      const chosen = spendablePockets.find(
-        (p) => p.id === singleChainSource && !disabledSourceIds.includes(p.id)
-      );
-      if (!chosen || chosen.balanceUsdc < targetAmount) return [];
-      return [
-        {
-          id: chosen.id,
-          chainId: chosen.chainId,
-          symbol: chosen.symbol,
-          label: chosen.label,
-          amountUsdc: Number(targetAmount.toFixed(2)),
-        },
-      ];
-    }
-
-    // Dust-sweep: smallest fragments first, while honoring source toggles.
-    let remaining = targetAmount;
-    const plan: {
-      id: PocketSource["id"];
-      chainId?: string | number;
-      symbol?: string;
-      label: string;
-      amountUsdc: number;
-    }[] = [];
-
-    const sortedSources = spendablePockets
-      .filter((p) => !disabledSourceIds.includes(p.id))
-      .sort((a, b) => a.balanceUsdc - b.balanceUsdc);
-
-    for (const pocket of sortedSources) {
-      if (remaining <= 0) break;
-      if (pocket.balanceUsdc <= 0) continue;
-      const take = Math.min(pocket.balanceUsdc, remaining);
-      if (take > 0) {
-        plan.push({
-          id: pocket.id,
-          chainId: pocket.chainId,
-          symbol: pocket.symbol,
-          label: pocket.label,
-          amountUsdc: Number(take.toFixed(2)),
-        });
-        remaining = Number((remaining - take).toFixed(2));
+    let cancelled = false;
+    async function loadQuotes() {
+      if (networkMode !== "testnet" || !targetUnits) {
+        setQuotes({ destinationBps: null, sourceBps: {} });
+        return;
+      }
+      setQuoteLoading(true);
+      try {
+        const destination = await fetchCctpFees(CCTP_STELLAR_DOMAIN, CCTP_EVM_TESTNET_ROUTES[destinationChain].domain);
+        const standardDestination = destination.find((quote) => quote.finalityThreshold === 2000);
+        if (!standardDestination) throw new Error("Circle did not return a Standard Transfer fee for the selected destination.");
+        const externalSources = Array.from(new Set(scannedPockets.filter((item) => item.chainId === "base" || item.chainId === "arbitrum").map((item) => String(item.chainId))));
+        const sourceEntries = await Promise.all(externalSources.map(async (chain) => {
+          const source = await fetchCctpFees(CCTP_EVM_TESTNET_ROUTES[chain as "base" | "arbitrum"].domain, CCTP_STELLAR_DOMAIN);
+          const standard = source.find((quote) => quote.finalityThreshold === 2000);
+          if (!standard) throw new Error(`Circle did not return a Standard Transfer fee for ${chain}.`);
+          return [chain, standard.minimumFeeBps] as const;
+        }));
+        if (!cancelled) setQuotes({ destinationBps: standardDestination.minimumFeeBps, sourceBps: Object.fromEntries(sourceEntries) });
+      } catch (error) {
+        if (!cancelled) setQuotes({ destinationBps: null, sourceBps: {}, error: error instanceof Error ? error.message : "CCTP fee quote unavailable." });
+      } finally {
+        if (!cancelled) setQuoteLoading(false);
       }
     }
-    return remaining <= 0.001 ? plan : [];
-  }, [disabledSourceIds, routingMode, scannedPockets, singleChainSource, spendablePockets, targetAmount]);
+    void loadQuotes();
+    return () => { cancelled = true; };
+  }, [destinationChain, networkMode, scannedPockets, targetUnits]);
 
-  const totalUnifiedBalance = useMemo(
-    () => scannedPockets.reduce((sum, p) => sum + p.balanceUsdc, 0),
-    [scannedPockets]
-  );
-
-  // Milestone 1B deliberately exposes only the official confidential-token
-  // wallet. This legacy checkout must not call /api/pay or simulate settlement.
-  const canSettle = false;
-
-  const activeDestConfig =
-    DESTINATION_CHAINS.find((c) => c.id === destinationChain) ??
-    DESTINATION_CHAINS[0];
-
-  const handleSelectChain = (chainId: SettlementRail) => {
-    setDestinationChain(chainId);
-    const next = DESTINATION_CHAINS.find((c) => c.id === chainId);
-    if (next) setMerchantAddress(next.defaultAddress);
-  };
-
-  const handlePaste = async () => {
-    try {
-      const text = await navigator.clipboard.readText();
-      if (text?.trim()) setMerchantAddress(text.trim());
-    } catch {
-      // Clipboard API may be blocked in non-HTTPS or denied permissions
+  const computedSources = useMemo(() => {
+    if (requiredConfidentialUnits === null) return [];
+    const sorted = scannedPockets.filter((source) => !disabledSourceIds.includes(source.id)).sort((left, right) => fundingPriority === "smallest" ? left.balanceUsdc - right.balanceUsdc : right.balanceUsdc - left.balanceUsdc);
+    let remaining = requiredConfidentialUnits;
+    const plan: Array<PocketSource & { amountUsdc: number; netAmountUsdc: number; feeUsdc: number }> = [];
+    for (const source of sorted) {
+      if (remaining <= 0n) break;
+      const sourceBps = source.chainId === "stellar" ? 0 : quotes.sourceBps[String(source.chainId)];
+      if (sourceBps === undefined) continue;
+      const availableUnits = BigInt(Math.floor(source.balanceUsdc * 1_000_000));
+      const sourceNeed = source.chainId === "stellar" ? remaining : grossUpForBps(remaining, sourceBps);
+      const take = sourceNeed < availableUnits ? sourceNeed : availableUnits;
+      if (take <= 0n) continue;
+      const netUnits = source.chainId === "stellar" ? take : take - (take * BigInt(sourceBps)) / 10_000n;
+      const feeUnits = take - netUnits;
+      plan.push({ ...source, amountUsdc: Number(take) / 1_000_000, netAmountUsdc: Number(netUnits) / 1_000_000, feeUsdc: Number(feeUnits) / 1_000_000 });
+      remaining -= netUnits;
     }
-  };
+    return remaining <= 0n ? plan : [];
+  }, [disabledSourceIds, fundingPriority, quotes.sourceBps, requiredConfidentialUnits, scannedPockets]);
 
-  const connectedStellarAddress = session.smartAccountAddress?.startsWith("G")
-    ? session.smartAccountAddress
-    : null;
-  const xlmPocket = scannedPockets.find(
-    (p) => (p.symbol || "").toUpperCase() === "XLM"
-  );
-  const canRequestXlm = Boolean(connectedStellarAddress && (xlmPocket?.assetBalance ?? 0) <= 0);
+  const plannedSourceDebit = computedSources.reduce((sum, source) => sum + source.amountUsdc, 0);
+  const plannedSettlementAmount = computedSources.reduce((sum, source) => sum + source.netAmountUsdc, 0);
+  const enoughBalance = computedSources.length > 0 && plannedSettlementAmount >= requiredConfidentialUsdc - 0.000001;
+  const executable = networkMode === "testnet" && !session.isSampleWallet && Boolean(confidentialRuntime) && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null;
 
-  const handleGetFreeXlm = async () => {
-    if (!connectedStellarAddress) return;
-    setFundingXlm(true);
-    setFriendbotMessage(null);
+  const handlePay = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setPayError(null);
+    if (networkMode === "simulator" || session.isSampleWallet) {
+      setPayError("The Demo Simulator is isolated. No bridge, wallet authorization or balance deduction was performed.");
+      return;
+    }
+    if (!confidentialRuntime) {
+      setPayError("Open Vault and unlock the verified confidential identity before starting a private payment.");
+      return;
+    }
+    if (!executable) {
+      setPayError("The payment plan is incomplete. Confirm the merchant address, live CCTP fee quote and available sources.");
+      return;
+    }
+    setPaying(true);
+    setPayStep("Preparing exact funding plan…");
     try {
-      const res = await fetch(
-        `https://friendbot.stellar.org?addr=${encodeURIComponent(connectedStellarAddress)}`
-      );
-      if (!res.ok) throw new Error("Friendbot could not fund this Stellar address.");
-      setFriendbotMessage("Funded with Testnet XLM. Refreshing the scanner…");
+      for (const source of computedSources) {
+        if (source.chainId !== "base" && source.chainId !== "arbitrum") continue;
+        const receipt = await executeEvmToConfidentialVault({ sourceChain: source.chainId, amountUsdc: source.netAmountUsdc.toFixed(6), runtime: confidentialRuntime, onStep: setPayStep });
+        setReceipts((current) => [...current, receipt]);
+      }
+      const receipt = await executeConfidentialToEvm({ destinationChain, merchantAddress: merchantAddress.trim(), amountUsdc: checkoutAmount, runtime: confidentialRuntime, onStep: setPayStep });
+      setReceipts((current) => [...current, receipt]);
+      setPayStep("Payment settled and destination receipt confirmed.");
       await onRefreshPortfolio?.();
-      setFriendbotMessage("Testnet XLM added to the connected Stellar address.");
-    } catch (err) {
-      setFriendbotMessage(
-        err instanceof Error ? err.message : "Friendbot request failed."
-      );
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : "The payment stopped before settlement confirmation.");
     } finally {
-      setFundingXlm(false);
+      setPaying(false);
     }
-  };
-
-  const handlePay = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setPayError(
-      "Checkout, CCTP and burner settlement are not implemented in Milestone 1B. No network request was made. Use the official Confidential USDC Wallet in the Vault tab."
-    );
   };
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Vendor Checkout + Fragmented Balance Scanner + 2-Step Routing */}
-      <div className="lg:col-span-7">
-        <form
-          onSubmit={handlePay}
-          className="rounded-xl border border-white/[0.08] bg-[#111318] p-5"
-        >
-          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                Legacy Checkout (not live in Milestone 1B)
-              </h2>
-              <p className="mt-0.5 text-xs text-slate-400">
-                CCTP, passkey burners and merchant settlement are not part of
-                this milestone. No checkout request is sent from this surface.
-              </p>
-            </div>
-            {!session.connected && (
-              <button
-                type="button"
-                onClick={onOpenWalletPicker}
-                className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
-              >
-                <Wallet className="h-3.5 w-3.5" />
-                Connect Wallet
-              </button>
-            )}
-          </div>
-
-          {/* Read-Only Fragmented Balance Scanner */}
-          <div className="mb-5 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
-            <div className="mb-2 flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Fragmented Balance Scanner (Read-Only)
-                </span>
-                {routingMode === "auto-combine" && (
-                  <span className="ml-2 text-[10px] text-sky-300">
-                    Dust-sweep · smallest first
-                  </span>
-                )}
-              </div>
-              <span className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
-                Total: ${totalUnifiedBalance.toFixed(2)} USD
-              </span>
-            </div>
-            {session.connected || networkMode === "simulator" ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {scannedPockets.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    disabled={!spendablePockets.some((source) => source.id === p.id)}
-                    aria-pressed={!disabledSourceIds.includes(p.id)}
-                    onClick={() => {
-                      if (!spendablePockets.some((source) => source.id === p.id)) return;
-                      setDisabledSourceIds((current) =>
-                        current.includes(p.id)
-                          ? current.filter((id) => id !== p.id)
-                          : [...current, p.id]
-                      );
-                    }}
-                    className={`flex items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition active:scale-[0.98] ${
-                      (p.symbol || "USDC").toUpperCase() === "XLM"
-                        ? "cursor-default border-white/[0.06] bg-[#111318]"
-                        : disabledSourceIds.includes(p.id)
-                        ? "border-white/[0.05] bg-[#0d0f13] opacity-55"
-                        : "border-sky-500/30 bg-sky-500/[0.06] hover:border-sky-500/55"
-                    }`}
-                  >
-                    <ChainTokenBadge
-                      chainId={p.chainId ?? p.id}
-                      chainName={p.chain || p.label}
-                      symbol={p.symbol ?? "USDC"}
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[10px] text-slate-400">
-                        {p.label.replace(" Confidential", "")}
-                      </div>
-                      <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
-                        {(p.symbol || "USDC").toUpperCase() === "XLM"
-                          ? `${(p.assetBalance ?? 0).toFixed(2)} XLM`
-                          : `$${p.balanceUsdc.toFixed(2)}`}
-                      </div>
-                    </div>
-                    {(p.symbol || "USDC").toUpperCase() === "XLM" ? (
-                      <span className="text-[10px] text-slate-500">Native</span>
-                    ) : (
-                      <Check
-                        className={`h-3.5 w-3.5 shrink-0 ${
-                          disabledSourceIds.includes(p.id)
-                            ? "text-slate-600"
-                            : "text-sky-300"
-                        }`}
-                      />
-                    )}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <div className="text-xs text-slate-500">
-                Connect a wallet or switch to Demo Simulator to scan multi-chain
-                USDC balances.
-              </div>
-            )}
-            {canRequestXlm && (
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/20 bg-amber-500/[0.05] px-3 py-2">
-                <div className="text-[11px] text-amber-200/80">
-                  This Stellar address has no XLM for Testnet fees.
-                </div>
-                <button
-                  type="button"
-                  onClick={handleGetFreeXlm}
-                  disabled={fundingXlm}
-                  className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-400/20 disabled:cursor-wait disabled:opacity-60"
-                >
-                  {fundingXlm ? "Requesting…" : "Get Free Testnet XLM"}
-                </button>
-              </div>
-            )}
-            {friendbotMessage && (
-              <p className="mt-2 text-[11px] text-slate-400" role="status">
-                {friendbotMessage}
-              </p>
-            )}
-          </div>
-
-          {/* Reason for Payment (Private Memo for Audit) */}
-          <div className="mb-5 rounded-lg border border-emerald-500/20 bg-[#090A0D] p-3.5">
-            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor="private-audit-memo"
-                className="text-[11px] font-medium uppercase tracking-wider text-slate-300"
-              >
-                Reason for Payment (Private Memo for Audit)
-              </label>
-              <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                Private • Not Shared On-Chain
-              </span>
-            </div>
-            <input
-              id="private-audit-memo"
-              type="text"
-              value={privateMemo}
-              onChange={(e) => setPrivateMemo(e.target.value)}
-              placeholder='e.g. "Design contractor payout", "Cloud hosting", "Family support"'
-              className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500/60"
-            />
-            <p className="mt-1.5 text-[11px] text-slate-400">
-              Stored privately in your{" "}
-              <span className="text-slate-200">Privacy Audit Receipt</span> and{" "}
-              <span className="text-slate-200">Auditor View Key</span> — never
-              broadcast on-chain or shared with the merchant.
-            </p>
-          </div>
-
-          {/* Merchant Destination Network Selector */}
-          <div className="mb-4">
-            <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Merchant Destination Network
-            </label>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {DESTINATION_CHAINS.map((chain) => (
-                <button
-                  key={chain.id}
-                  type="button"
-                  onClick={() => handleSelectChain(chain.id)}
-                  className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                    destinationChain === chain.id
-                      ? "border-sky-500/60 bg-sky-500/15 text-sky-200"
-                      : "border-white/[0.08] bg-[#090A0D] text-slate-400 hover:border-white/20 hover:text-white"
-                  }`}
-                >
-                  {chain.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-3">
-            <div className="sm:col-span-2">
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Merchant {activeDestConfig.label} Address
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  required
-                  value={merchantAddress}
-                  onChange={(e) => setMerchantAddress(e.target.value)}
-                  placeholder={activeDestConfig.placeholder}
-                  className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
-                />
-                <button
-                  type="button"
-                  onClick={handlePaste}
-                  className="inline-flex min-h-[42px] shrink-0 items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#181B22] px-3 py-2 text-xs font-medium text-slate-200 transition hover:bg-white/10"
-                  title="Paste merchant address from clipboard"
-                >
-                  <ClipboardPaste className="h-3.5 w-3.5 text-sky-400" />
-                  Paste
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Amount (USDC)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                value={checkoutAmount}
-                onChange={(e) => setCheckoutAmount(e.target.value)}
-                className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-sm font-semibold tabular-nums text-white outline-none focus:border-sky-500/60"
-              />
-            </div>
-          </div>
-
-          {/* Routing Mode Toggle right below payment amount */}
-          <div className="mt-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
-            <div className="mb-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Funding Routing Mode
-            </div>
-            <div className="grid gap-2 sm:grid-cols-2">
-              <button
-                type="button"
-                onClick={() => setRoutingMode("auto-combine")}
-                className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${
-                  routingMode === "auto-combine"
-                    ? "border-sky-500/60 bg-sky-500/10"
-                    : "border-white/[0.08] bg-[#111318] hover:border-white/20"
-                }`}
-              >
-                <Layers className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    Auto-Combine Balances
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Automatically splits across chains to cover exact amount
-                  </div>
-                </div>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setRoutingMode("single-chain")}
-                className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${
-                  routingMode === "single-chain"
-                    ? "border-sky-500/60 bg-sky-500/10"
-                    : "border-white/[0.08] bg-[#111318] hover:border-white/20"
-                }`}
-              >
-                <Target className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-                <div>
-                  <div className="text-xs font-semibold text-white">
-                    Single-Chain Mode
-                  </div>
-                  <div className="text-[11px] text-slate-400">
-                    Pull 100% from one intentional source chain
-                  </div>
-                </div>
-              </button>
-            </div>
-
-            {routingMode === "single-chain" && (
-              <div className="mt-3">
-                <label className="mb-1.5 block text-[11px] text-slate-400">
-                  Select Source Chain (100% of ${targetAmount.toFixed(2)} USDC)
-                </label>
-                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {spendablePockets.map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => setSingleChainSource(p.id)}
-                      className={`rounded-md border px-2 py-1.5 text-left text-[11px] transition ${
-                        singleChainSource === p.id
-                          ? "border-emerald-500/60 bg-emerald-500/15 text-white"
-                          : "border-white/[0.08] bg-[#111318] text-slate-400 hover:border-white/20"
-                      }`}
-                    >
-                      <div className="truncate font-medium">
-                        {p.label.split(" ")[0]}
-                      </div>
-                      <div className="font-mono text-[10px] text-slate-400">
-                        ${p.balanceUsdc.toFixed(2)}
-                      </div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Computed Split Preview */}
-            <div className="mt-3 border-t border-white/[0.06] pt-2.5 text-xs">
-              {computedSources.length > 0 ? (
-                <div className="flex flex-wrap items-center gap-2 text-emerald-400">
-                  <span className="text-[11px] text-slate-400">
-                    Exact 2-Step Route:
-                  </span>
-                  <span className="font-mono text-[11px]">
-                    {computedSources
-                      .map((s) => `$${s.amountUsdc.toFixed(2)} ${s.label}`)
-                      .join(" + ")}{" "}
-                    → private_shield → Burner → {activeDestConfig.label}
-                  </span>
-                </div>
-              ) : (
-                <div className="flex items-center gap-1.5 text-[11px] text-amber-300">
-                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
-                  Insufficient balance in selected mode for $
-                  {targetAmount.toFixed(2)} USDC.
-                </div>
-              )}
-            </div>
-          </div>
-
-          {payError && (
-            <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-              {payError}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={!canSettle || paying}
-            className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
-          >
-            <Flame className="h-4 w-4" />
-            {paying
-              ? payStepLabel || "Processing 2-Step Shielded Checkout…"
-              : !session.connected && networkMode === "testnet"
-              ? "Connect Wallet to Pay on Live Testnet"
-              : "Unavailable — use Confidential Wallet in Vault"}
-            <ArrowRight className="h-3.5 w-3.5" />
-          </button>
-        </form>
-      </div>
-
-      {/* Right: Privacy Audit Receipt */}
-      <div className="lg:col-span-5">
-        <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-          <h2 className="mb-3 text-sm font-semibold text-white">
-            Privacy Audit Receipt ({receipts.length})
-          </h2>
-          {receipts.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#090A0D] p-6 text-center text-xs text-slate-500">
-              Execute a checkout on the left to run the 2-step shielded flow
-              and generate a{" "}
-              <strong className="text-slate-300">Privacy Audit Receipt</strong>.
-            </div>
-          ) : (
-            <div className="space-y-4">
-              {receipts.map((r, idx) => (
-                <div
-                  key={idx}
-                  className="space-y-3 rounded-xl border border-emerald-500/25 bg-[#090A0D] p-4"
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                      <ShieldCheck className="h-4 w-4" />
-                      {r.privateMemo}
-                    </span>
-                    <span className="font-mono text-sm font-semibold tabular-nums text-white">
-                      ${r.totalUsdc.toFixed(2)} USDC
-                    </span>
-                  </div>
-
-                  {/* Merchant View */}
-                  <div className="rounded-lg border border-white/[0.08] bg-[#111318] p-3">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
-                      <Eye className="h-3.5 w-3.5" />
-                      Merchant View (Public On-Chain)
-                    </div>
-                    <div className="space-y-1 font-mono text-[11px] text-slate-300">
-                      <div className="truncate">
-                        Sender: {r.burnerAddress} (1-time burner)
-                      </div>
-                      <div>
-                        Remaining Burner Balance: $0.00 {r.settlementAsset || "USDC"}
-                      </div>
-                      <div>Prior Tx History: 0 transactions</div>
-                      <div className="text-slate-400">
-                        Reason / Identity On-Chain: None (Private)
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Protected Private Data */}
-                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] p-3">
-                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
-                      <EyeOff className="h-3.5 w-3.5" />
-                      Protected Private Data (Unlinked)
-                    </div>
-                    <ul className="space-y-1 text-[11px] text-slate-300">
-                      <li>
-                        • Audit Memo (View Key only):{" "}
-                        <span className="font-medium text-white">
-                          {r.privateMemo}
-                        </span>
-                      </li>
-                      <li>• Main Stellar &amp; EVM/Solana wallets: Hidden</li>
-                      <li>
-                        • Total shielded vault balance: Hidden (••••••)
-                      </li>
-                      <li>• Client income &amp; invoice history: Unlinkable</li>
-                    </ul>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-[11px]">
-                    {r.inboundShieldExplorerUrl && (
-                      <a
-                        href={r.inboundShieldExplorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-sky-400 hover:underline"
-                      >
-                        1. Shield Tx
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                    <a
-                      href={r.stellarExplorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
-                    >
-                      2. Burner Tx
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    <a
-                      href={r.outboundExplorerUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-slate-300 hover:underline"
-                    >
-                      {r.outboundLabel || `${r.destinationChain.toUpperCase()} Receipt`}
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </div>
-                  <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-2 text-[10px] text-slate-500">
-                    {r.ledger ? <span>Ledger #{r.ledger.toLocaleString()}</span> : null}
-                    {r.settlementAsset ? <span>• Settled in {r.settlementAsset}</span> : null}
-                    {r.destinationChain !== "stellar" && (
-                      <span>• Bridge leg is verified on Stellar Testnet</span>
-                    )}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+      <form onSubmit={handlePay} className="space-y-4 rounded-xl border border-sky-500/25 bg-[#111318] p-5 lg:col-span-7">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div><div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-sky-300">Pay Privately</div><h2 className="mt-1 text-lg font-semibold text-white">Pay a merchant from your real balances</h2><p className="mt-1 text-xs leading-5 text-slate-400">Tacenda uses Stellar confidential settlement, then delivers native USDC to the merchant’s requested chain.</p></div>
+          {!session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
         </div>
-      </div>
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div><label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">Merchant destination</label><div className="grid grid-cols-2 gap-2">{DESTINATIONS.map((chain) => <button key={chain} type="button" onClick={() => setDestinationChain(chain)} className={`min-h-[42px] rounded-lg border px-3 text-left text-xs font-semibold transition active:scale-[0.98] ${destinationChain === chain ? "border-sky-500/60 bg-sky-500/10 text-sky-200" : "border-white/[0.08] bg-[#090A0D] text-slate-400 hover:border-white/20"}`}>{CCTP_EVM_TESTNET_ROUTES[chain].label}<span className="mt-0.5 block text-[10px] font-normal text-slate-500">CCTP domain {CCTP_EVM_TESTNET_ROUTES[chain].domain}</span></button>)}</div></div>
+          <div><label htmlFor="merchant-address" className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">Merchant address</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder="0x…" className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with your connected wallet.</p></div>
+        </div>
+
+        <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">Amount to merchant (USDC)</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} className="min-h-[46px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-lg font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" /></div>
+
+        <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><select value={fundingPriority} onChange={(event) => setFundingPriority(event.target.value as FundingPriority)} className="rounded-md border border-white/[0.1] bg-[#111318] px-2 py-1.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></div>
+          {scannedPockets.length === 0 ? <p className="text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="space-y-2">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); return <button key={source.id} type="button" onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[48px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${source.balanceUsdc.toFixed(6)}{plan ? ` · plan $${plan.amountUsdc.toFixed(6)}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
+          <div className="mt-3 border-t border-white/[0.06] pt-3 text-xs">{quoteLoading ? <span className="text-slate-500">Loading the current Circle fee quote…</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before execution."}</span> : <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">Required from confidential settlement</span><span className="font-mono font-semibold tabular-nums text-white">${requiredConfidentialUsdc.toFixed(6)} USDC <span className="text-[10px] font-normal text-slate-500">after {destinationBps / 100}% max fee</span></span></div>}</div>
+        </div>
+
+        <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-semibold text-slate-300"><span className="flex items-center gap-2"><Info className="h-3.5 w-3.5 text-slate-500" />Advanced route details</span><ChevronDown className="h-3.5 w-3.5 text-slate-500 transition group-open:rotate-180" /></summary><div className="mt-3 space-y-1.5 text-[11px] leading-5 text-slate-400"><p>External sources burn native USDC on Base or Arbitrum, wait for Circle attestation, forward to the verified Stellar account, and deposit into the confidential vault before settlement.</p><p>Final settlement burns public Stellar USDC and submits the attested mint on the merchant’s selected EVM chain. Every step is independently observable; timing and amounts can still correlate the graph.</p><p>Solana, BNB, USDT and passkey smart accounts are not executable on this live route.</p></div></details>
+        {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}{payStep && <div role="status" className="rounded-lg border border-sky-500/20 bg-sky-500/[0.06] px-3 py-2 text-xs text-sky-200">{payStep}</div>}
+        <button type="submit" disabled={!executable || paying} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-3 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{paying ? "Waiting for wallet and chain confirmations…" : !confidentialRuntime ? "Unlock Vault to continue" : "Review and pay privately"}<ArrowRight className="h-4 w-4" /></button>
+      </form>
+
+      <aside className="space-y-4 lg:col-span-5"><div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-400" />What the merchant receives</div><div className="mt-3 space-y-2 text-xs text-slate-400"><div className="flex justify-between gap-3"><span>Amount</span><span className="font-mono tabular-nums text-white">${Number(checkoutAmount || 0).toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Destination</span><span className="text-right text-slate-200">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div><div className="flex justify-between gap-3"><span>Settlement amount</span><span className="font-mono tabular-nums text-white">${plannedSettlementAmount.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Source debit</span><span className="font-mono tabular-nums text-white">${plannedSourceDebit.toFixed(6)} USDC</span></div></div><div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.05] p-3 text-[11px] leading-5 text-amber-100/80">Privacy is a graph-reduction property, not a promise of anonymity. Source burns, Stellar deposits/withdrawals, timing, amounts and destination minting remain public and may be correlated.</div></div><div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5"><h2 className="text-sm font-semibold text-white">Payment evidence ({receipts.length})</h2>{receipts.length === 0 ? <p className="mt-3 rounded-lg border border-dashed border-white/[0.08] bg-[#090A0D] p-4 text-xs leading-5 text-slate-500">Confirmed source, Stellar and destination hashes will appear here after the wallet-authorized route completes.</p> : <div className="mt-3 space-y-2">{receipts.map((receipt, index) => <div key={`${receipt.sourceTxHash}-${index}`} className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.04] p-3 text-[11px]"><div className="flex items-center justify-between gap-2"><span className="font-medium text-emerald-200">{receipt.stage === "shielded" ? "Funded and shielded" : "Settled to merchant"}</span><span className="font-mono text-white">{receipt.amountUsdc} USDC</span></div><div className="mt-2 space-y-1 font-mono text-slate-400"><a href={receipt.sourceExplorerUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-white">Source {receipt.sourceTxHash.slice(0, 12)}… <ExternalLink className="h-3 w-3" /></a>{receipt.destinationExplorerUrl && <a href={receipt.destinationExplorerUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-white">Destination {receipt.destinationTxHash?.slice(0, 12)}… <ExternalLink className="h-3 w-3" /></a>}</div></div>)}</div>}</div></aside>
     </div>
   );
 }

@@ -2,7 +2,7 @@
 
 Checkpoint date: 2026-12-26
 Network: Stellar Testnet only
-Status: **PARTIAL — browser sequence verified; remaining Milestone 1B exit gates remain**
+Status: **PARTIAL — Stellar foundation and Test 3 reconciliation verified; cross-chain execution remains unverified**
 
 This file separates the Milestone 1B frontend integration from the previously verified Milestone 1 foundation. The foundation transactions in `README.md` were executed by the isolated SDK flow, not by this Tacenda browser surface, and do not count as Milestone 1B repeatability evidence.
 
@@ -14,6 +14,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | TypeScript | PASS | `cd frontend && npx tsc --noEmit` |
 | Existing pay regression suite | PASS | `npm run test:pay`, 5/5 |
 | Confidential regression suite | PASS | `npm run test:confidential`, 10/10; fail-closed routes, encrypted identity material, registered-root derivation matching, staged recovery, actual SDK XDR serialization and isolated balance-read failure coverage |
+| CCTP route regression suite | PASS | `npm run test:cctp`, 5/5; official route domains/contracts, ABI selectors, Stellar forwarder hook, caller-inclusive Soroban burn method, fee gross-up, attestation parsing and invalid-address rejection |
 | Production build | PASS | `npm run build`; existing `@stellar/freighter-api` deprecation warning only |
 | Browser prover packaging | PASS | Pinned `@aztec/bb.js` browser assets copied to `frontend/public/confidential-bb/`; COOP/COEP headers configured |
 | Diff hygiene | PASS | `git diff --check` |
@@ -35,6 +36,36 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Invalid proof rejection | IMPLEMENTED BUT UNVERIFIED in browser | Official prover verifies locally and refuses submission when verification is false; the prior Milestone 1 on-chain control remains separately recorded |
 | Duplicate/partial execution handling | IMPLEMENTED BUT UNVERIFIED | Each SDK invocation is awaited to confirmed status; no local balance is changed until refresh and commitment consistency succeed |
 | Simulator separation | SOURCE-VERIFIED; browser panel pending | Live confidential controls require Freighter + Live Testnet; legacy API routes now return sanitized HTTP 410 and never simulate/fabricate settlement |
+
+## Corrected product scope and cross-chain route matrix
+
+Tacenda is a cross-chain privacy application with Stellar confidential settlement at its core. The current executable candidates are Base Sepolia and Arbitrum Sepolia through official Circle CCTP. Solana is conditional on an exact tested route; BNB, Tron and USDT are unsupported. No CCTP transaction was authorized or broadcast during this checkpoint.
+
+| Capability | Status | Evidence / remaining gate |
+| --- | --- | --- |
+| Base Sepolia → Stellar CCTP → confidential vault | IMPLEMENTED BUT UNVERIFIED | Browser code constructs approval, `depositForBurn` with Stellar `CctpForwarder` hook, Iris polling, forwarder mint and separate confidential deposit. Requires manual wallet authorization, Testnet USDC/native gas and stage-by-stage reconciliation. |
+| Arbitrum Sepolia → Stellar CCTP → confidential vault | IMPLEMENTED BUT UNVERIFIED | Same as Base, with Arbitrum domain/token constants. |
+| Confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Withdraws from Stellar, burns through CCTP, waits for attestation and calls destination `receiveMessage`; destination gas and a valid merchant EVM address are required. |
+| Fragmented funding | IMPLEMENTED BUT UNVERIFIED | Reuses smallest-fragment-first planning and never mutates live balances locally; partial failures still need manual recovery evidence. |
+| Stellar muxed invoice receive | UNSUPPORTED | Current preview does not create a genuine validated `W...` muxed contract address or an invoice deposit transaction. |
+| Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy-boundary explanation exist; transaction-specific selective disclosure is not wired. |
+
+Privacy graph review: source funding, burn/mint, Stellar arrival, confidential deposit/transfer/withdrawal, smart-account deployment/funding, sponsorship, merchant settlement, timing, amounts and invoice reuse all remain relevant links. Address and protocol records are directly exposed; repeated address/amount/timing relationships may be deterministic or probabilistic. Confidential balance protection is not an anonymity claim.
+
+## Test 3 read-only reconciliation
+
+The user-reported continuation was independently reconciled without submitting a transaction. Horizon returned Alice public `19.4200000` USDC and Bob public `0.1200000` USDC. A pinned-SDK Soroban simulation returned `4,600,000` backing units (`0.4600000` USDC) at ledger `6454678`. Using the existing recovery roots in memory only, StateEngine replay returned Alice spendable `2,800,000` / receiving `0`, Bob spendable `1,800,000` / receiving `0`, both registered and commitment-consistent through ledger `6454673`. Accounting conserves the original `20.0000000` USDC.
+
+| Operation | Transaction | Ledger | Fee |
+| --- | --- | ---: | ---: |
+| Alice deposit `0.1000000` | `27afbbf86050bc4c6ce5625506398166417d51aea1ce62cdeea19fd7521b2329` | 6454183 | `0.0012852 XLM` |
+| Alice merge | `9524967848f26428cd32a7958f3f80e510efb5a62a12dee76e05db2fd2b8007d` | 6454185 | `0.0006237 XLM` |
+| Additional Alice merge in public history | `e7fe744871861a632a6a9dba2d064f50408505e9b44b00947030e2c21db89688` | 6454190 | `0.0006143 XLM` |
+| Alice → Bob transfer `0.0500000` | `40e56a31e21678b878207224753c9267b4baacbb954d39460a40c669b5cbbc1e` | 6454204 | `0.0105675 XLM` |
+| Bob merge | `7914c9cedeef53d7ae80a9df271127c047888119c7d6bf091f2bb825a7173d6e` | 6454215 | `0.0006237 XLM` |
+| Bob withdrawal `0.0200000` | `15c54200de4708bc31e6a2d53223582c9228b513eab0ba005b205746e8e910df` | 6454221 | `0.0103394 XLM` |
+
+The extra Alice merge is recorded rather than omitted; the decoded public Soroban function was `merge`. Browser persistence/reload evidence for this Test 3 continuation remains separate and is not inferred from the read-only replay.
 
 ## Read-only recovery investigation evidence
 
@@ -126,13 +157,11 @@ Read-only Horizon/Soroban reconciliation at ledger `6453500` returned:
 The shared confidential-token backing SAC balance was `0.3800000` USDC. This sequence is one chained browser
 execution, not three independent workflow executions, so the repeatability requirement remains open.
 
-## Pending UX improvements — recorded only
+## UX scope correction
 
-- Move merge above deposit and withdrawal.
-- Clearly distinguish spendable confidential funds, pending incoming funds and total confidential holdings.
-- Separate amount inputs for transfer and deposit/withdrawal.
-- Connect the actual Spend Money Privately customer workflow to the verified confidential payment engine.
-- Move unnecessary protocol details into expandable advanced information.
+- Merge is now above deposit and withdrawal; Vault displays spendable, receiving and total confidential holdings separately; deposit, withdrawal and transfer have separate amount inputs.
+- Pay Privately now exposes destination chain/address, amount, discovered sources, fee quote, funding plan, authorization readiness, execution progress and collapsed advanced privacy details. It is implemented but awaits manual wallet authorization and Testnet reconciliation.
+- Remaining UX work: a genuine Receive Privately invoice route, transaction-specific Prove When Needed disclosure, smart-account presentation and recovery UI for partial cross-chain execution.
 
 ## Required manual evidence matrix
 
@@ -153,6 +182,10 @@ No row below is marked passed until it has a browser-observed result with a real
 | 11. Simulator separation | No request to `/api/pay` or relayer endpoints | SOURCE PASS; browser network-panel confirmation remains outstanding |
 
 The constitution requires at least three independent successful frontend executions (four preferred), varying amounts and conditions. The current evidence is one chained browser execution and does not satisfy that repeatability gate.
+
+## CCTP manual verification gate
+
+No transaction is required to run the automated checks. A future manual route test must use Testnet only and require the user to approve every wallet request. Record source wallet/chain, exact USDC contract, source approval hash, burn hash, Circle attestation, Stellar forwarder/mint hash, confidential deposit hash, withdrawal/burn hash, destination `receiveMessage` hash, ledgers, actual fees and final balances. Stop and recover explicitly after any partial stage; do not show a completed payment after only a burn or only a Stellar arrival. Native gas and USDC must come from free Testnet sources if the user separately authorizes that activity. Never paste wallet seeds, private keys or recovery roots into the app issue log or chat.
 
 ## Manual continuation instructions
 

@@ -2,17 +2,17 @@
 
 Checkpoint date: 2026-12-26
 Branch: `main`
-Base HEAD: `f3104e6 docs: record verified confidential USDC milestone 1 flow`
+Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
 ## Working tree
 
-The working tree contains the Milestone 1B frontend integration, its browser proving assets, `TESTING.md`, and these status updates. Existing changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved. The deployed official foundation was reused without rebuilding or redeploying. The browser evidence below is user-observed and independently checked with read-only Testnet queries.
+The working tree contains the Milestone 1B frontend integration, the cross-chain route foundation, its browser proving assets, `TESTING.md`, and these status updates. Existing changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved. The deployed official foundation was reused without rebuilding or redeploying. The browser evidence below is user-observed and independently checked with read-only Testnet queries.
 
 ## Current authorized task
 
-Milestone 1B frontend integration is authorized. CCTP, muxed invoices, adaptive execution, passkeys, UI redesign, frontend deployment and push remain out of scope. This local progress checkpoint is explicitly authorized; push and milestone advancement remain out of scope.
+The user authorized a product-scope correction and end-to-end implementation pass. Tacenda is now documented and implemented as a three-pillar cross-chain privacy application: Receive Privately, Pay Privately and Prove When Needed, with Stellar confidential settlement at the core. Base Sepolia and Arbitrum Sepolia are the current CCTP route candidates; Solana is conditional on a verified exact route; BNB, Tron and USDT remain unsupported. Push, deployment, new transactions and identity replacement remain out of scope.
 
 ## Milestone 1B frontend integration
 
@@ -23,6 +23,41 @@ The Vault tab now integrates the pinned OpenZeppelin v0.8.0 SDK through `fronten
 The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks, passkey placeholders and local live-mode deductions were removed. The legacy `/api/pay` and both relayer endpoints return sanitized HTTP 410 responses, so stale checkout clients cannot create sponsor-funded XLM, fabricated hashes or simulated settlement. The browser prover assets are served with COOP/COEP headers.
 
 Alice and Bob independently recovered their original confidential identities in the browser. An incorrect passphrase was rejected and the correct passphrase unlocked the existing identity. The browser then completed an Alice → Bob confidential transfer, Bob's merge, Bob → Alice confidential transfer, Alice's merge and Alice's withdrawal. The transaction sequence and final balances were independently confirmed with read-only Horizon and Soroban RPC queries below. `TESTING.md` records the remaining manual evidence matrix: browser deposit, persistence/reload proof, targeted negative checks, repeatability and a browser network-panel check confirming simulator separation.
+
+## Current scope-correction implementation
+
+Status: **IMPLEMENTED BUT UNVERIFIED end to end**.
+
+The Pay Privately surface now contains a real wallet-authorized execution path for Base Sepolia and Arbitrum Sepolia USDC: scan genuine discovered balances, quote Circle CCTP fees, plan smallest-fragment-first funding, approve and burn the exact source USDC, wait for Iris attestation, deliver to Stellar through the official `CctpForwarder`, deposit into the verified confidential vault, withdraw for settlement, and mint to a merchant EVM address. It never performs local live-mode deductions and fails closed when a quote, wallet, runtime, address, balance or receipt is missing. The route module has deterministic regression coverage, but no CCTP transaction was authorized or broadcast by this pass.
+
+| Route / capability | Status | Current boundary |
+| --- | --- | --- |
+| Base Sepolia → Stellar confidential vault | IMPLEMENTED BUT UNVERIFIED | Requires a connected EVM wallet, native source gas, USDC, Iris attestation and Freighter vault authorization. |
+| Arbitrum Sepolia → Stellar confidential vault | IMPLEMENTED BUT UNVERIFIED | Same user-authorized requirements as Base. |
+| Stellar confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Requires a destination EVM wallet/merchant address and destination gas for `receiveMessage`; no sponsor principal. |
+| Stellar-native Receive Privately invoice | UNSUPPORTED | Current `M...` preview is synthetic; no genuine `W...` muxed contract address or invoice deposit route is exposed. |
+| Solana route | UNSUPPORTED IN TACENDA | Official support is conditional here until an exact Testnet contract/API path is executed and reconciled. |
+| Passkey smart account | UNSUPPORTED | No WebAuthn/smart-account execution is claimed. |
+| Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy boundary are present; transaction-specific selective disclosure is not yet wired. |
+
+Official route constants were checked against Circle documentation: Base Sepolia domain `6`, Arbitrum Sepolia domain `3`, Stellar domain `27`; Stellar Testnet uses TokenMessengerMinter `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, MessageTransmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` and `CctpForwarder` `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`. Stellar CCTP delivery and confidential deposit are separate state transitions in this implementation.
+
+Privacy review: the complete graph includes source wallet funding, EVM burn, Iris attestation, Stellar arrival, confidential deposit/transfer/withdrawal, destination mint, smart-account deployment or funding, fee sponsorship, merchant settlement, timing, amount and invoice reuse. Direct address exposure and deterministic links remain public; timing and amount matching can create probabilistic links. Confidential balances are not an anonymity or universal unlinkability guarantee.
+
+## Test 3 read-only reconciliation
+
+Status: **REAL AND VERIFIED READ-ONLY; browser persistence is separate**.
+
+Horizon and Soroban RPC were queried after the user-reported continuation. Alice's public USDC is `19.4200000`, Bob's is `0.1200000`, and the confidential token's backing SAC is `0.4600000` USDC at Soroban ledger `6454678`. Using the existing local recovery roots in memory only, the pinned StateEngine replayed both accounts through ledger `6454673` with registration and commitment consistency intact: Alice spendable `0.2800000`, receiving `0`, and Bob spendable `0.1800000`, receiving `0`. The total is conserved: `19.42 + 0.12 + 0.46 = 20.00` USDC.
+
+| Test 3 operation | Transaction | Ledger | Fee |
+| --- | --- | ---: | ---: |
+| Alice deposit `0.1000000` USDC | `27afbbf86050bc4c6ce5625506398166417d51aea1ce62cdeea19fd7521b2329` | 6454183 | `0.0012852 XLM` |
+| Alice merge | `9524967848f26428cd32a7958f3f80e510efb5a62a12dee76e05db2fd2b8007d` | 6454185 | `0.0006237 XLM` |
+| Additional Alice merge observed in history | `e7fe744871861a632a6a9dba2d064f50408505e9b44b00947030e2c21db89688` | 6454190 | `0.0006143 XLM` |
+| Alice → Bob confidential transfer `0.0500000` USDC | `40e56a31e21678b878207224753c9267b4baacbb954d39460a40c669b5cbbc1e` | 6454204 | `0.0105675 XLM` |
+| Bob merge | `7914c9cedeef53d7ae80a9df271127c047888119c7d6bf091f2bb825a7173d6e` | 6454215 | `0.0006237 XLM` |
+| Bob withdrawal `0.0200000` USDC | `15c54200de4708bc31e6a2d53223582c9228b513eab0ba005b205746e8e910df` | 6454221 | `0.0103394 XLM` |
 
 ## Milestone 1B targeted recovery investigation
 
@@ -128,13 +163,7 @@ the transaction success, fees, ordering and final balances are **REAL AND VERIFI
 queries. Milestone 1B is not complete: browser deposit, persistence after reload/unlock, remaining targeted
 negative checks, repeatability and simulator network-panel evidence remain pending.
 
-Pending UX improvements, recorded without implementation in this checkpoint:
-
-- Move merge above deposit and withdrawal.
-- Distinguish spendable confidential funds, pending incoming funds and total confidential holdings.
-- Use separate amount inputs for transfer and deposit/withdrawal.
-- Connect Spend Money Privately to the verified confidential payment engine.
-- Move protocol details into expandable advanced information.
+The earlier UX list is now reflected in the corrected source: merge is above deposit/withdrawal, holdings are separated, amount inputs are separate, Pay Privately calls the wallet-authorized route foundation, and protocol details are collapsed. Remaining UX work is tracked in `TESTING.md`.
 
 The seven relevant confidential events were independently read from Testnet: register Alice (`12a6d7d04afb80e0b880b131b9058b7eeae98f38bd0b7656251e03c1df75b7d8`, ledger `6451181`), register recipient2 (`dc401b27f062b538bddb99cd1cae45914791c969b03fb7032805071951a6b214`, `6451183`), deposit (`4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0`, `6451185`, `5,000,000` units), Alice merge (`90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201`, `6451186`), transfer (`d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab`, `6451188`, `2,000,000` units), recipient2 merge (`6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88`, `6451189`) and withdrawal (`0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501`, `6451191`, `1,000,000` units). The faucet transaction remains `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`.
 
@@ -189,9 +218,9 @@ The reported failure occurred at `Keypair.fromSecret(sponsorSecret)` before tran
 ### UNSUPPORTED
 
 - A completed, browser-verified Milestone 1B evidence set. The wallet integration is implemented but awaits manual Freighter sequences.
-- Muxed invoice receive, CCTP funding, merchant checkout and cross-chain user-funded settlement.
-- Base Sepolia or Arbitrum Sepolia USDC source authorization, transfers or CCTP burns.
-- Circle Iris attestation retrieval and Stellar `CctpForwarder` delivery.
+- Muxed invoice receive, merchant checkout and cross-chain user-funded settlement evidence.
+- Verified Base Sepolia or Arbitrum Sepolia source authorization, CCTP burns, attestations or destination settlement.
+- Three independent CCTP route executions with complete Iris, forwarder and destination evidence.
 - Passkey/WebAuthn smart accounts.
 - A real passkey-controlled one-time burner and merchant USDC settlement.
 - Post-settlement chain balance refresh and source-transfer reconciliation.
@@ -202,7 +231,7 @@ The reported failure occurred at `Keypair.fromSecret(sponsorSecret)` before tran
 - Independent current deployment state and source verification of the reported `private_shield` contract.
 - Browser proof performance under a real Freighter session and the final manual UX evidence.
 - The exact final UX and recovery policy for a multi-source partial failure.
-- Whether a future CCTP delivery can be composed with a confidential deposit without a separate user-authorized transaction; official docs indicate separate operations unless a reviewed adapter is built.
+- Whether the current CCTP delivery can be composed with a confidential deposit without a separate user-authorized transaction; the implementation currently treats them as separate operations.
 
 ## Technical findings
 
@@ -218,7 +247,7 @@ The current frontend’s synthetic `M...` string is not a valid Stellar muxed ac
 
 ### CCTP
 
-Circle’s current docs list Base Sepolia (domain 6), Arbitrum Sepolia (domain 3) and Stellar (domain 27) for standard CCTP USDC transfers. The exact Base and Arbitrum Testnet USDC contracts and Stellar `TokenMessengerMinter`, `MessageTransmitter` and `CctpForwarder` IDs are documented in `README.md`. The repository has no CCTP code. A valid flow needs source wallet signatures, source gas, burn, finality, Iris attestation, Stellar forwarder delivery and then a separate confidential deposit/state update.
+Circle’s current docs list Base Sepolia (domain 6), Arbitrum Sepolia (domain 3) and Stellar (domain 27) for standard CCTP USDC transfers. The exact Base and Arbitrum Testnet USDC contracts and Stellar `TokenMessengerMinter`, `MessageTransmitter` and `CctpForwarder` IDs are documented in `README.md`. `frontend/src/lib/cctp.mjs` and `frontend/src/lib/cctp-runtime.ts` now construct and execute the route, but it remains unverified on-chain. A valid flow needs source wallet signatures, source gas, burn, finality, Iris attestation, Stellar forwarder delivery and then a separate confidential deposit/state update.
 
 ### Payment execution and accounting
 
@@ -256,20 +285,20 @@ The old `handleBurnerPaid()` LocalStorage deduction path is restricted to the ex
 
 ## Current blockers
 
-1. Milestone 1B still requires a browser deposit, persistence/reload evidence, remaining targeted negative cases, at least three independent successful live executions with varied conditions, and browser network-panel confirmation.
-2. CCTP, muxed invoices, adaptive dust-sweep execution, passkey smart accounts and merchant checkout remain future milestones.
+1. Milestone 1B still requires browser persistence/reload evidence, remaining targeted negative cases, at least three independent successful live executions with varied conditions, and browser network-panel confirmation. Test 3 is now independently reconciled read-only, but its browser persistence evidence is not recorded here.
+2. CCTP needs manual wallet authorization and testnet funds before source burns, attestations, forwarder delivery and destination mint can be verified. The Receive invoice route, passkey smart accounts, transaction-specific disclosure, adaptive dust-sweep execution and partial cross-chain recovery remain incomplete.
 
 ## Recommended next milestone
 
 ## Milestone status
 
 - **Milestone 0 — Development Environment: COMPLETE.** The narrow `libgit2` repair restored Cargo and the existing contract suite passes.
-- **Milestone 1 — Official Confidential Tokens Foundation: COMPLETE.** The official v0.8.0 architecture, SDK, artifacts, WASM build, verifier-key registry, Testnet deployment, user-funded `0.5000000` USDC deposit, `0.2000000` USDC proof-backed confidential transfer, `0.1000000` USDC withdrawal, event recovery, invalid-proof rejection and backing-asset conservation are verified. Tacenda frontend integration remains out of scope.
+- **Milestone 1 — Official Confidential Tokens Foundation: COMPLETE.** The official v0.8.0 architecture, SDK, artifacts, WASM build, verifier-key registry, Testnet deployment, user-funded `0.5000000` USDC deposit, `0.2000000` USDC proof-backed confidential transfer, `0.1000000` USDC withdrawal, event recovery, invalid-proof rejection and backing-asset conservation are verified. It is the Stellar privacy core for the corrected cross-chain product.
 - **Milestone 1B — Frontend wallet integration: PARTIAL.** Browser identity recovery, passphrase rejection/unlock, two confidential transfers, two merges and one withdrawal are evidenced on Testnet. Browser deposit, persistence/reload, remaining negative checks, repeatability and simulator network-panel evidence remain outstanding.
 
 ## Recommended next milestone
 
-Complete the manual Milestone 1B evidence matrix in `TESTING.md` before claiming frontend readiness. Do not advance to CCTP, muxed invoices, adaptive execution, passkeys or merchant checkout in this checkpoint.
+Complete the manual evidence matrix in `TESTING.md`, then manually verify the shortest Base/Arbitrum → Stellar confidential → merchant route with user wallet authorization. Do not claim cross-chain privacy or merchant settlement until three independent executions, stage-by-stage reconciliation and the privacy graph review are recorded.
 
 ## Official references
 

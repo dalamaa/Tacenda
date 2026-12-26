@@ -37,7 +37,9 @@ test("confidential panel does not call legacy settlement APIs", async () => {
 
   assert.match(panel, /prepareConfidentialRuntime/);
   assert.doesNotMatch(panel, /fetch\([\s\S]*\/api\/(pay|relayer)/);
-  assert.match(spend, /canSettle\s*=\s*false/);
+  assert.match(spend, /executeEvmToConfidentialVault/);
+  assert.match(spend, /executeConfidentialToEvm/);
+  assert.match(spend, /networkMode === "simulator"/);
   assert.match(receive, /Unavailable in Milestone 1B/);
 });
 
