@@ -23,18 +23,20 @@ test("the active UI links the deployed Confidential USDC token", async () => {
   assert.match(envExample, /CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW/);
 });
 
-test("external-wallet setup stays fail-closed until a Stellar signer is configured", async () => {
+test("external-wallet setup uses the official passkey path and stays fail-closed before allowlist admission", async () => {
   const [panel, spend, wallet] = await Promise.all([
     read("../src/components/ConfidentialWalletPanel.tsx"),
     read("../src/components/SpendPrivatelyTab.tsx"),
     read("../src/lib/walletPersistence.ts"),
   ]);
 
-  assert.match(panel, /no configured official Smart Account Kit account/);
+  assert.match(panel, /official kit/);
+  assert.match(panel, /allowlist/);
   assert.match(panel, /no passkey or sponsor behavior is simulated/);
   assert.match(spend, /Set up private payments/);
   assert.match(spend, /onOpenVault/);
-  assert.match(wallet, /passkey smart-account.*not wired|Passkey Smart Accounts are not implemented/i);
+  assert.match(wallet, /createPasskeySmartAccount/);
+  assert.doesNotMatch(wallet, /Passkey Smart Accounts are not implemented/i);
 });
 
 test("Adaptive Dust-Sweep controls persist and increase only in five-point steps", async () => {

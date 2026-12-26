@@ -20,6 +20,7 @@ import {
 } from "@/lib/confidentialWallet";
 import { stellarTxUrl } from "@/lib/stellar";
 import { NetworkMode, WalletSession } from "@/lib/types";
+import { smartAccountAuthorization } from "@/lib/smartAccountAdapter";
 
 const RECIPIENT2_ADDRESS = "GBAN6WPUFATGXVZZXMSTA3DYEP52YM3BL2RR57EQTB3LAOSKJT72J6TG";
 
@@ -50,7 +51,8 @@ export function ConfidentialWalletPanel({
   onBalanceChange,
   onRuntimeChange,
 }: ConfidentialWalletPanelProps) {
-  const address = session.smartAccountAddress?.startsWith("G")
+  const address = session.smartAccountAddress &&
+    (session.smartAccountAddress.startsWith("G") || session.smartAccountAddress.startsWith("C"))
     ? session.smartAccountAddress
     : "";
   const externalAddress = session.evmAddress || session.solanaAddress || "";
@@ -59,6 +61,12 @@ export function ConfidentialWalletPanel({
     session.isRealWallet === true &&
     (session.provider === "freighter" || session.provider === "varial") &&
     Boolean(address);
+  const liveSmartAccount =
+    networkMode === "testnet" &&
+    session.isRealWallet === true &&
+    session.provider === "passkey" &&
+    address.startsWith("C");
+  const liveSigner = liveFreighter || liveSmartAccount;
 
   const [passphrase, setPassphrase] = useState("");
   const [backup, setBackup] = useState("");
@@ -110,11 +118,12 @@ export function ConfidentialWalletPanel({
 
   const setupIdentity = (mode: "create" | "unlock" | "import") =>
     run(mode === "create" ? "Creating identity…" : "Recovering identity…", async () => {
-      if (!address) throw new Error("Connect Freighter before opening a confidential identity.");
+      if (!address) throw new Error("Connect Freighter or a deployed passkey smart account before opening a confidential identity.");
       const prepared = await prepareConfidentialRuntime({
         address,
         passphrase,
         mode,
+        authorization: liveSmartAccount ? smartAccountAuthorization(address) : undefined,
         backup,
         confirmReplace:
           mode === "import" && hasEncryptedConfidentialRecord(address)
@@ -132,8 +141,8 @@ export function ConfidentialWalletPanel({
       applySnapshot(next);
       setBackup("");
       setMessage(snapshotMessage(
-        prepared.registration
-          ? "Identity registered. The encrypted recovery record stays in this browser; Freighter authorized the transaction."
+          prepared.registration
+          ? `Identity registered. The encrypted recovery record stays in this browser; ${liveSmartAccount ? "the passkey smart account authorized the transaction" : "Freighter authorized the transaction"}.`
           : "Confidential identity recovered and event state verified against the on-chain commitment.",
         next,
       ));
@@ -207,7 +216,7 @@ export function ConfidentialWalletPanel({
         </button>
       </div>
 
-      {!liveFreighter ? (
+      {!liveSigner ? (
         <div className="space-y-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs text-amber-100">
           <div className="font-semibold text-amber-200">
             Stellar signer setup is required before private payments can be authorized.
@@ -218,7 +227,7 @@ export function ConfidentialWalletPanel({
                 The connected external wallet ({externalAddress.slice(0, 6)}…{externalAddress.slice(-4)}) is a funding source only. It is not a Stellar authorization principal, and its balances are not used to unlock this confidential account.
               </p>
               <p className="leading-5 text-amber-100/75">
-                This checkpoint has no configured official Smart Account Kit account, WebAuthn verifier flow, or fee-sponsoring relayer for the deployed Confidential USDC token. The current verified fallback is an explicit Freighter G-account signer; no passkey or sponsor behavior is simulated here.
+                Connect the enabled Passkey Smart Account option to deploy or restore a genuine C-account through the official kit. The C-account must still be authorized by the deployed confidential-token allowlist before it can register or hold USDC; no passkey or sponsor behavior is simulated here.
               </p>
             </>
           ) : (
@@ -229,7 +238,7 @@ export function ConfidentialWalletPanel({
           <details className="pt-1 text-[11px] text-amber-100/70">
             <summary className="cursor-pointer font-medium text-amber-200/90">Why this is separate</summary>
             <p className="mt-1.5 leading-5">
-              The deployed confidential account is bound to a Stellar address and its registered proof keys. The current browser runtime builds classic source-account transactions and asks Freighter to sign them. Connecting an EVM wallet alone cannot authorize registration, deposit, merge, transfer, withdrawal, or the CCTP Stellar leg.
+              The deployed confidential account is bound to a Stellar address and its registered proof keys. Freighter authorizes G-account transactions; the official Smart Account Kit authorizes C-account calls with a passkey and a fee-only relayer. Connecting an EVM wallet alone cannot authorize registration, deposit, merge, transfer, withdrawal, or the CCTP Stellar leg.
             </p>
           </details>
         </div>
@@ -240,7 +249,7 @@ export function ConfidentialWalletPanel({
               <span>Wallet authorization: <span className="font-mono text-slate-200">{shortAddress(address)}</span></span>
               <span>USDC SAC: <span className="font-mono text-slate-300">{shortAddress(CONFIDENTIAL_USDC_SAC)}</span></span>
             </div>
-            <p className="mt-2">The confidential identity is separate from the wallet. Its root and event openings are encrypted locally and never sent to Tacenda servers.</p>
+            <p className="mt-2">The confidential identity is separate from the wallet. Its root and event openings are encrypted locally and never sent to Tacenda servers. Passkey authorization controls the C address; it does not make the public funding path unlinkable.</p>
           </div>
 
           {!runtime ? (
@@ -394,10 +403,10 @@ export function ConfidentialWalletPanel({
         </>
       )}
 
-      {busy && (
-        <div className="mt-3 inline-flex items-center gap-2 text-[11px] text-slate-400">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" /> {busy} Freighter may ask for approval.
-        </div>
+          {busy && (
+            <div className="mt-3 inline-flex items-center gap-2 text-[11px] text-slate-400">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" /> {busy} {liveSmartAccount ? "Your passkey may ask for authorization." : "Freighter may ask for approval."}
+            </div>
       )}
       {message && <div className="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-[11px] text-emerald-200">{message}</div>}
       {error && <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[11px] text-red-200">{error}</div>}

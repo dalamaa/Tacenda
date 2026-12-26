@@ -11,6 +11,7 @@ import {
   WalletAssetBalances,
   WalletSession,
 } from "./types";
+import { createPasskeySmartAccount, connectPasskeySmartAccount } from "./smartAccountAdapter";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 const SESSION_DEDUCTIONS_STORAGE_KEY = "tacenda_session_deductions_v1";
@@ -376,6 +377,7 @@ export async function connectWalletWithPersistence(
   let resolvedLabel = options?.label || "Passkey Smart Account";
   let detectedEvm: string | null = null;
   let detectedSolana: string | null = null;
+  let passkeyCredentialId: string | undefined;
   let activeChain: SettlementRail = options?.chain || "stellar";
   let isRealWallet = false;
 
@@ -474,9 +476,18 @@ export async function connectWalletWithPersistence(
     }
     resolvedLabel = options?.label || "Phantom";
   } else {
-    // Passkey Smart Accounts are not implemented in Milestone 1B.
     activeChain = "stellar";
+    let smartAccount: { address: string; credentialId: string } | null = null;
+    try {
+      smartAccount = await connectPasskeySmartAccount(false);
+    } catch {
+      // No locally stored passkey session: the explicit setup action creates one.
+    }
+    smartAccount ||= await createPasskeySmartAccount();
+    smartAccountAddress = smartAccount.address;
     resolvedLabel = "Passkey Smart Account";
+    isRealWallet = true;
+    passkeyCredentialId = smartAccount.credentialId;
   }
 
   if (!isRealWallet) return { ...DISCONNECTED_SESSION };
@@ -502,6 +513,19 @@ export async function connectWalletWithPersistence(
 
   savePersistedSession(session);
   return session;
+}
+
+/** Restores the kit's verified local passkey session without starting a ceremony. */
+export async function restorePasskeySmartAccount(): Promise<{
+  address: string;
+  credentialId: string;
+} | null> {
+  try {
+    const restored = await connectPasskeySmartAccount(false);
+    return restored;
+  } catch {
+    return null;
+  }
 }
 
 /**

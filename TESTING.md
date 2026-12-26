@@ -11,6 +11,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Check | Result | Evidence |
 | --- | --- | --- |
 | Official SDK dependency | PASS | `stellar-confidential-token-sdk` pinned to commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` |
+| Smart Account Kit XDR adapter | PASS | `npm run test:smart-account`; actual SDK14 confidential `ScVal`s reproduce the foreign-class serializer failure before re-encoding and serialize successfully through the SDK17 generated smart-account binding after conversion |
 | TypeScript | PASS | `cd frontend && npx tsc --noEmit` |
 | Existing pay regression suite | PASS | `npm run test:pay`, 5/5 |
 | Confidential regression suite | PASS | `npm run test:confidential`, 10/10; fail-closed routes, encrypted identity material, registered-root derivation matching, staged recovery, actual SDK XDR serialization and isolated balance-read failure coverage |
@@ -36,6 +37,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Invalid proof rejection | IMPLEMENTED BUT UNVERIFIED in browser | Official prover verifies locally and refuses submission when verification is false; the prior Milestone 1 on-chain control remains separately recorded |
 | Duplicate/partial execution handling | IMPLEMENTED BUT UNVERIFIED | Each SDK invocation is awaited to confirmed status; no local balance is changed until refresh and commitment consistency succeed |
 | Simulator separation | SOURCE-VERIFIED; browser panel pending | Live confidential controls require Freighter + Live Testnet; legacy API routes now return sanitized HTTP 410 and never simulate/fabricate settlement |
+| External-wallet smart account | IMPLEMENTED BUT UNVERIFIED | Official kit deployment/connect/execute adapter and fee-only relayer are wired; manual WebAuthn/deployment, deployed-token allowlist admission and live C-account authorization remain pending |
 
 ## Corrected product scope and cross-chain route matrix
 
@@ -191,11 +193,13 @@ The constitution requires at least three independent successful frontend executi
 
 1. Base/Arbitrum USDC discovery remains visible and the connected-assets list contains no Stellar XLM unless an explicit Stellar `G...` address was connected.
 2. The Pay Privately action reads **Set up private payments** and opens Vault; it does not request an EVM signature or pretend that the EVM address unlocks the confidential account.
-3. Vault identifies the external wallet as a funding source and states that the current verified signer boundary is Freighter. No passkey ceremony, account deployment, transaction, CCTP burn, or sponsor-funded principal is performed by this check.
+3. Vault identifies the external wallet as a funding source. Choose **Passkey Smart Account** only when ready for the manual WebAuthn ceremony; the account deployment is fee-sponsored only and must not receive payment principal.
 4. The active contract link resolves to the deployed Confidential USDC token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`.
 5. Dust-Sweep preferences persist after reload. Test a strict 25% ceiling, then enable adaptive mode and confirm any increase is exactly 5 percentage points at a time and never exceeds 100%.
 
-The exact blocker is recorded in `STATUS.md`: the current confidential SDK runtime builds classic G-account transactions, while official Smart Account Kit authorization requires a configured/deployed C-account, WebAuthn verifier flow and (for gasless operation) a relayer. Stop before any manual passkey registration or wallet authorization unless a future task explicitly authorizes it.
+The exact current blocker is recorded in `STATUS.md`: a newly deployed C address is not automatically admitted to the deployed Confidential Token allowlist. Stop after recording the WebAuthn/deployment result and the exact allowlist error; do not submit an allowlist transaction, confidential transaction or CCTP transaction in this check.
+
+For privacy verification, record that the EVM funding address, CCTP burn, C-account recipient, timing and amounts remain correlatable. Passkeys do not provide unlinkability. A separate, independently funded EVM source address is the smallest supported operational separation from Michael's primary wallet; do not claim that separation was performed unless it is actually used.
 
 No transaction is required to run the automated checks. A future manual route test must use Testnet only and require the user to approve every wallet request. Record source wallet/chain, exact USDC contract, source approval hash, burn hash, Circle attestation, Stellar forwarder/mint hash, confidential deposit hash, withdrawal/burn hash, destination `receiveMessage` hash, ledgers, actual fees and final balances. Stop and recover explicitly after any partial stage; do not show a completed payment after only a burn or only a Stellar arrival. Native gas and USDC must come from free Testnet sources if the user separately authorizes that activity. Never paste wallet seeds, private keys or recovery roots into the app issue log or chat.
 
@@ -203,7 +207,7 @@ No transaction is required to run the automated checks. A future manual route te
 
 1. Install/open Freighter and switch it to Stellar Testnet.
 2. Run `cd frontend && npm run dev`, then open the local app. Keep the header in **Live Testnet** mode.
-3. Connect Freighter. Only a real G address is accepted; EVM, Solana, passkey and sample-wallet sessions cannot execute this surface.
+3. Connect Freighter for the existing Alice/Bob flow. Only a real G address is accepted by this Freighter path; the separate passkey C-account flow is covered by the external-wallet gate above.
 4. Open **Vault**. For an already-registered account, use **Unlock identity** if its encrypted backup is valid, or use **Import backup** with a private backup entered directly into the browser. If a record already exists, confirm the replacement only after the import has completed verification. Never paste a root or seed into chat.
 5. Use a small amount such as `0.1000000` USDC. Capture the operation hashes and ledger numbers shown by the panel and the before/after Horizon balance.
 6. Repeat the operation matrix with separate executions. Refresh the page between at least two sequences and confirm that event recovery reports a verified commitment before spending again.

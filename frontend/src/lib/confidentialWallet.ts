@@ -4,6 +4,7 @@ import { signTransaction } from "@stellar/freighter-api";
 import {
   Address,
   StrKey,
+  xdr,
 } from "@stellar/stellar-sdk";
 import {
   CircuitProver,
@@ -37,6 +38,11 @@ import registerCircuit from "stellar-confidential-token-sdk/circuits/register.js
 import transferCircuit from "stellar-confidential-token-sdk/circuits/transfer.json";
 import withdrawCircuit from "stellar-confidential-token-sdk/circuits/withdraw.json";
 import { STELLAR_TESTNET_RPC } from "./stellar";
+import {
+  SmartAccountChainClient,
+  smartAccountSigner,
+  type SmartAccountAuthorization,
+} from "./smartAccountAdapter";
 
 export const CONFIDENTIAL_TOKEN_ID =
   "CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW";
@@ -90,6 +96,7 @@ export interface ConfidentialRuntime {
   signer: Signer;
   store: StateStore;
   passphrase: string;
+  authorization: "freighter" | "smart-account";
 }
 
 interface EncryptedBlob {
@@ -429,7 +436,7 @@ function toUnits(amount: string | number): bigint {
 }
 
 function validAddress(address: string): boolean {
-  return StrKey.isValidEd25519PublicKey(address);
+  return StrKey.isValidEd25519PublicKey(address) || StrKey.isValidContract(address);
 }
 
 function pointFingerprint(point: unknown): string {
@@ -499,8 +506,8 @@ function eventRecoveryError(error: unknown): Error {
   return new Error("Event recovery failure: the confidential state could not be reconstructed safely.");
 }
 
-function makeClient(): ChainClient {
-  return new ChainClient({
+function makeClient(authorization?: SmartAccountAuthorization): ChainClient {
+  const config = {
     rpcUrl: STELLAR_TESTNET_RPC,
     networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
     contracts: {
@@ -508,10 +515,14 @@ function makeClient(): ChainClient {
       verifier: CONFIDENTIAL_VERIFIER_ID,
       auditor: CONFIDENTIAL_AUDITOR_ID,
     },
-  });
+  };
+  return authorization
+    ? new SmartAccountChainClient(config, authorization)
+    : new ChainClient(config);
 }
 
 function makeSigner(address: string): Signer {
+  if (StrKey.isValidContract(address)) return smartAccountSigner(address);
   return {
     publicKey: address,
     async sign(txXdrBase64: string): Promise<string> {
@@ -575,7 +586,19 @@ async function transactionLedger(client: ChainClient, hash: string): Promise<num
   return typeof ledger === "number" ? ledger : null;
 }
 
-async function readPublicUsdc(address: string): Promise<bigint> {
+function decodeI128(value: xdr.ScVal): bigint {
+  const i128 = value.i128();
+  return (BigInt(i128.hi().toString()) << 64n) | BigInt(i128.lo().toString());
+}
+
+async function readPublicUsdc(address: string, client: ChainClient): Promise<bigint> {
+  if (StrKey.isValidContract(address)) {
+    return decodeI128(
+      await client.simulate(CONFIDENTIAL_USDC_SAC, "balance", [
+        new Address(address).toScVal(),
+      ]),
+    );
+  }
   const response = await fetch(`${HORIZON_TESTNET}/accounts/${encodeURIComponent(address)}`, {
     cache: "no-store",
   });
@@ -606,8 +629,9 @@ function runtimeFromRoot(
   keys: KeyPair,
   passphrase: string,
   store: StateStore = new EncryptedStateStore(address, passphrase),
+  authorization?: SmartAccountAuthorization,
 ): ConfidentialRuntime {
-  const client = makeClient();
+  const client = makeClient(authorization);
   const engine = new StateEngine({
     client,
     store,
@@ -615,7 +639,16 @@ function runtimeFromRoot(
     address,
     fromLedger: CONFIDENTIAL_FROM_LEDGER,
   });
-  return { address, keys, client, engine, signer: makeSigner(address), store, passphrase };
+  return {
+    address,
+    keys,
+    client,
+    engine,
+    signer: makeSigner(address),
+    store,
+    passphrase,
+    authorization: authorization ? "smart-account" : "freighter",
+  };
 }
 
 async function commitRecoveredIdentity(
@@ -653,12 +686,12 @@ async function commitRecoveredIdentity(
 }
 
 export async function isConfidentialAccountAllowed(address: string): Promise<boolean> {
-  if (!validAddress(address)) throw new Error("The connected wallet is not a valid Stellar G address.");
+  if (!validAddress(address)) throw new Error("The connected wallet is not a valid Stellar G or C address.");
   return isAllowed(makeClient(), CONFIDENTIAL_ALLOWLIST_ID, address);
 }
 
 export async function isConfidentialAccountRegistered(address: string): Promise<boolean> {
-  if (!validAddress(address)) throw new Error("The connected wallet is not a valid Stellar G address.");
+  if (!validAddress(address)) throw new Error("The connected wallet is not a valid Stellar G or C address.");
   return makeClient().isRegistered(address);
 }
 
@@ -668,10 +701,14 @@ export async function prepareConfidentialRuntime(params: {
   mode: "create" | "unlock" | "import";
   backup?: string;
   confirmReplace?: () => boolean | Promise<boolean>;
+  authorization?: SmartAccountAuthorization;
 }): Promise<{ runtime: ConfidentialRuntime; registration?: ConfidentialTxReceipt }> {
-  if (!validAddress(params.address)) throw new Error("Only a valid Stellar G address can use the live confidential wallet.");
+  if (!validAddress(params.address)) throw new Error("Only a valid Stellar G or C address can use the live confidential wallet.");
+  if (StrKey.isValidContract(params.address) && !params.authorization) {
+    throw new Error("Reconnect the passkey smart account before opening its confidential identity.");
+  }
   if (!params.passphrase) throw new Error("Enter a recovery passphrase before creating or unlocking the identity.");
-  const client = makeClient();
+  const client = makeClient(params.authorization);
   let allowed: boolean;
   try {
     allowed = await isAllowed(client, CONFIDENTIAL_ALLOWLIST_ID, params.address);
@@ -679,7 +716,11 @@ export async function prepareConfidentialRuntime(params: {
     throw new Error("Contract/network mismatch: could not read the deployed confidential-token allowlist on Stellar Testnet.");
   }
   if (!allowed) {
-    throw new Error("This Stellar account is not on the deployed confidential-token allowlist.");
+    throw new Error(
+      StrKey.isValidContract(params.address)
+        ? "This passkey smart-account C address is not on the deployed confidential-token allowlist. The token administrator must allow this C address before it can register or hold USDC."
+        : "This Stellar account is not on the deployed confidential-token allowlist.",
+    );
   }
 
   let registeredAccount: { spendingKey: unknown; viewingPublicKey: unknown } | null;
@@ -705,7 +746,7 @@ export async function prepareConfidentialRuntime(params: {
   if (registeredAccount) {
     const keys = keysForRegisteredAccount(root, params.address, registeredAccount);
     const stagedStore = params.mode === "import" ? new StagedStateStore() : undefined;
-    const runtime = runtimeFromRoot(params.address, keys, params.passphrase, stagedStore);
+    const runtime = runtimeFromRoot(params.address, keys, params.passphrase, stagedStore, params.authorization);
     try {
       await runtime.engine.sync();
     } catch (error) {
@@ -726,7 +767,7 @@ export async function prepareConfidentialRuntime(params: {
       throw new Error("Event recovery failure: no recovered confidential state was produced.");
     }
     await commitRecoveredIdentity(params.address, root, recoveredState, params.passphrase);
-    return { runtime: runtimeFromRoot(params.address, keys, params.passphrase) };
+    return { runtime: runtimeFromRoot(params.address, keys, params.passphrase, undefined, params.authorization) };
   }
 
   const derived = deriveSk(root, CONFIDENTIAL_TOKEN_ID, params.address);
@@ -734,6 +775,8 @@ export async function prepareConfidentialRuntime(params: {
     params.address,
     deriveKeys(derived.sk, derived.addrF),
     params.passphrase,
+    undefined,
+    params.authorization,
   );
 
   const witness = buildRegisterWitness(runtime.keys, params.address);
@@ -767,7 +810,7 @@ export async function refreshConfidentialRuntime(
     throw eventRecoveryError(error);
   }
   const [publicRead, backingRead] = await Promise.allSettled([
-    readPublicUsdc(runtime.address),
+    readPublicUsdc(runtime.address, runtime.client),
     readBackingUsdc(runtime.client),
   ]);
   const balanceReadErrors: string[] = [];
@@ -797,7 +840,7 @@ export async function depositConfidentialUsdc(
   amount: string | number,
 ): Promise<{ receipts: ConfidentialTxReceipt[]; snapshot: ConfidentialSnapshot }> {
   const units = toUnits(amount);
-  const before = await readPublicUsdc(runtime.address);
+  const before = await readPublicUsdc(runtime.address, runtime.client);
   if (before < units) throw new Error("The connected Stellar account does not have enough public USDC for this deposit.");
   const deposit = await submitDeposit(runtime.client, runtime.signer, runtime.address, runtime.address, units);
   const merge = await submitMerge(runtime.client, runtime.signer, runtime.address);
@@ -840,7 +883,7 @@ export async function transferConfidentialUsdc(
   recipientAddress: string,
   amount: string | number,
 ): Promise<{ receipt: ConfidentialTxReceipt; snapshot: ConfidentialSnapshot }> {
-  if (!validAddress(recipientAddress)) throw new Error("Recipient must be a valid Stellar G address.");
+  if (!validAddress(recipientAddress)) throw new Error("Recipient must be a valid Stellar G or C address.");
   const units = toUnits(amount);
   const recipient = await runtime.client.confidentialBalance(recipientAddress);
   if (!recipient) throw new Error("The recipient is not registered with this confidential token.");

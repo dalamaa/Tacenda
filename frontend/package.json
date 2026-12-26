@@ -10,7 +10,8 @@
     "test:pay": "node --test scripts/pay-regression.test.mjs",
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
     "test:cctp": "node --test scripts/cctp-regression.test.mjs",
-    "test:external": "node --test scripts/external-wallet-regression.test.mjs"
+    "test:external": "node --test scripts/external-wallet-regression.test.mjs",
+    "test:smart-account": "node --test scripts/smart-account-adapter.test.mjs"
   },
   "dependencies": {
     "@reown/appkit": "^2.0.0",
@@ -20,6 +21,7 @@
     "next": "^14.2.15",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "smart-account-kit": "^0.11.1",
     "stellar-confidential-token-sdk": "github:brozorec/stellar-confidential-token-sdk#aad17069714713bcb36fa376d0f2a87743e8e2a7"
   },
   "devDependencies": {

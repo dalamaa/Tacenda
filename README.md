@@ -49,7 +49,7 @@ The privacy graph includes source funding, burn/mint, Stellar arrival, confident
 | Stellar Muxed invoice UI | SIMULATED | `formatMuxedAddress()` creates unchecked synthetic text; the SDK reports the generated `M...` value is invalid. Invoice creation is local state and does not call `create_muxed_invoice`. |
 | Soroban invoice deposit | IMPLEMENTED BUT UNVERIFIED / not used by normal UI | `/api/relayer/inbound` can call `deposit_invoice` only through `invokePrivateShieldSponsored`; source validation checks transaction success but not the asset, amount, destination or invoice. Blank hashes become `sim_...`. |
 | Auditor view key | SIMULATED | `verifyAuditorViewKey()` compares a browser SHA-256 hash. It does not generate or verify an official confidential-token auditor key or selective-disclosure proof. |
-| Passkey smart account | UNSUPPORTED IN THE CURRENT LIVE PATH | Official Smart Account Kit is compatible in principle with Soroban contract addresses, but this repository has no kit dependency/configuration, per-user account deployment, confidential-token allowlist registration, or fee-sponsoring relayer. The live Vault still uses a classic G-account + Freighter signer. |
+| Passkey smart account | IMPLEMENTED BUT UNVERIFIED | `smart-account-kit@0.11.1`, the published Testnet account/verifier configuration, IndexedDB persistence, the minimum confidential-SDK XDR adapter and a fee-only relayer are wired. Manual WebAuthn/deployment and exact C-address allowlist admission remain pending; Freighter remains supported for Alice/Bob. |
 | Ephemeral burner smart account | UNSUPPORTED in the live product path | The current burner is a deterministic Ed25519 classic account derived from the sponsor seed. It is not a Soroban smart account, and the current pay route never calls `burner_pay`. |
 | External source authorization/transfers | IMPLEMENTED BUT UNVERIFIED | EVM connectors now request accounts and the Pay flow constructs user-signed USDC approval/burn transactions for the approved CCTP routes; no source-chain transaction is claimed until manual verification. |
 | CCTP | IMPLEMENTED BUT UNVERIFIED | `frontend/src/lib/cctp.mjs` contains pure ABI/route/fee/attestation helpers; `frontend/src/lib/cctp-runtime.ts` performs wallet-authorized EVM burn, official Stellar forwarder delivery, confidential deposit, withdrawal, burn and destination mint. No CCTP transaction is claimed by this checkpoint. |
@@ -69,13 +69,14 @@ The privacy graph includes source funding, burn/mint, Stellar arrival, confident
 | `contracts/src/burner_spend.rs` | Debits the custom numeric balance and transfers the underlying token to a burner and merchant; requires both addresses to authorize. |
 | `frontend/src/lib/stellar.ts` | Generates synthetic invoice/burner strings, local SHA-256 “proofs”, and calls the relayer/pay APIs. |
 | `frontend/src/app/api/pay/route.ts` | Legacy sponsor-funded XLM checkout retained for history but exported as a sanitized HTTP 410 fail-closed route in Milestone 1B. |
-| `frontend/src/lib/confidentialWallet.ts` | Browser-only official SDK runtime: encrypted identity/openings, Freighter signatures, browser proof generation/verification, StateEngine recovery and exact Horizon/SAC balance checks. |
+| `frontend/src/lib/confidentialWallet.ts` | Browser-only official SDK runtime: encrypted identity/openings, Freighter or adapted smart-account authorization, browser proof generation/verification, StateEngine recovery and exact Horizon/SAC balance checks. |
+| `frontend/src/lib/smartAccountAdapter.ts` | Minimum official Smart Account Kit adapter: Testnet passkey account setup/restore, SDK14→SDK17 ScVal boundary conversion and fee-only relayer execution. |
 | `frontend/src/components/ConfidentialWalletPanel.tsx` | Live Vault controls for registration, deposit/merge, confidential transfer, withdrawal, recovery status and explorer links. |
 | `frontend/public/confidential-bb/` | Pinned browser Barretenberg assets required for local UltraHonk proving; no keys or openings are stored there. |
 | `frontend/src/app/api/relayer/inbound/route.ts` | Accepts a claimed source transaction, weakly checks success, creates a new local commitment, and invokes the custom contract or its simulation fallback. |
 | `frontend/src/app/api/relayer/outbound/route.ts` | Invokes the custom contract or simulation fallback; for non-Stellar destinations it hashes metadata into a fabricated external-chain hash. |
 | `frontend/src/app/api/portfolio/route.ts` | Performs keyless read-only discovery. Discovery is not authorization and does not make an asset executable. |
-| `frontend/src/lib/walletPersistence.ts` | Connects supported wallets for session identity; rejects fake passkey/EVM/Solana fallbacks for the live confidential surface and keeps sample balances simulator-only. |
+| `frontend/src/lib/walletPersistence.ts` | Persists EVM funding plus passkey or Freighter session identity; keeps sample balances simulator-only and never treats EVM discovery as Stellar authorization. |
 | `frontend/src/components/ReceivePrivatelyTab.tsx` | Creates local invoice objects; permits blank source hashes and labels the resulting flow as relayed/shielded. |
 | `frontend/src/components/SpendPrivatelyTab.tsx` | Pay Privately interface for real Base/Arbitrum source planning, official CCTP fee quotes and wallet-authorized execution; no local live deductions or fabricated settlement. |
 | `frontend/src/app/page.tsx` | Provides Receive Privately, Pay Privately, Prove When Needed and Vault navigation; simulator deductions remain isolated from live wallet state. |
@@ -157,7 +158,9 @@ For external funding, run CCTP first, verify the Stellar arrival, then perform t
 
 ### Passkey smart accounts and burners
 
-The official [Stellar Smart Account Kit](https://github.com/stellar/smart-account-kit) provides WebAuthn passkey authentication, OpenZeppelin Stellar smart accounts, policy controls and optional fee sponsorship. Its repository warns that the SDK, relayer proxy and indexer integration are unaudited even when underlying contracts have a separate audit. The current Tacenda code does not use it: the passkey option is disabled and never runs WebAuthn.
+The official [Stellar Smart Account Kit](https://github.com/stellar/smart-account-kit) provides WebAuthn passkey authentication, OpenZeppelin Stellar smart accounts, policy controls and optional fee sponsorship. Tacenda now uses its core kit for Testnet account deployment, connection and smart-account-mediated contract calls. The adapter re-encodes SDK14 confidential arguments into the kit's SDK17 XDR class; `npm run test:smart-account` reproduces the unconverted foreign-class failure and verifies the actual generated-binding serialization after conversion. This is implemented but unverified until a browser passkey ceremony and live C-account call are completed.
+
+The deployed Confidential Token has an allowlist. A newly deployed C address is not automatically admitted, so registration and balances fail closed until the token administrator adds that exact C address. No allowlist transaction or sponsor-funded principal was used in this pass. Passkey control also does not provide unlinkability: the EVM funding address, CCTP burn, C recipient, timing and amount remain correlatable. The smallest supported correction is operational separation with a separately funded EVM source address; it is not a cryptographic guarantee and was not performed here.
 
 A random or deterministic Ed25519 burner keypair is not a passkey-controlled smart account. A one-time burner can be evaluated as a real smart-account/spender policy with an exact amount, expiry and replay protection, but the contract authorization, proof, fee sponsorship and merchant transfer must be tested on Testnet. Atomicity across independent EVM/Solana/Stellar chains cannot be assumed.
 
@@ -173,7 +176,7 @@ A random or deterministic Ed25519 burner keypair is not a passkey-controlled sma
 
 ## Local setup
 
-Portfolio discovery and the UI can be inspected locally. Live Milestone 1B wallet operations require Freighter on Stellar Testnet and a real allowlisted G address. No sponsor secret is required by the browser confidential wallet, and no signing seed or confidential root is sent to the backend.
+Portfolio discovery and the UI can be inspected locally. Live Milestone 1B wallet operations require either Freighter with a real allowlisted G address or the manual passkey flow with a deployed, allowlisted C address. No sponsor secret is required by the browser confidential wallet, and no signing seed or confidential root is sent to the backend; the passkey relayer receives only XDR and uses its sponsor for fees.
 
 ```bash
 git clone https://github.com/dalamaa/Tacenda.git
@@ -276,7 +279,7 @@ The implementation supports the original Alice/recipient2 confidential roots wit
 1. **Verify the CCTP route manually:** authorize one Base and one Arbitrum Testnet execution, record every source/attestation/Stellar/destination hash and recover partial stages explicitly.
 2. **Finish Receive Privately:** implement a genuine validated Stellar muxed contract address/invoice route where the protocol and payer operation support it.
 3. **Finish Prove When Needed:** wire transaction-specific official selective disclosure and distinguish it from account-scoped auditor access.
-4. **Add passkey-controlled spend:** integrate Smart Account Kit only after the confidential USDC path works, then test capped one-time spending, fee sponsorship, merchant settlement, retries and recovery.
+4. **Complete passkey-controlled spend:** obtain manual WebAuthn/deployment and allowlist admission, then test capped one-time spending, fee sponsorship, merchant settlement, retries and recovery.
 5. **Evidence pass:** repeat each complete live Testnet flow at least three times with varied amounts, sources and merchants. Do not make an anonymity or full-route claim until the privacy graph and stage-by-stage reconciliation are documented.
 
 ## Scope

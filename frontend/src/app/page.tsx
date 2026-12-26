@@ -43,6 +43,7 @@ import {
   recordSessionDeductions,
   recordSessionSettlement,
   saveSessionDeductions,
+  restorePasskeySmartAccount,
 } from "@/lib/walletPersistence";
 import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
 
@@ -93,6 +94,18 @@ export default function HomePage() {
         fetchDiscoveredPortfolio(saved).then((enriched) =>
           setSession(enriched)
         );
+        if (saved.provider === "passkey") {
+          restorePasskeySmartAccount().then((restored) => {
+            if (!restored) return;
+            setSession((current) => ({
+              ...current,
+              smartAccountAddress: restored.address,
+              passkeyCredentialId: restored.credentialId,
+              connected: true,
+              isRealWallet: true,
+            }));
+          });
+        }
       }
     }
   }, []);
@@ -107,7 +120,17 @@ export default function HomePage() {
       setSession(applySessionDeductions(next, loadSessionDeductions()));
       return;
     }
-    const next = await connectWalletWithPersistence(provider, options);
+    const connected = await connectWalletWithPersistence(provider, options);
+    // Passkey authorization is an additional Stellar settlement principal. Keep
+    // the already-connected EVM wallet as the external funding source.
+    const next =
+      provider === "passkey"
+        ? {
+            ...connected,
+            evmAddress: session.evmAddress || connected.evmAddress,
+            solanaAddress: session.solanaAddress || connected.solanaAddress,
+          }
+        : connected;
     setSession(next);
     if (next.isRealWallet) {
       setNetworkMode("testnet");

@@ -197,7 +197,7 @@ export async function executeEvmToConfidentialVault(params: {
   onStep?: (step: string) => void;
 }): Promise<CctpExecutionReceipt> {
   const runtime = params.runtime;
-  if (!runtime.address || !StrKey.isValidEd25519PublicKey(runtime.address)) {
+  if (!runtime.address || (!StrKey.isValidEd25519PublicKey(runtime.address) && !StrKey.isValidContract(runtime.address))) {
     throw new Error("Unlock a verified Stellar confidential identity before starting external funding.");
   }
   const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
