@@ -396,7 +396,7 @@ export function SpendPrivatelyTab({
                 Fragmented Balance Scanner (Read-Only)
               </span>
               <span className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
-                Total: ${totalUnifiedBalance.toFixed(2)} USDC
+                Total: ${totalUnifiedBalance.toFixed(2)} USD
               </span>
             </div>
             {session.connected || networkMode === "simulator" ? (

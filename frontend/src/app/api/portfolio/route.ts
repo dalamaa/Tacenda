@@ -19,7 +19,15 @@ export interface DiscoveredTokenBalance {
   decimals: number;
 }
 
-const STABLECOIN_SYMBOLS = new Set(["USDC", "USDT", "USDT0", "DAI", "PYUSD"]);
+const STABLECOIN_SYMBOLS = new Set([
+  "USDC",
+  "USDT",
+  "USDT0",
+  "USD₮0",
+  "DAI",
+  "PYUSD",
+  "USDE",
+]);
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -33,6 +41,7 @@ const SEPOLIA_RPCS = [
   "https://sepolia.drpc.org",
 ];
 const SEPOLIA_STABLECOIN_CONTRACTS = [
+  "0x0f3a990cddb2f3675372250a0d849b53528e60f8",
   "0xaA8E23Fb1079EA71e0a56F48a2aA51851D8433D0",
   "0x7169D38820dfd117C3FA1f22a697dBA58d90BA06",
   "0x523C8591Fbe215B5aF0bEad65e65dF783A37BCBC",
@@ -45,6 +54,12 @@ const XLAYER_KNOWN_TOKENS: {
   address: string;
   decimals: number;
 }[] = [
+  {
+    symbol: "USDT0",
+    name: "Tether USD0 (X Layer Testnet)",
+    address: "0x9e29b3aada05bf2d2c827af80bd28dc0b9b4fb0c",
+    decimals: 6,
+  },
   {
     symbol: "USDT0",
     name: "Tether USD0 (X Layer Testnet)",
@@ -104,13 +119,14 @@ const EVM_RPC_FALLBACK_TOKENS: RpcTokenTarget[] = [
 
 function isStablecoinSymbol(symbol?: string): boolean {
   if (!symbol) return false;
-  const upper = symbol.trim().toUpperCase();
+  const normalized = symbol.trim().toUpperCase().replace(/₮/g, "T");
   return (
-    STABLECOIN_SYMBOLS.has(upper) ||
-    upper.includes("USDC") ||
-    upper.includes("USDT") ||
-    upper.includes("DAI") ||
-    upper.includes("PYUSD")
+    STABLECOIN_SYMBOLS.has(normalized) ||
+    normalized.includes("USDC") ||
+    normalized.includes("USDT") ||
+    normalized.includes("DAI") ||
+    normalized.includes("PYUSD") ||
+    normalized.includes("USDE")
   );
 }
 
