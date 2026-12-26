@@ -5,6 +5,8 @@ export type AuthProvider =
   | "freighter"
   | "varial"
   | "reown"
+  | "okx"
+  | "metamask"
   | "phantom"
   | "sample";
 

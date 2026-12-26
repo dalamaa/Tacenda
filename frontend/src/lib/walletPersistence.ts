@@ -66,12 +66,21 @@ export const DISCONNECTED_SESSION: WalletSession = {
 
 interface Eip1193Provider {
   request: (args: { method: string; params?: unknown[] }) => Promise<unknown>;
+  isMetaMask?: boolean;
+  providers?: Eip1193Provider[];
 }
 
 interface SolanaProvider {
   connect: () => Promise<{ publicKey?: { toString: () => string } }>;
   isPhantom?: boolean;
 }
+
+type InjectedWindow = {
+  okxwallet?: Eip1193Provider & { solana?: SolanaProvider };
+  ethereum?: Eip1193Provider;
+  phantom?: { solana?: SolanaProvider; ethereum?: Eip1193Provider };
+  solana?: SolanaProvider;
+};
 
 export function loadPersistedSession(): WalletSession | null {
   if (typeof window === "undefined") return null;
@@ -123,17 +132,11 @@ export async function signWithFreighter(xdr: string): Promise<string | null> {
  * Connects MetaMask / OKX directly via `window.ethereum` and switches to the
  * requested Testnet chain (Base Sepolia 84532, Arbitrum Sepolia 421614, BNB Testnet 97).
  */
-export async function connectInjectedEvm(
+async function connectEvmProvider(
+  eth: Eip1193Provider | undefined,
   chain?: Exclude<SettlementRail, "stellar" | "solana">
 ): Promise<string | null> {
-  if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    okxwallet?: Eip1193Provider & { solana?: SolanaProvider };
-    ethereum?: Eip1193Provider;
-  };
-  const eth = win.okxwallet || win.ethereum;
   if (!eth?.request) return null;
-
   const accounts = (await eth.request({
     method: "eth_requestAccounts",
   })) as string[];
@@ -152,19 +155,29 @@ export async function connectInjectedEvm(
   return accounts?.[0] || null;
 }
 
+async function connectSolanaProvider(
+  sol: SolanaProvider | undefined
+): Promise<string | null> {
+  if (!sol?.connect) return null;
+  const res = await sol.connect();
+  return res?.publicKey?.toString() || null;
+}
+
+export async function connectInjectedEvm(
+  chain?: Exclude<SettlementRail, "stellar" | "solana">
+): Promise<string | null> {
+  if (typeof window === "undefined") return null;
+  const win = window as unknown as InjectedWindow;
+  return connectEvmProvider(win.okxwallet || win.ethereum, chain);
+}
+
 /**
  * Connects Phantom or OKX Solana directly via `window.okxwallet?.solana` or `window.solana.connect()`.
  */
 export async function connectInjectedSolana(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as {
-    okxwallet?: { solana?: SolanaProvider };
-    solana?: SolanaProvider;
-  };
-  const sol = win.okxwallet?.solana || win.solana;
-  if (!sol?.connect) return null;
-  const res = await sol.connect();
-  return res?.publicKey?.toString() || null;
+  const win = window as unknown as InjectedWindow;
+  return connectSolanaProvider(win.okxwallet?.solana || win.solana);
 }
 
 /**
@@ -203,6 +216,49 @@ export async function connectWalletWithPersistence(
     } catch {
       resolvedLabel = "Passkey (Freighter fallback)";
     }
+  } else if (provider === "okx") {
+    activeChain = "base";
+    const win =
+      typeof window !== "undefined"
+        ? (window as unknown as InjectedWindow)
+        : {};
+    const [evmRes, solRes] = await Promise.allSettled([
+      connectEvmProvider(win.okxwallet || win.ethereum),
+      connectSolanaProvider(win.okxwallet?.solana || win.solana),
+    ]);
+    if (evmRes.status === "fulfilled" && evmRes.value) {
+      detectedEvm = evmRes.value;
+      isRealWallet = true;
+    }
+    if (solRes.status === "fulfilled" && solRes.value) {
+      detectedSolana = solRes.value;
+      isRealWallet = true;
+    }
+    if (!detectedEvm) {
+      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+    }
+    resolvedLabel = options?.label || "OKX Wallet";
+  } else if (provider === "metamask") {
+    activeChain = "base";
+    const win =
+      typeof window !== "undefined"
+        ? (window as unknown as InjectedWindow)
+        : {};
+    const mmProvider =
+      win.ethereum?.providers?.find((p) => p.isMetaMask) || win.ethereum;
+    try {
+      const evm = await connectEvmProvider(mmProvider);
+      if (evm) {
+        detectedEvm = evm;
+        isRealWallet = true;
+      }
+    } catch {
+      // Fallback if MetaMask is not installed or user rejects
+    }
+    if (!detectedEvm) {
+      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+    }
+    resolvedLabel = options?.label || "MetaMask";
   } else if (provider === "reown") {
     const evmChain: Exclude<SettlementRail, "stellar" | "solana"> =
       options?.chain === "arbitrum" || options?.chain === "bnb"
@@ -230,19 +286,26 @@ export async function connectWalletWithPersistence(
     resolvedLabel = options?.label || "MetaMask / OKX";
   } else if (provider === "phantom") {
     activeChain = "solana";
-    try {
-      const sol = await connectInjectedSolana();
-      if (sol) {
-        detectedSolana = sol;
-        isRealWallet = true;
-      }
-    } catch {
-      // Fallback if Phantom is not installed
+    const win =
+      typeof window !== "undefined"
+        ? (window as unknown as InjectedWindow)
+        : {};
+    const [solRes, evmRes] = await Promise.allSettled([
+      connectSolanaProvider(win.phantom?.solana || win.solana),
+      connectEvmProvider(win.phantom?.ethereum),
+    ]);
+    if (solRes.status === "fulfilled" && solRes.value) {
+      detectedSolana = solRes.value;
+      isRealWallet = true;
+    }
+    if (evmRes.status === "fulfilled" && evmRes.value) {
+      detectedEvm = evmRes.value;
+      isRealWallet = true;
     }
     if (!detectedSolana) {
       detectedSolana = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
     }
-    resolvedLabel = options?.label || "Phantom (Solana Devnet)";
+    resolvedLabel = options?.label || "Phantom";
   } else {
     // Passkey Smart Account
     activeChain = "stellar";

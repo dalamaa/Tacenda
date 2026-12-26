@@ -397,62 +397,70 @@ export function VaultHeader({
                 </div>
               </div>
 
-              {/* EVM */}
+              {/* Multi-Chain Wallets (Auto-Scan) */}
               <div>
                 <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  EVM Testnets (MetaMask / OKX via window.ethereum)
+                  Multi-Chain Wallets (Auto-Scan)
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {(
-                    [
-                      { id: "base", label: "Base Sepolia" },
-                      { id: "arbitrum", label: "Arbitrum Sepolia" },
-                      { id: "bnb", label: "BNB Testnet" },
-                    ] as const
-                  ).map((c) => (
-                    <button
-                      key={c.id}
-                      type="button"
-                      onClick={() =>
-                        chooseWallet("reown", c.id, `MetaMask / OKX (${c.label})`)
-                      }
-                      className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-white/[0.08] bg-[#090A0D] px-2 py-2 text-center transition hover:border-sky-500/40"
-                    >
-                      <span className="text-[11px] font-medium text-white">
-                        {c.label}
-                      </span>
-                      <span className="text-[10px] text-slate-500">
-                        MetaMask/OKX
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Solana */}
-              <div>
-                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-                  Solana Devnet (window.solana)
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    chooseWallet("phantom", "solana", "Phantom (Solana Devnet)")
-                  }
-                  className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-purple-500/40"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Smartphone className="h-4 w-4 text-purple-400" />
-                    <div>
-                      <div className="text-xs font-semibold text-white">
-                        Phantom
-                      </div>
-                      <div className="text-[11px] text-slate-400">
-                        Direct Solana Devnet USDC connection
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => chooseWallet("okx", "base", "OKX Wallet")}
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-sky-500/40"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Wallet className="h-4 w-4 text-sky-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          OKX Wallet
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Auto-scans EVM + Solana Devnet balances
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </button>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      chooseWallet("metamask", "base", "MetaMask")
+                    }
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-amber-500/40"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Wallet className="h-4 w-4 text-amber-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          MetaMask
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Auto-scans Sepolia, Base, Arbitrum &amp; X Layer
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      chooseWallet("phantom", "solana", "Phantom")
+                    }
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-purple-500/40"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <Smartphone className="h-4 w-4 text-purple-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          Phantom
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Auto-scans Solana Devnet + EVM balances
+                        </div>
+                      </div>
+                    </div>
+                  </button>
+                </div>
               </div>
 
               {/* Sample Fragmented Wallet for Testnet Auto-Combine */}
