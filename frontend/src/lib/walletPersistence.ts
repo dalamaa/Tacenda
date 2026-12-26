@@ -9,10 +9,21 @@ import { AuthProvider, SettlementRail, WalletSession } from "./types";
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 export const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
 
-const EVM_CHAIN_HEX: Record<"base" | "arbitrum" | "bnb", string> = {
+export const EVM_CHAIN_HEX: Record<"base" | "arbitrum" | "bnb", string> = {
   base: "0x14a34", // Base Sepolia (84532)
   arbitrum: "0x66eee", // Arbitrum Sepolia (421614)
   bnb: "0x61", // BNB Testnet (97)
+};
+
+export const DISCONNECTED_SESSION: WalletSession = {
+  connected: false,
+  provider: "freighter",
+  smartAccountAddress: "",
+  evmAddress: null,
+  solanaAddress: null,
+  activeChain: "stellar",
+  isRealWallet: false,
+  walletLabel: undefined,
 };
 
 interface Eip1193Provider {
@@ -29,7 +40,8 @@ export function loadPersistedSession(): WalletSession | null {
   try {
     const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
-    return JSON.parse(raw) as WalletSession;
+    const parsed = JSON.parse(raw) as WalletSession;
+    return parsed?.connected ? parsed : null;
   } catch {
     return null;
   }
@@ -110,23 +122,24 @@ export async function connectInjectedSolana(): Promise<string | null> {
 }
 
 /**
- * Primary wallet connector:
- * - `freighter`: uses `@stellar/freighter-api` (`isConnected`, `requestAccess`, `getAddress`)
- *   with automatic fallback to our gas-sponsored Passkey Smart Account if not installed.
- * - `reown`: uses direct browser injection (`window.ethereum` / `window.solana`) with zero Reown Project ID required.
- * - `passkey`: gas-sponsored Passkey Smart Account session.
+ * Unified wallet connector supporting:
+ * - Stellar: Freighter (Varial) via `@stellar/freighter-api` & Passkey Smart Account
+ * - EVM (`window.ethereum`): MetaMask / OKX (Base Sepolia, Arbitrum Sepolia, BNB Testnet)
+ * - Solana (`window.solana`): Phantom (Solana Devnet)
  */
 export async function connectWalletWithPersistence(
   provider: AuthProvider,
-  walletLabel?: string
+  options?: { chain?: SettlementRail; label?: string }
 ): Promise<WalletSession> {
   let smartAccountAddress = "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777";
-  let resolvedLabel = walletLabel || "Passkey Smart Account";
-  let detectedEvm: string | null = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
-  let detectedSolana: string | null =
-    "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  let resolvedLabel = options?.label || "Passkey Smart Account";
+  let detectedEvm: string | null = null;
+  let detectedSolana: string | null = null;
+  let activeChain: SettlementRail = options?.chain || "stellar";
+  let isRealWallet = false;
 
   if (provider === "freighter" || provider === "varial") {
+    activeChain = "stellar";
     try {
       const conn = await isConnected();
       if (conn?.isConnected) {
@@ -136,6 +149,7 @@ export async function connectWalletWithPersistence(
         if (pubkey) {
           smartAccountAddress = pubkey;
           resolvedLabel = "Freighter (Varial)";
+          isRealWallet = true;
         }
       } else {
         resolvedLabel = "Passkey (Freighter fallback)";
@@ -144,19 +158,43 @@ export async function connectWalletWithPersistence(
       resolvedLabel = "Passkey (Freighter fallback)";
     }
   } else if (provider === "reown") {
+    const evmChain: Exclude<SettlementRail, "stellar" | "solana"> =
+      options?.chain === "arbitrum" || options?.chain === "bnb"
+        ? options.chain
+        : "base";
+    activeChain = evmChain;
     try {
-      const evm = await connectInjectedEvm();
-      if (evm) detectedEvm = evm;
+      const evm = await connectInjectedEvm(evmChain);
+      if (evm) {
+        detectedEvm = evm;
+        isRealWallet = true;
+      }
     } catch {
-      // Keep fallback demo address if user rejects or no injected wallet
+      // Fallback if user rejects or no injected wallet
     }
+    if (!detectedEvm) {
+      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
+    }
+    resolvedLabel = options?.label || "MetaMask / OKX";
+  } else if (provider === "phantom") {
+    activeChain = "solana";
     try {
       const sol = await connectInjectedSolana();
-      if (sol) detectedSolana = sol;
+      if (sol) {
+        detectedSolana = sol;
+        isRealWallet = true;
+      }
     } catch {
-      // Optional Phantom connection
+      // Fallback if Phantom is not installed
     }
-    resolvedLabel = "Browser Wallet (MetaMask / Phantom)";
+    if (!detectedSolana) {
+      detectedSolana = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+    }
+    resolvedLabel = options?.label || "Phantom (Solana Devnet)";
+  } else {
+    // Passkey Smart Account
+    activeChain = "stellar";
+    resolvedLabel = "Passkey Smart Account";
   }
 
   const session: WalletSession = {
@@ -166,6 +204,8 @@ export async function connectWalletWithPersistence(
     smartAccountAddress,
     evmAddress: detectedEvm,
     solanaAddress: detectedSolana,
+    activeChain,
+    isRealWallet,
   };
 
   savePersistedSession(session);

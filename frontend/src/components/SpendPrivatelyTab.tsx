@@ -8,9 +8,10 @@ import {
   Eye,
   EyeOff,
   Flame,
+  Layers,
   ShieldAlert,
   ShieldCheck,
-  Sparkles,
+  Target,
   Wallet,
 } from "lucide-react";
 import {
@@ -18,13 +19,19 @@ import {
   NetworkMode,
   PocketSource,
   SettlementRail,
+  WalletSession,
 } from "@/lib/types";
-import { executeBurnerPay } from "@/lib/stellar";
+import {
+  formatMuxedAddress,
+  randomTxHash,
+  settleInboundRelayer,
+  executeBurnerPay,
+} from "@/lib/stellar";
 
 interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
-  evmAddress: string | null;
-  onConnectEvm: () => void;
+  session: WalletSession;
+  onOpenWalletPicker: () => void;
   onBurnerPaid: (stellarUsedUsdc: number, receipt: BurnerPaymentReceipt) => void;
   receipts: BurnerPaymentReceipt[];
   networkMode: NetworkMode;
@@ -70,8 +77,8 @@ const DESTINATION_CHAINS: {
 
 export function SpendPrivatelyTab({
   vaultBalanceUsdc,
-  evmAddress,
-  onConnectEvm,
+  session,
+  onOpenWalletPicker,
   onBurnerPaid,
   receipts,
   networkMode,
@@ -81,7 +88,14 @@ export function SpendPrivatelyTab({
   const [merchantAddress, setMerchantAddress] = useState(
     DESTINATION_CHAINS[2].defaultAddress
   );
-  const [checkoutAmount, setCheckoutAmount] = useState("15.00");
+  const [checkoutAmount, setCheckoutAmount] = useState("5.00");
+
+  // Routing Mode: Auto-Combine (default) vs Single-Chain (intentional pick)
+  const [routingMode, setRoutingMode] = useState<
+    "auto-combine" | "single-chain"
+  >("auto-combine");
+  const [singleChainSource, setSingleChainSource] =
+    useState<PocketSource["id"]>("solana");
 
   // Realistic order details to demonstrate Identity Separation
   const [customerName, setCustomerName] = useState("Tunde Adebayo");
@@ -94,80 +108,115 @@ export function SpendPrivatelyTab({
   );
 
   const [paying, setPaying] = useState(false);
+  const [payStepLabel, setPayStepLabel] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
 
-  const [pockets, setPockets] = useState<PocketSource[]>([
-    {
-      id: "base",
-      label: "Base Sepolia USDC",
-      chain: "Circle CCTP → Burner",
-      balanceUsdc: 18.5,
-      selected: true,
-      pullAmountUsdc: 3.0,
-    },
-    {
-      id: "arbitrum",
-      label: "Arbitrum Sepolia USDC",
-      chain: "Circle CCTP → Burner",
-      balanceUsdc: 24.0,
-      selected: true,
-      pullAmountUsdc: 6.0,
-    },
-    {
-      id: "solana",
-      label: "Solana Devnet USDC",
-      chain: "CCTP / Intent → Burner",
-      balanceUsdc: 12.0,
-      selected: false,
-      pullAmountUsdc: 0,
-    },
-    {
-      id: "bnb",
-      label: "BNB Testnet USDC",
-      chain: "Relayer → Burner",
-      balanceUsdc: 8.0,
-      selected: false,
-      pullAmountUsdc: 0,
-    },
-    {
-      id: "stellar",
-      label: "Stellar Confidential Vault",
-      chain: "Private Shielded Balance",
-      balanceUsdc: vaultBalanceUsdc,
-      selected: true,
-      pullAmountUsdc: 6.0,
-    },
-  ]);
-
-  const activeDestConfig =
-    DESTINATION_CHAINS.find((c) => c.id === destinationChain) ??
-    DESTINATION_CHAINS[0];
+  // Read-only Fragmented Balance Scanner (wallet untouched until checkout)
+  const scannedPockets: PocketSource[] = useMemo(
+    () => [
+      {
+        id: "solana",
+        label: "Solana Devnet USDC",
+        chain: "Phantom / Devnet",
+        balanceUsdc: 3.0,
+        selected: false,
+        pullAmountUsdc: 0,
+      },
+      {
+        id: "base",
+        label: "Base Sepolia USDC",
+        chain: "Circle CCTP",
+        balanceUsdc: 18.5,
+        selected: false,
+        pullAmountUsdc: 0,
+      },
+      {
+        id: "arbitrum",
+        label: "Arbitrum Sepolia USDC",
+        chain: "Circle CCTP",
+        balanceUsdc: 24.0,
+        selected: false,
+        pullAmountUsdc: 0,
+      },
+      {
+        id: "bnb",
+        label: "BNB Testnet USDC",
+        chain: "BNB Chain",
+        balanceUsdc: 8.0,
+        selected: false,
+        pullAmountUsdc: 0,
+      },
+      {
+        id: "stellar",
+        label: "Stellar Confidential Vault",
+        chain: "Shielded Balance",
+        balanceUsdc: vaultBalanceUsdc,
+        selected: false,
+        pullAmountUsdc: 0,
+      },
+    ],
+    [vaultBalanceUsdc]
+  );
 
   const targetAmount = useMemo(() => {
     const v = parseFloat(checkoutAmount);
     return isNaN(v) || v < 0 ? 0 : v;
   }, [checkoutAmount]);
 
-  const totalSelected = useMemo(
-    () =>
-      pockets
-        .filter((p) => p.selected)
-        .reduce((sum, p) => sum + (p.pullAmountUsdc || 0), 0),
-    [pockets]
-  );
+  // Compute exact split automatically based on routing mode
+  const computedSources = useMemo(() => {
+    if (targetAmount <= 0) return [];
+
+    if (routingMode === "single-chain") {
+      const chosen = scannedPockets.find((p) => p.id === singleChainSource);
+      if (!chosen || chosen.balanceUsdc < targetAmount) return [];
+      return [
+        {
+          id: chosen.id,
+          label: chosen.label,
+          amountUsdc: Number(targetAmount.toFixed(2)),
+        },
+      ];
+    }
+
+    // Auto-Combine Fragmented Balances (e.g. $3.00 Solana + $2.00 Base = $5.00)
+    let remaining = targetAmount;
+    const plan: {
+      id: PocketSource["id"];
+      label: string;
+      amountUsdc: number;
+    }[] = [];
+
+    for (const pocket of scannedPockets) {
+      if (remaining <= 0) break;
+      if (pocket.balanceUsdc <= 0) continue;
+      const take = Math.min(pocket.balanceUsdc, remaining);
+      if (take > 0) {
+        plan.push({
+          id: pocket.id,
+          label: pocket.label,
+          amountUsdc: Number(take.toFixed(2)),
+        });
+        remaining = Number((remaining - take).toFixed(2));
+      }
+    }
+    return remaining <= 0.001 ? plan : [];
+  }, [routingMode, scannedPockets, singleChainSource, targetAmount]);
 
   const totalUnifiedBalance = useMemo(
-    () =>
-      pockets.reduce(
-        (sum, p) =>
-          sum + (p.id === "stellar" ? vaultBalanceUsdc : p.balanceUsdc),
-        0
-      ),
-    [pockets, vaultBalanceUsdc]
+    () => scannedPockets.reduce((sum, p) => sum + p.balanceUsdc, 0),
+    [scannedPockets]
   );
 
-  const isExactMatch =
-    targetAmount > 0 && Math.abs(totalSelected - targetAmount) < 0.001;
+  const canSettle =
+    computedSources.length > 0 &&
+    targetAmount > 0 &&
+    merchantAddress.trim().length > 0 &&
+    (session.connected || networkMode === "simulator");
+
+  const activeDestConfig =
+    DESTINATION_CHAINS.find((c) => c.id === destinationChain) ??
+    DESTINATION_CHAINS[0];
 
   const handleSelectChain = (chainId: SettlementRail) => {
     setDestinationChain(chainId);
@@ -184,63 +233,40 @@ export function SpendPrivatelyTab({
     }
   };
 
-  const handleAutoFillExact = () => {
-    let remaining = targetAmount;
-    setPockets((prev) =>
-      prev.map((pocket) => {
-        const avail =
-          pocket.id === "stellar" ? vaultBalanceUsdc : pocket.balanceUsdc;
-        if (remaining <= 0) {
-          return { ...pocket, selected: false, pullAmountUsdc: 0 };
-        }
-        const take = Math.min(avail, remaining);
-        remaining = Math.max(0, Number((remaining - take).toFixed(2)));
-        return {
-          ...pocket,
-          selected: take > 0,
-          pullAmountUsdc: Number(take.toFixed(2)),
-        };
-      })
-    );
-  };
-
-  const togglePocket = (id: PocketSource["id"]) => {
-    setPockets((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, selected: !p.selected } : p))
-    );
-  };
-
-  const updatePullAmount = (id: PocketSource["id"], val: string) => {
-    const num = parseFloat(val);
-    setPockets((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? { ...p, pullAmountUsdc: isNaN(num) || num < 0 ? 0 : num }
-          : p
-      )
-    );
-  };
-
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isExactMatch || !merchantAddress.trim()) return;
+    if (!canSettle) return;
 
     setPaying(true);
     setPayError(null);
     try {
-      const activeSources = pockets
-        .filter((p) => p.selected && p.pullAmountUsdc > 0)
-        .map((p) => ({ label: p.label, amountUsdc: p.pullAmountUsdc }));
+      // Step 1: Pull & shield only the exact checkout amount into private_shield via /api/relayer/inbound
+      setPayStepLabel("Step 1/2: Shielding exact amount into private_shield…");
+      const primarySource = computedSources[0]?.id || "base";
+      const inboundRes = await settleInboundRelayer({
+        muxedId: receipts.length + 500,
+        muxedAddress: formatMuxedAddress(receipts.length + 500),
+        amountUsdc: targetAmount,
+        sourceChain: primarySource,
+        inboundTxHash: `sim_${randomTxHash()}`,
+        receiptCommitment: randomTxHash(),
+      });
 
+      // Step 2: Settle to recipient from a fresh gas-sponsored Ephemeral Burner (G...) via /api/relayer/outbound
+      setPayStepLabel(
+        `Step 2/2: Settling via Ephemeral Burner → ${activeDestConfig.label}…`
+      );
       const stellarUsed =
-        pockets.find((p) => p.id === "stellar" && p.selected)
-          ?.pullAmountUsdc ?? 0;
+        computedSources.find((s) => s.id === "stellar")?.amountUsdc ?? 0;
 
       const receipt = await executeBurnerPay({
         merchantAddress: merchantAddress.trim(),
         destinationChain,
         totalUsdc: targetAmount,
-        sources: activeSources,
+        sources: computedSources.map((s) => ({
+          label: s.label,
+          amountUsdc: s.amountUsdc,
+        })),
         orderDetails: {
           customerName: customerName.trim(),
           contact: contact.trim(),
@@ -250,17 +276,21 @@ export function SpendPrivatelyTab({
         nonce: receipts.length + 101,
       });
 
+      receipt.inboundShieldTxHash = inboundRes.stellarTxHash;
+      receipt.inboundShieldExplorerUrl = inboundRes.stellarExplorerUrl;
+
       onBurnerPaid(stellarUsed, receipt);
     } catch (err) {
       setPayError(err instanceof Error ? err.message : "Burner checkout failed");
     } finally {
       setPaying(false);
+      setPayStepLabel(null);
     }
   };
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Vendor Checkout + Identity Separation + Pocket Aggregator */}
+      {/* Left: Vendor Checkout + Fragmented Balance Scanner + 2-Step Routing */}
       <div className="lg:col-span-7">
         <form
           onSubmit={handlePay}
@@ -272,24 +302,54 @@ export function SpendPrivatelyTab({
                 Shop &amp; Online Checkout (Identity Separation)
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
-                Even when a merchant holds your delivery details, they only see
-                a single-use Ephemeral Burner with $0 history.
+                Your wallet stays untouched until checkout. Funds shield into{" "}
+                <code className="text-emerald-300">private_shield</code> and
+                exit from a single-use Ephemeral Burner.
               </p>
             </div>
-            {evmAddress ? (
-              <span className="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-[#090A0D] px-2.5 py-1 font-mono text-[11px] text-slate-300">
-                <Wallet className="h-3 w-3 text-sky-400" />
-                {evmAddress.slice(0, 6)}…{evmAddress.slice(-4)}
-              </span>
-            ) : (
+            {!session.connected && (
               <button
                 type="button"
-                onClick={onConnectEvm}
+                onClick={onOpenWalletPicker}
                 className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
               >
                 <Wallet className="h-3.5 w-3.5" />
                 Connect Wallet
               </button>
+            )}
+          </div>
+
+          {/* Read-Only Fragmented Balance Scanner */}
+          <div className="mb-5 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Fragmented Balance Scanner (Read-Only)
+              </span>
+              <span className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
+                Total: ${totalUnifiedBalance.toFixed(2)} USDC
+              </span>
+            </div>
+            {session.connected || networkMode === "simulator" ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                {scannedPockets.map((p) => (
+                  <div
+                    key={p.id}
+                    className="rounded-md border border-white/[0.06] bg-[#111318] px-2.5 py-2"
+                  >
+                    <div className="truncate text-[10px] text-slate-400">
+                      {p.label.replace(" USDC", "").replace(" Confidential", "")}
+                    </div>
+                    <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
+                      ${p.balanceUsdc.toFixed(2)}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-xs text-slate-500">
+                Connect a wallet or switch to Demo Simulator to scan multi-chain
+                USDC balances.
+              </div>
             )}
           </div>
 
@@ -385,7 +445,7 @@ export function SpendPrivatelyTab({
 
             <div>
               <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Checkout (USDC)
+                Amount (USDC)
               </label>
               <input
                 type="number"
@@ -399,95 +459,105 @@ export function SpendPrivatelyTab({
             </div>
           </div>
 
-          {/* Fragmented Balance Aggregator */}
-          <div className="mt-5">
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Unified Multi-Chain Pockets (Total: $
-                {totalUnifiedBalance.toFixed(2)})
-              </span>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={handleAutoFillExact}
-                  className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/20"
-                >
-                  <Sparkles className="h-3 w-3" />
-                  Auto-Fill Exact Amount
-                </button>
-                <span
-                  className={`font-mono text-xs tabular-nums ${
-                    isExactMatch ? "text-emerald-400" : "text-amber-300"
-                  }`}
-                >
-                  ${totalSelected.toFixed(2)} / ${targetAmount.toFixed(2)}
-                </span>
-              </div>
+          {/* Routing Mode Toggle right below payment amount */}
+          <div className="mt-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
+            <div className="mb-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              Funding Routing Mode
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setRoutingMode("auto-combine")}
+                className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${
+                  routingMode === "auto-combine"
+                    ? "border-sky-500/60 bg-sky-500/10"
+                    : "border-white/[0.08] bg-[#111318] hover:border-white/20"
+                }`}
+              >
+                <Layers className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+                <div>
+                  <div className="text-xs font-semibold text-white">
+                    Auto-Combine Balances
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Automatically splits across chains to cover exact amount
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setRoutingMode("single-chain")}
+                className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${
+                  routingMode === "single-chain"
+                    ? "border-sky-500/60 bg-sky-500/10"
+                    : "border-white/[0.08] bg-[#111318] hover:border-white/20"
+                }`}
+              >
+                <Target className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <div>
+                  <div className="text-xs font-semibold text-white">
+                    Single-Chain Mode
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Pull 100% from one intentional source chain
+                  </div>
+                </div>
+              </button>
             </div>
 
-            <div className="space-y-2">
-              {pockets.map((pocket) => {
-                const avail =
-                  pocket.id === "stellar"
-                    ? vaultBalanceUsdc
-                    : pocket.balanceUsdc;
-                return (
-                  <div
-                    key={pocket.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5 transition ${
-                      pocket.selected
-                        ? "border-sky-500/40 bg-[#090A0D]"
-                        : "border-white/[0.06] bg-[#090A0D]/50 opacity-60"
-                    }`}
-                  >
-                    <label className="flex min-h-[36px] cursor-pointer items-center gap-3">
-                      <input
-                        type="checkbox"
-                        checked={pocket.selected}
-                        onChange={() => togglePocket(pocket.id)}
-                        className="h-4 w-4 rounded border-white/20 bg-transparent accent-sky-500"
-                      />
-                      <div>
-                        <div className="text-xs font-medium text-white">
-                          {pocket.label}
-                        </div>
-                        <div className="text-[11px] text-slate-500">
-                          {pocket.chain} • Avail:{" "}
-                          <span className="font-mono tabular-nums text-slate-300">
-                            ${avail.toFixed(2)}
-                          </span>
-                        </div>
+            {routingMode === "single-chain" && (
+              <div className="mt-3">
+                <label className="mb-1.5 block text-[11px] text-slate-400">
+                  Select Source Chain (100% of ${targetAmount.toFixed(2)} USDC)
+                </label>
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                  {scannedPockets.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setSingleChainSource(p.id)}
+                      className={`rounded-md border px-2 py-1.5 text-left text-[11px] transition ${
+                        singleChainSource === p.id
+                          ? "border-emerald-500/60 bg-emerald-500/15 text-white"
+                          : "border-white/[0.08] bg-[#111318] text-slate-400 hover:border-white/20"
+                      }`}
+                    >
+                      <div className="truncate font-medium">
+                        {p.label.split(" ")[0]}
                       </div>
-                    </label>
+                      <div className="font-mono text-[10px] text-slate-400">
+                        ${p.balanceUsdc.toFixed(2)}
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-[11px] text-slate-500">Pull</span>
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0"
-                        max={avail}
-                        disabled={!pocket.selected}
-                        value={pocket.pullAmountUsdc}
-                        onChange={(e) =>
-                          updatePullAmount(pocket.id, e.target.value)
-                        }
-                        className="min-h-[34px] w-24 rounded-md border border-white/[0.1] bg-[#111318] px-2.5 py-1 text-right font-mono text-xs tabular-nums text-white outline-none focus:border-sky-500/60 disabled:opacity-40"
-                      />
-                    </div>
-                  </div>
-                );
-              })}
+            {/* Computed Split Preview */}
+            <div className="mt-3 border-t border-white/[0.06] pt-2.5 text-xs">
+              {computedSources.length > 0 ? (
+                <div className="flex flex-wrap items-center gap-2 text-emerald-400">
+                  <span className="text-[11px] text-slate-400">
+                    2-Step Route:
+                  </span>
+                  <span className="font-mono text-[11px]">
+                    {computedSources
+                      .map((s) => `$${s.amountUsdc.toFixed(2)} ${s.label.split(" ")[0]}`)
+                      .join(" + ")}{" "}
+                    → private_shield → Burner → {activeDestConfig.label}
+                  </span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-1.5 text-[11px] text-amber-300">
+                  <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
+                  Insufficient balance in selected mode for $
+                  {targetAmount.toFixed(2)} USDC.
+                </div>
+              )}
             </div>
           </div>
-
-          {!isExactMatch && (
-            <div className="mt-3 flex items-center gap-2 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">
-              <ShieldAlert className="h-4 w-4 shrink-0" />
-              Selected pocket pulls (${totalSelected.toFixed(2)}) must equal
-              checkout amount (${targetAmount.toFixed(2)}).
-            </div>
-          )}
 
           {payError && (
             <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
@@ -497,15 +567,15 @@ export function SpendPrivatelyTab({
 
           <button
             type="submit"
-            disabled={!isExactMatch || paying}
+            disabled={!canSettle || paying}
             className="mt-5 flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40"
           >
             <Flame className="h-4 w-4" />
             {paying
-              ? `Generating ZK Proof & Paying ${activeDestConfig.label}…`
-              : `Pay $${targetAmount.toFixed(2)} via Ephemeral Burner (${
-                  networkMode === "simulator" ? "Relayer" : "Testnet"
-                })`}
+              ? payStepLabel || "Processing 2-Step Shielded Checkout…"
+              : !session.connected && networkMode === "testnet"
+              ? "Connect Wallet to Pay on Live Testnet"
+              : `Shield & Pay $${targetAmount.toFixed(2)} via Ephemeral Burner`}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </form>
@@ -519,9 +589,9 @@ export function SpendPrivatelyTab({
           </h2>
           {receipts.length === 0 ? (
             <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#090A0D] p-6 text-center text-xs text-slate-500">
-              Execute a checkout on the left to generate a live{" "}
-              <strong className="text-slate-300">Privacy Audit Receipt</strong>{" "}
-              comparing what the merchant sees vs. what remains protected.
+              Execute a checkout on the left to run the 2-step shielded flow
+              and generate a{" "}
+              <strong className="text-slate-300">Privacy Audit Receipt</strong>.
             </div>
           ) : (
             <div className="space-y-4">
@@ -575,22 +645,33 @@ export function SpendPrivatelyTab({
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-[11px]">
+                    {r.inboundShieldExplorerUrl && (
+                      <a
+                        href={r.inboundShieldExplorerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                      >
+                        1. Shield Tx
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
                     <a
                       href={r.stellarExplorerUrl}
                       target="_blank"
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
                     >
-                      Stellar Burner Tx
+                      2. Burner Tx
                       <ExternalLink className="h-3 w-3" />
                     </a>
                     <a
                       href={r.outboundExplorerUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                      className="inline-flex items-center gap-1 text-slate-300 hover:underline"
                     >
-                      {r.destinationChain.toUpperCase()} Delivery Tx
+                      {r.destinationChain.toUpperCase()} Receipt
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   </div>

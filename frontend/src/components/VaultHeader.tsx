@@ -9,14 +9,22 @@ import {
   ShieldCheck,
   Smartphone,
   Wallet,
-  ChevronDown,
+  X,
 } from "lucide-react";
-import { AuthProvider, NetworkMode, WalletSession } from "@/lib/types";
+import {
+  AuthProvider,
+  NetworkMode,
+  SettlementRail,
+  WalletSession,
+} from "@/lib/types";
 import { TestnetStatus } from "@/lib/stellar";
 
 interface VaultHeaderProps {
   session: WalletSession;
-  onConnect: (provider: AuthProvider, label?: string) => void;
+  onConnect: (
+    provider: AuthProvider,
+    options?: { chain?: SettlementRail; label?: string }
+  ) => void;
   onDisconnect: () => void;
   vaultBalanceUsdc: number;
   networkMode: NetworkMode;
@@ -24,6 +32,8 @@ interface VaultHeaderProps {
   testnetStatus: TestnetStatus;
   vaultDecrypted?: boolean;
   onToggleVaultDecrypted?: () => void;
+  pickerOpen?: boolean;
+  onSetPickerOpen?: (open: boolean) => void;
 }
 
 export function VaultHeader({
@@ -36,176 +46,306 @@ export function VaultHeader({
   testnetStatus,
   vaultDecrypted,
   onToggleVaultDecrypted,
+  pickerOpen,
+  onSetPickerOpen,
 }: VaultHeaderProps) {
   const [localDecrypted, setLocalDecrypted] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [localPickerOpen, setLocalPickerOpen] = useState(false);
 
   const decrypted = vaultDecrypted ?? localDecrypted;
   const toggleDecrypted =
     onToggleVaultDecrypted ?? (() => setLocalDecrypted((prev) => !prev));
 
+  const modalOpen = pickerOpen ?? localPickerOpen;
+  const setModalOpen = onSetPickerOpen ?? setLocalPickerOpen;
+
   const shortAddr = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 
+  const activeAddress =
+    session.provider === "reown" && session.evmAddress
+      ? session.evmAddress
+      : session.provider === "phantom" && session.solanaAddress
+      ? session.solanaAddress
+      : session.smartAccountAddress;
+
+  const chooseWallet = (
+    provider: AuthProvider,
+    chain: SettlementRail,
+    label: string
+  ) => {
+    setModalOpen(false);
+    onConnect(provider, { chain, label });
+  };
+
   return (
-    <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/90 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        {/* Brand */}
-        <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-            <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-sm font-semibold tracking-tight text-white">
-                Tacenda
-              </span>
-              <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-slate-400">
-                Testnet
-              </span>
+    <>
+      <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/90 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          {/* Brand */}
+          <div className="flex items-center gap-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+              <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
             </div>
-            <p className="hidden text-[11px] text-slate-500 sm:block">
-              Two-Way Personal Financial Privacy on Stellar
-            </p>
-          </div>
-        </div>
-
-        {/* Right Controls */}
-        <div className="flex flex-wrap items-center justify-end gap-2">
-          {/* Testnet / Live Demo Simulator Toggle */}
-          <div className="hidden items-center rounded-lg border border-white/[0.08] bg-[#111318] p-0.5 text-[11px] sm:flex">
-            <button
-              type="button"
-              onClick={() => onToggleNetworkMode("simulator")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                networkMode === "simulator"
-                  ? "bg-white/10 text-white"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Demo Simulator
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleNetworkMode("testnet")}
-              className={`rounded-md px-2.5 py-1 font-medium transition ${
-                networkMode === "testnet"
-                  ? "bg-sky-500/20 text-sky-300"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              Stellar Testnet
-            </button>
+            <div>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-semibold tracking-tight text-white">
+                  Tacenda
+                </span>
+                <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                  Testnet
+                </span>
+              </div>
+              <p className="hidden text-[11px] text-slate-500 sm:block">
+                Two-Way Personal Financial Privacy on Stellar
+              </p>
+            </div>
           </div>
 
-          {/* Stellar Testnet Status Badge */}
-          <div
-            className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111318] px-2.5 py-1.5 text-[11px] text-slate-300 lg:flex"
-            title={testnetStatus.networkPassphrase}
-          >
-            <span
-              className={`h-1.5 w-1.5 rounded-full ${
-                testnetStatus.healthy ? "bg-emerald-400" : "bg-amber-400"
-              }`}
-            />
-            <span className="font-mono text-slate-400">
-              {testnetStatus.latestLedger
-                ? `Ledger #${testnetStatus.latestLedger.toLocaleString()}`
-                : "Testnet RPC"}
-            </span>
-          </div>
-
-          {/* Encrypted Confidential Vault Balance Pill */}
-          <button
-            type="button"
-            onClick={toggleDecrypted}
-            className="flex min-h-[36px] items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.12] sm:px-3"
-            title="Click to locally decrypt your isolated Confidential Vault balance"
-          >
-            <Lock className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.75} />
-            <span className="hidden text-[11px] font-medium text-emerald-300/90 sm:inline">
-              Vault
-            </span>
-            <span className="font-mono font-semibold tabular-nums text-white">
-              {decrypted ? `$${vaultBalanceUsdc.toFixed(2)}` : "••••••"}
-            </span>
-            {decrypted ? (
-              <EyeOff className="h-3.5 w-3.5 text-slate-400" />
-            ) : (
-              <Eye className="h-3.5 w-3.5 text-slate-400" />
-            )}
-          </button>
-
-          {/* Freighter (Varial) Primary + Passkey & Direct Browser Wallets */}
-          {session.connected ? (
-            <div className="flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181B22] px-2.5 py-1.5 text-xs sm:px-3">
-              <Wallet className="h-3.5 w-3.5 text-sky-400" />
-              <span className="font-mono text-slate-200">
-                {shortAddr(session.smartAccountAddress)}
-              </span>
-              <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
-                {session.walletLabel || session.provider}
-              </span>
+          {/* Right Controls */}
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {/* Testnet / Live Demo Simulator Toggle */}
+            <div className="hidden items-center rounded-lg border border-white/[0.08] bg-[#111318] p-0.5 text-[11px] sm:flex">
               <button
                 type="button"
-                onClick={onDisconnect}
-                className="ml-1 hidden text-[11px] text-slate-500 hover:text-slate-300 sm:inline"
+                onClick={() => onToggleNetworkMode("simulator")}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  networkMode === "simulator"
+                    ? "bg-white/10 text-white"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
               >
-                Sign out
+                Demo Simulator
+              </button>
+              <button
+                type="button"
+                onClick={() => onToggleNetworkMode("testnet")}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  networkMode === "testnet"
+                    ? "bg-sky-500/20 text-sky-300"
+                    : "text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                Live Testnet
               </button>
             </div>
-          ) : (
-            <div className="relative">
-              <div className="flex items-center">
+
+            {/* Stellar Testnet Status Badge */}
+            <div
+              className="hidden items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[#111318] px-2.5 py-1.5 text-[11px] text-slate-300 lg:flex"
+              title={testnetStatus.networkPassphrase}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  testnetStatus.healthy ? "bg-emerald-400" : "bg-amber-400"
+                }`}
+              />
+              <span className="font-mono text-slate-400">
+                {testnetStatus.latestLedger
+                  ? `Ledger #${testnetStatus.latestLedger.toLocaleString()}`
+                  : "Testnet RPC"}
+              </span>
+            </div>
+
+            {/* Encrypted Confidential Vault Balance Pill */}
+            <button
+              type="button"
+              onClick={toggleDecrypted}
+              className="flex min-h-[36px] items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.12] sm:px-3"
+              title="Click to locally decrypt your isolated Confidential Vault balance"
+            >
+              <Lock className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.75} />
+              <span className="hidden text-[11px] font-medium text-emerald-300/90 sm:inline">
+                Vault
+              </span>
+              <span className="font-mono font-semibold tabular-nums text-white">
+                {decrypted ? `$${vaultBalanceUsdc.toFixed(2)}` : "••••••"}
+              </span>
+              {decrypted ? (
+                <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+              ) : (
+                <Eye className="h-3.5 w-3.5 text-slate-400" />
+              )}
+            </button>
+
+            {/* Disconnected-First Unified Wallet Picker */}
+            {session.connected && activeAddress ? (
+              <div className="flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181B22] px-2.5 py-1.5 text-xs sm:px-3">
+                <Wallet className="h-3.5 w-3.5 text-sky-400" />
+                <span className="font-mono text-slate-200">
+                  {shortAddr(activeAddress)}
+                </span>
+                <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
+                  {session.walletLabel || session.provider}
+                </span>
                 <button
                   type="button"
-                  onClick={() => onConnect("freighter", "Freighter (Varial)")}
-                  className="flex min-h-[36px] items-center gap-1.5 rounded-l-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                  onClick={() => setModalOpen(true)}
+                  className="text-[11px] text-sky-400 hover:text-sky-300"
                 >
-                  <Wallet className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">
-                    Connect Freighter (Varial)
-                  </span>
-                  <span className="sm:hidden">Connect</span>
+                  Switch
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMenuOpen((o) => !o)}
-                  aria-label="Wallet fallback options"
-                  className="min-h-[36px] rounded-r-lg border-l border-slate-950/20 bg-sky-500 px-1.5 py-1.5 text-slate-950 transition hover:bg-sky-400"
+                  onClick={onDisconnect}
+                  className="text-[11px] text-slate-500 hover:text-slate-300"
                 >
-                  <ChevronDown className="h-3.5 w-3.5" />
+                  Disconnect
                 </button>
               </div>
-              {menuOpen && (
-                <div className="absolute right-0 mt-1.5 w-60 rounded-lg border border-white/[0.1] bg-[#181B22] p-1 shadow-xl">
+            ) : (
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+              >
+                <Wallet className="h-3.5 w-3.5" />
+                Connect Wallet
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Unified Multi-Wallet Chooser Modal */}
+      {modalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111318] p-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-semibold text-white">
+                  Connect Wallet
+                </h3>
+                <p className="text-xs text-slate-400">
+                  Choose a Stellar, EVM, or Solana wallet. Connecting a real
+                  wallet activates Live Testnet mode.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setModalOpen(false)}
+                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              {/* Stellar */}
+              <div>
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Stellar Testnet
+                </div>
+                <div className="space-y-2">
                   <button
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onConnect("passkey", "Passkey Smart Account");
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.06]"
+                    onClick={() =>
+                      chooseWallet("freighter", "stellar", "Freighter (Varial)")
+                    }
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-sky-500/30 bg-sky-500/10 px-3.5 py-2.5 text-left transition hover:bg-sky-500/15"
                   >
-                    <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
-                    Passkey Smart Account (Fallback)
+                    <div className="flex items-center gap-2.5">
+                      <Wallet className="h-4 w-4 text-sky-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          Freighter (Varial)
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Native Stellar extension via @stellar/freighter-api
+                        </div>
+                      </div>
+                    </div>
+                    <span className="rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
+                      Recommended
+                    </span>
                   </button>
+
                   <button
                     type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onConnect("reown", "Browser Wallet (MetaMask / Phantom)");
-                    }}
-                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.06]"
+                    onClick={() =>
+                      chooseWallet(
+                        "passkey",
+                        "stellar",
+                        "Passkey Smart Account"
+                      )
+                    }
+                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-white/20"
                   >
-                    <Smartphone className="h-3.5 w-3.5 text-sky-400" />
-                    MetaMask / OKX / Phantom
+                    <div className="flex items-center gap-2.5">
+                      <Fingerprint className="h-4 w-4 text-emerald-400" />
+                      <div>
+                        <div className="text-xs font-semibold text-white">
+                          Passkey Smart Account
+                        </div>
+                        <div className="text-[11px] text-slate-400">
+                          Gas-sponsored biometric smart account
+                        </div>
+                      </div>
+                    </div>
                   </button>
                 </div>
-              )}
+              </div>
+
+              {/* EVM */}
+              <div>
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  EVM Testnets (MetaMask / OKX via window.ethereum)
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: "base", label: "Base Sepolia" },
+                      { id: "arbitrum", label: "Arbitrum Sepolia" },
+                      { id: "bnb", label: "BNB Testnet" },
+                    ] as const
+                  ).map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        chooseWallet("reown", c.id, `MetaMask / OKX (${c.label})`)
+                      }
+                      className="flex min-h-[44px] flex-col items-center justify-center rounded-lg border border-white/[0.08] bg-[#090A0D] px-2 py-2 text-center transition hover:border-sky-500/40"
+                    >
+                      <span className="text-[11px] font-medium text-white">
+                        {c.label}
+                      </span>
+                      <span className="text-[10px] text-slate-500">
+                        MetaMask/OKX
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Solana */}
+              <div>
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                  Solana Devnet (window.solana)
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    chooseWallet("phantom", "solana", "Phantom (Solana Devnet)")
+                  }
+                  className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-purple-500/40"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Smartphone className="h-4 w-4 text-purple-400" />
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Phantom
+                      </div>
+                      <div className="text-[11px] text-slate-400">
+                        Direct Solana Devnet USDC connection
+                      </div>
+                    </div>
+                  </div>
+                </button>
+              </div>
             </div>
-          )}
+          </div>
         </div>
-      </div>
-    </header>
+      )}
+    </>
   );
 }

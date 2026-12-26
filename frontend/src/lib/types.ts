@@ -1,6 +1,6 @@
 export type NetworkMode = "simulator" | "testnet";
 
-export type AuthProvider = "passkey" | "freighter" | "varial" | "reown";
+export type AuthProvider = "passkey" | "freighter" | "varial" | "reown" | "phantom";
 
 export type SettlementRail =
   | "solana"
@@ -15,6 +15,8 @@ export interface WalletSession {
   smartAccountAddress: string;
   evmAddress: string | null;
   solanaAddress?: string | null;
+  activeChain?: SettlementRail;
+  isRealWallet?: boolean;
   walletLabel?: string;
   passkeyCredentialId?: string;
 }
@@ -69,6 +71,8 @@ export interface BurnerPaymentReceipt {
   destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
+  inboundShieldTxHash?: string;
+  inboundShieldExplorerUrl?: string;
   stellarTxHash: string;
   stellarExplorerUrl: string;
   outboundTxHash: string;

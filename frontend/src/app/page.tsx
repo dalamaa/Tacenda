@@ -23,6 +23,7 @@ import {
 import {
   clearPersistedSession,
   connectWalletWithPersistence,
+  DISCONNECTED_SESSION,
   loadPersistedSession,
 } from "@/lib/walletPersistence";
 
@@ -47,9 +48,10 @@ const INITIAL_INVOICES: MuxedInvoice[] = [
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"receive" | "spend">("receive");
-  const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
+  const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
   const [vaultBalanceUsdc, setVaultBalanceUsdc] = useState<number>(250.0);
   const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
   const [receipts, setReceipts] = useState<BurnerPaymentReceipt[]>([]);
   const [testnetStatus, setTestnetStatus] = useState<TestnetStatus>({
@@ -58,28 +60,34 @@ export default function HomePage() {
     networkPassphrase: "Test SDF Network ; September 2015",
   });
 
-  const [session, setSession] = useState<WalletSession>({
-    connected: true,
-    provider: "passkey",
-    walletLabel: "Passkey",
-    smartAccountAddress: "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777",
-    evmAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-  });
+  // Start in a clean disconnected state when localStorage is empty
+  const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
 
   useEffect(() => {
     fetchTestnetStatus().then(setTestnetStatus);
     const saved = loadPersistedSession();
-    if (saved) setSession(saved);
+    if (saved) {
+      setSession(saved);
+      if (saved.isRealWallet) {
+        setNetworkMode("testnet");
+      }
+    }
   }, []);
 
-  const handleConnect = async (provider: AuthProvider, label?: string) => {
-    const next = await connectWalletWithPersistence(provider, label);
+  const handleConnect = async (
+    provider: AuthProvider,
+    options?: { chain?: SettlementRail; label?: string }
+  ) => {
+    const next = await connectWalletWithPersistence(provider, options);
     setSession(next);
+    if (next.isRealWallet) {
+      setNetworkMode("testnet");
+    }
   };
 
   const handleDisconnect = () => {
     clearPersistedSession();
-    setSession((prev) => ({ ...prev, connected: false }));
+    setSession(DISCONNECTED_SESSION);
   };
 
   const handleInvoiceCreated = (inv: MuxedInvoice) => {
@@ -131,6 +139,8 @@ export default function HomePage() {
         testnetStatus={testnetStatus}
         vaultDecrypted={vaultDecrypted}
         onToggleVaultDecrypted={() => setVaultDecrypted((prev) => !prev)}
+        pickerOpen={pickerOpen}
+        onSetPickerOpen={setPickerOpen}
       />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
@@ -186,8 +196,8 @@ export default function HomePage() {
         ) : (
           <SpendPrivatelyTab
             vaultBalanceUsdc={vaultBalanceUsdc}
-            evmAddress={session.evmAddress}
-            onConnectEvm={() => handleConnect("reown", "Reown Wallet")}
+            session={session}
+            onOpenWalletPicker={() => setPickerOpen(true)}
             onBurnerPaid={handleBurnerPaid}
             receipts={receipts}
             networkMode={networkMode}
