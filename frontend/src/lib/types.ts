@@ -1,6 +1,20 @@
 export type NetworkMode = "simulator" | "testnet";
 
-export type AuthProvider = "passkey" | "freighter" | "varial" | "reown" | "phantom";
+export type AuthProvider =
+  | "passkey"
+  | "freighter"
+  | "varial"
+  | "reown"
+  | "phantom"
+  | "sample";
+
+export interface WalletAssetBalances {
+  stellar: number;
+  base: number;
+  arbitrum: number;
+  bnb: number;
+  solana: number;
+}
 
 export type SettlementRail =
   | "solana"
@@ -17,8 +31,10 @@ export interface WalletSession {
   solanaAddress?: string | null;
   activeChain?: SettlementRail;
   isRealWallet?: boolean;
+  isSampleWallet?: boolean;
   walletLabel?: string;
   passkeyCredentialId?: string;
+  balances?: WalletAssetBalances;
 }
 
 export interface MuxedInvoice {
@@ -58,13 +74,6 @@ export interface PocketSource {
   pullAmountUsdc: number;
 }
 
-export interface OrderDetails {
-  customerName: string;
-  contact: string;
-  deliveryAddress: string;
-  merchantItem: string;
-}
-
 export interface BurnerPaymentReceipt {
   burnerAddress: string;
   merchantAddress: string;
@@ -78,6 +87,6 @@ export interface BurnerPaymentReceipt {
   outboundTxHash: string;
   outboundExplorerUrl: string;
   zkSpendProof: string;
-  orderDetails: OrderDetails;
+  privateMemo: string;
   timestamp: string;
 }

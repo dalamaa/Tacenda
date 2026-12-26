@@ -4,10 +4,48 @@ import {
   requestAccess,
   signTransaction,
 } from "@stellar/freighter-api";
-import { AuthProvider, SettlementRail, WalletSession } from "./types";
+import {
+  AuthProvider,
+  SettlementRail,
+  WalletAssetBalances,
+  WalletSession,
+} from "./types";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 export const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+
+export const SAMPLE_FRAGMENTED_BALANCES: WalletAssetBalances = {
+  stellar: 0.0,
+  base: 4.0,
+  arbitrum: 3.0,
+  bnb: 0.0,
+  solana: 5.0,
+};
+
+export const CHAIN_ASSET_METADATA: {
+  id: keyof WalletAssetBalances;
+  label: string;
+  network: string;
+}[] = [
+  { id: "stellar", label: "Stellar Testnet", network: "Stellar" },
+  { id: "base", label: "Base Sepolia", network: "EVM (Circle CCTP)" },
+  { id: "arbitrum", label: "Arbitrum Sepolia", network: "EVM (Circle CCTP)" },
+  { id: "bnb", label: "BNB Testnet", network: "BNB Chain" },
+  { id: "solana", label: "Solana Devnet", network: "Solana" },
+];
+
+export function getSessionAssetBalances(
+  session: WalletSession
+): WalletAssetBalances {
+  if (session.balances) return session.balances;
+  return {
+    stellar: 0,
+    base: 0,
+    arbitrum: 0,
+    bnb: 0,
+    solana: 0,
+  };
+}
 
 export const EVM_CHAIN_HEX: Record<"base" | "arbitrum" | "bnb", string> = {
   base: "0x14a34", // Base Sepolia (84532)
@@ -206,6 +244,37 @@ export async function connectWalletWithPersistence(
     solanaAddress: detectedSolana,
     activeChain,
     isRealWallet,
+    isSampleWallet: false,
+    balances: {
+      stellar: 0,
+      base: 0,
+      arbitrum: 0,
+      bnb: 0,
+      solana: 0,
+    },
+  };
+
+  savePersistedSession(session);
+  return session;
+}
+
+/**
+ * Connects a pre-funded Sample Fragmented Wallet ($4.00 Base Sepolia +
+ * $3.00 Arbitrum Sepolia + $5.00 Solana Devnet) for immediate Auto-Combine
+ * $5 / $10 checkout testing on Testnet without pre-funded multi-chain wallets.
+ */
+export function connectSampleFragmentedWallet(): WalletSession {
+  const session: WalletSession = {
+    connected: true,
+    provider: "sample",
+    walletLabel: "Sample Fragmented Wallet",
+    smartAccountAddress: "GDSAMPLEFRAGMENTEDWALLET2026TACENDAPRIVACY777",
+    evmAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
+    solanaAddress: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
+    activeChain: "base",
+    isRealWallet: false,
+    isSampleWallet: true,
+    balances: { ...SAMPLE_FRAGMENTED_BALANCES },
   };
 
   savePersistedSession(session);

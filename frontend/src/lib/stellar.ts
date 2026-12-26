@@ -2,7 +2,6 @@ import {
   AuditorProof,
   BurnerPaymentReceipt,
   MuxedInvoice,
-  OrderDetails,
   SettlementRail,
 } from "./types";
 
@@ -222,7 +221,7 @@ export async function executeBurnerPay(params: {
   destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
-  orderDetails: OrderDetails;
+  privateMemo: string;
   nonce: number;
 }): Promise<BurnerPaymentReceipt> {
   const burnerAddress = generateEphemeralBurnerAddress(params.nonce);
@@ -261,7 +260,7 @@ export async function executeBurnerPay(params: {
     outboundTxHash: data.outboundTxHash,
     outboundExplorerUrl: data.outboundExplorerUrl,
     zkSpendProof,
-    orderDetails: params.orderDetails,
+    privateMemo: params.privateMemo,
     timestamp: new Date().toISOString(),
   };
 }

@@ -1,7 +1,15 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { ArrowDownLeft, ArrowUpRight, Lock } from "lucide-react";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  Eye,
+  EyeOff,
+  Lock,
+  ShieldCheck,
+  Wallet,
+} from "lucide-react";
 import { VaultHeader } from "@/components/VaultHeader";
 import { ReceivePrivatelyTab } from "@/components/ReceivePrivatelyTab";
 import { SpendPrivatelyTab } from "@/components/SpendPrivatelyTab";
@@ -21,9 +29,12 @@ import {
   TestnetStatus,
 } from "@/lib/stellar";
 import {
+  CHAIN_ASSET_METADATA,
   clearPersistedSession,
+  connectSampleFragmentedWallet,
   connectWalletWithPersistence,
   DISCONNECTED_SESSION,
+  getSessionAssetBalances,
   loadPersistedSession,
 } from "@/lib/walletPersistence";
 
@@ -47,7 +58,9 @@ const INITIAL_INVOICES: MuxedInvoice[] = [
 ];
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<"receive" | "spend">("receive");
+  const [activeTab, setActiveTab] = useState<"receive" | "spend" | "vault">(
+    "receive"
+  );
   const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
   const [vaultBalanceUsdc, setVaultBalanceUsdc] = useState<number>(250.0);
   const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
@@ -78,6 +91,11 @@ export default function HomePage() {
     provider: AuthProvider,
     options?: { chain?: SettlementRail; label?: string }
   ) => {
+    if (provider === "sample") {
+      const next = connectSampleFragmentedWallet();
+      setSession(next);
+      return;
+    }
     const next = await connectWalletWithPersistence(provider, options);
     setSession(next);
     if (next.isRealWallet) {
@@ -127,6 +145,18 @@ export default function HomePage() {
     setReceipts((prev) => [receipt, ...prev]);
   };
 
+  const assetBalances = getSessionAssetBalances(session);
+  const totalConnectedAssetsUsdc = CHAIN_ASSET_METADATA.reduce(
+    (sum, c) => sum + assetBalances[c.id],
+    0
+  );
+  const activeAddress =
+    session.provider === "reown" && session.evmAddress
+      ? session.evmAddress
+      : session.provider === "phantom" && session.solanaAddress
+      ? session.solanaAddress
+      : session.smartAccountAddress;
+
   return (
     <div className="min-h-screen bg-[#090A0D] pb-20 md:pb-0">
       <VaultHeader
@@ -171,6 +201,18 @@ export default function HomePage() {
               <ArrowUpRight className="h-3.5 w-3.5 text-sky-400" />
               Spend Privately
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("vault")}
+              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                activeTab === "vault"
+                  ? "bg-white/10 text-white"
+                  : "text-slate-400 hover:text-slate-200"
+              }`}
+            >
+              <Lock className="h-3.5 w-3.5 text-emerald-400" />
+              Vault
+            </button>
           </div>
 
           <a
@@ -193,7 +235,7 @@ export default function HomePage() {
             onInvoicePaid={handleInvoicePaid}
             networkMode={networkMode}
           />
-        ) : (
+        ) : activeTab === "spend" ? (
           <SpendPrivatelyTab
             vaultBalanceUsdc={vaultBalanceUsdc}
             session={session}
@@ -202,6 +244,163 @@ export default function HomePage() {
             receipts={receipts}
             networkMode={networkMode}
           />
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* Tacenda Shielded Vault Balance */}
+            <div className="rounded-xl border border-emerald-500/25 bg-[#111318] p-5 lg:col-span-6">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                    <ShieldCheck className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-white">
+                      Tacenda Shielded Vault
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Isolated <code className="text-emerald-300">private_shield</code>{" "}
+                      ZK commitment balance
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setVaultDecrypted((prev) => !prev)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40"
+                >
+                  {vaultDecrypted ? (
+                    <>
+                      <EyeOff className="h-3.5 w-3.5 text-slate-400" />
+                      Hide
+                    </>
+                  ) : (
+                    <>
+                      <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                      Decrypt
+                    </>
+                  )}
+                </button>
+              </div>
+
+              <div className="mb-4 rounded-xl border border-white/[0.08] bg-[#090A0D] p-4">
+                <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                  Shielded Balance (USDC)
+                </div>
+                <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+                  {vaultDecrypted ? `$${vaultBalanceUsdc.toFixed(2)}` : "••••••"}
+                </div>
+                <p className="mt-2 text-[11px] text-slate-400">
+                  Unlinkable from your public Stellar, EVM, and Solana wallet
+                  addresses. Only decrypts locally in your browser.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("receive")}
+                  className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
+                >
+                  <ArrowDownLeft className="h-3.5 w-3.5" />
+                  Get Paid Privately
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("spend")}
+                  className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
+                >
+                  <ArrowUpRight className="h-3.5 w-3.5" />
+                  Spend Privately
+                </button>
+              </div>
+            </div>
+
+            {/* Connected Wallet Assets Breakdown */}
+            <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-6">
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">
+                    <Wallet className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-semibold text-white">
+                      Connected Wallet Assets
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      {session.connected
+                        ? `${session.walletLabel || session.provider} (${activeAddress.slice(0, 6)}…${activeAddress.slice(-4)})`
+                        : "Connect a wallet to inspect multi-chain Testnet USDC"}
+                    </p>
+                  </div>
+                </div>
+                {session.connected && (
+                  <span className="font-mono text-sm font-semibold tabular-nums text-emerald-400">
+                    ${totalConnectedAssetsUsdc.toFixed(2)}
+                  </span>
+                )}
+              </div>
+
+              {session.connected ? (
+                <>
+                  <div className="space-y-2">
+                    {CHAIN_ASSET_METADATA.map((chain) => (
+                      <div
+                        key={chain.id}
+                        className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3.5 py-2.5"
+                      >
+                        <div>
+                          <div className="text-xs font-medium text-white">
+                            {chain.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {chain.network}
+                          </div>
+                        </div>
+                        <div className="font-mono text-xs font-semibold tabular-nums text-white">
+                          ${assetBalances[chain.id].toFixed(2)}{" "}
+                          <span className="text-[10px] font-normal text-slate-400">
+                            USDC
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="mt-4 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPickerOpen(true)}
+                      className="rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:border-sky-500/40"
+                    >
+                      Switch Wallet
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDisconnect}
+                      className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-slate-400 transition hover:text-slate-200"
+                    >
+                      Disconnect
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-xl border border-dashed border-white/[0.1] bg-[#090A0D] p-6 text-center">
+                  <p className="mb-3 text-xs text-slate-400">
+                    No external wallet connected. Connect Freighter, MetaMask,
+                    Phantom, or try the pre-funded Sample Fragmented Wallet.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                  >
+                    <Wallet className="h-3.5 w-3.5" />
+                    Connect Wallet
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         )}
       </main>
 
@@ -232,9 +431,9 @@ export default function HomePage() {
         </button>
         <button
           type="button"
-          onClick={() => setVaultDecrypted((prev) => !prev)}
+          onClick={() => setActiveTab("vault")}
           className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
-            vaultDecrypted ? "text-emerald-400" : "text-slate-400"
+            activeTab === "vault" ? "text-emerald-400" : "text-slate-400"
           }`}
         >
           <Lock className="h-4 w-4" />

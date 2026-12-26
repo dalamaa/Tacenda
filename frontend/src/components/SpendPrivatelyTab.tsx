@@ -97,28 +97,25 @@ export function SpendPrivatelyTab({
   const [singleChainSource, setSingleChainSource] =
     useState<PocketSource["id"]>("solana");
 
-  // Realistic order details to demonstrate Identity Separation
-  const [customerName, setCustomerName] = useState("Tunde Adebayo");
-  const [contact, setContact] = useState("tunde@example.com");
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    "14 Admiralty Way, Lekki Phase 1"
-  );
-  const [merchantItem, setMerchantItem] = useState(
-    "Konga Electronics — USB-C Hub"
-  );
+  // Private Memo for Audit (never shared on-chain with the merchant)
+  const [privateMemo, setPrivateMemo] = useState("Design contractor payout");
 
   const [paying, setPaying] = useState(false);
   const [payStepLabel, setPayStepLabel] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
 
   // Read-only Fragmented Balance Scanner (wallet untouched until checkout)
-  const scannedPockets: PocketSource[] = useMemo(
-    () => [
+  const scannedPockets: PocketSource[] = useMemo(() => {
+    const useSampleOrConnected =
+      session.connected && (session.isSampleWallet || networkMode === "testnet");
+    const bal = useSampleOrConnected ? session.balances : undefined;
+
+    return [
       {
         id: "solana",
         label: "Solana Devnet USDC",
         chain: "Phantom / Devnet",
-        balanceUsdc: 3.0,
+        balanceUsdc: bal ? bal.solana : 3.0,
         selected: false,
         pullAmountUsdc: 0,
       },
@@ -126,7 +123,7 @@ export function SpendPrivatelyTab({
         id: "base",
         label: "Base Sepolia USDC",
         chain: "Circle CCTP",
-        balanceUsdc: 18.5,
+        balanceUsdc: bal ? bal.base : 18.5,
         selected: false,
         pullAmountUsdc: 0,
       },
@@ -134,7 +131,7 @@ export function SpendPrivatelyTab({
         id: "arbitrum",
         label: "Arbitrum Sepolia USDC",
         chain: "Circle CCTP",
-        balanceUsdc: 24.0,
+        balanceUsdc: bal ? bal.arbitrum : 24.0,
         selected: false,
         pullAmountUsdc: 0,
       },
@@ -142,7 +139,7 @@ export function SpendPrivatelyTab({
         id: "bnb",
         label: "BNB Testnet USDC",
         chain: "BNB Chain",
-        balanceUsdc: 8.0,
+        balanceUsdc: bal ? bal.bnb : 8.0,
         selected: false,
         pullAmountUsdc: 0,
       },
@@ -154,9 +151,8 @@ export function SpendPrivatelyTab({
         selected: false,
         pullAmountUsdc: 0,
       },
-    ],
-    [vaultBalanceUsdc]
-  );
+    ];
+  }, [networkMode, session.balances, session.connected, session.isSampleWallet, vaultBalanceUsdc]);
 
   const targetAmount = useMemo(() => {
     const v = parseFloat(checkoutAmount);
@@ -267,12 +263,7 @@ export function SpendPrivatelyTab({
           label: s.label,
           amountUsdc: s.amountUsdc,
         })),
-        orderDetails: {
-          customerName: customerName.trim(),
-          contact: contact.trim(),
-          deliveryAddress: deliveryAddress.trim(),
-          merchantItem: merchantItem.trim(),
-        },
+        privateMemo: privateMemo.trim() || "Private Payment",
         nonce: receipts.length + 101,
       });
 
@@ -353,45 +344,33 @@ export function SpendPrivatelyTab({
             )}
           </div>
 
-          {/* Order Details (Merchant holds real-world identity) */}
-          <div className="mb-5 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3.5">
-            <div className="mb-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
-              Order &amp; Delivery Details (Visible to Merchant)
+          {/* Reason for Payment (Private Memo for Audit) */}
+          <div className="mb-5 rounded-lg border border-emerald-500/20 bg-[#090A0D] p-3.5">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+              <label
+                htmlFor="private-audit-memo"
+                className="text-[11px] font-medium uppercase tracking-wider text-slate-300"
+              >
+                Reason for Payment (Private Memo for Audit)
+              </label>
+              <span className="rounded border border-emerald-500/25 bg-emerald-500/10 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                Private • Not Shared On-Chain
+              </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <input
-                type="text"
-                required
-                value={customerName}
-                onChange={(e) => setCustomerName(e.target.value)}
-                placeholder="Customer Name"
-                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
-              />
-              <input
-                type="text"
-                required
-                value={contact}
-                onChange={(e) => setContact(e.target.value)}
-                placeholder="Phone or Email"
-                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
-              />
-              <input
-                type="text"
-                required
-                value={deliveryAddress}
-                onChange={(e) => setDeliveryAddress(e.target.value)}
-                placeholder="Delivery Address"
-                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
-              />
-              <input
-                type="text"
-                required
-                value={merchantItem}
-                onChange={(e) => setMerchantItem(e.target.value)}
-                placeholder="Merchant / Item"
-                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
-              />
-            </div>
+            <input
+              id="private-audit-memo"
+              type="text"
+              value={privateMemo}
+              onChange={(e) => setPrivateMemo(e.target.value)}
+              placeholder='e.g. "Design contractor payout", "Cloud hosting", "Family support"'
+              className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-2 text-xs text-white outline-none focus:border-emerald-500/60"
+            />
+            <p className="mt-1.5 text-[11px] text-slate-400">
+              Stored privately in your{" "}
+              <span className="text-slate-200">Privacy Audit Receipt</span> and{" "}
+              <span className="text-slate-200">Auditor View Key</span> — never
+              broadcast on-chain or shared with the merchant.
+            </p>
           </div>
 
           {/* Merchant Destination Network Selector */}
@@ -603,7 +582,7 @@ export function SpendPrivatelyTab({
                   <div className="flex items-center justify-between">
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
                       <ShieldCheck className="h-4 w-4" />
-                      {r.orderDetails.merchantItem}
+                      {r.privateMemo}
                     </span>
                     <span className="font-mono text-sm font-semibold tabular-nums text-white">
                       ${r.totalUsdc.toFixed(2)} USDC
@@ -623,8 +602,7 @@ export function SpendPrivatelyTab({
                       <div>Remaining Burner Balance: $0.00 USDC</div>
                       <div>Prior Tx History: 0 transactions</div>
                       <div className="text-slate-400">
-                        Order: {r.orderDetails.customerName} •{" "}
-                        {r.orderDetails.deliveryAddress}
+                        Reason / Identity On-Chain: None (Private)
                       </div>
                     </div>
                   </div>
@@ -636,6 +614,12 @@ export function SpendPrivatelyTab({
                       Protected Private Data (Unlinked)
                     </div>
                     <ul className="space-y-1 text-[11px] text-slate-300">
+                      <li>
+                        • Audit Memo (View Key only):{" "}
+                        <span className="font-medium text-white">
+                          {r.privateMemo}
+                        </span>
+                      </li>
                       <li>• Main Stellar &amp; EVM/Solana wallets: Hidden</li>
                       <li>
                         • Total shielded vault balance: Hidden (••••••)

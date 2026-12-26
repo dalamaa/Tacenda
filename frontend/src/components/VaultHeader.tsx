@@ -2,9 +2,11 @@
 
 import React, { useState } from "react";
 import {
+  ChevronDown,
   Eye,
   EyeOff,
   Fingerprint,
+  Layers,
   Lock,
   ShieldCheck,
   Smartphone,
@@ -18,6 +20,10 @@ import {
   WalletSession,
 } from "@/lib/types";
 import { TestnetStatus } from "@/lib/stellar";
+import {
+  CHAIN_ASSET_METADATA,
+  getSessionAssetBalances,
+} from "@/lib/walletPersistence";
 
 interface VaultHeaderProps {
   session: WalletSession;
@@ -51,6 +57,7 @@ export function VaultHeader({
 }: VaultHeaderProps) {
   const [localDecrypted, setLocalDecrypted] = useState(false);
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
+  const [assetsOpen, setAssetsOpen] = useState(false);
 
   const decrypted = vaultDecrypted ?? localDecrypted;
   const toggleDecrypted =
@@ -68,12 +75,19 @@ export function VaultHeader({
       ? session.solanaAddress
       : session.smartAccountAddress;
 
+  const assetBalances = getSessionAssetBalances(session);
+  const totalConnectedUsdc = CHAIN_ASSET_METADATA.reduce(
+    (sum, c) => sum + assetBalances[c.id],
+    0
+  );
+
   const chooseWallet = (
     provider: AuthProvider,
     chain: SettlementRail,
     label: string
   ) => {
     setModalOpen(false);
+    setAssetsOpen(false);
     onConnect(provider, { chain, label });
   };
 
@@ -169,28 +183,100 @@ export function VaultHeader({
 
             {/* Disconnected-First Unified Wallet Picker */}
             {session.connected && activeAddress ? (
-              <div className="flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181B22] px-2.5 py-1.5 text-xs sm:px-3">
-                <Wallet className="h-3.5 w-3.5 text-sky-400" />
-                <span className="font-mono text-slate-200">
-                  {shortAddr(activeAddress)}
-                </span>
-                <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
-                  {session.walletLabel || session.provider}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(true)}
-                  className="text-[11px] text-sky-400 hover:text-sky-300"
-                >
-                  Switch
-                </button>
-                <button
-                  type="button"
-                  onClick={onDisconnect}
-                  className="text-[11px] text-slate-500 hover:text-slate-300"
-                >
-                  Disconnect
-                </button>
+              <div className="relative">
+                <div className="flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181B22] px-2.5 py-1.5 text-xs sm:px-3">
+                  <button
+                    type="button"
+                    onClick={() => setAssetsOpen((prev) => !prev)}
+                    className="flex items-center gap-2 text-left transition hover:opacity-85"
+                    title="View Connected Wallet Assets breakdown"
+                  >
+                    <Wallet className="h-3.5 w-3.5 text-sky-400" />
+                    <span className="font-mono text-slate-200">
+                      {shortAddr(activeAddress)}
+                    </span>
+                    <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
+                      {session.walletLabel || session.provider}
+                    </span>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 text-slate-400 transition-transform ${
+                        assetsOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssetsOpen(false);
+                      setModalOpen(true);
+                    }}
+                    className="text-[11px] text-sky-400 hover:text-sky-300"
+                  >
+                    Switch
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAssetsOpen(false);
+                      onDisconnect();
+                    }}
+                    className="text-[11px] text-slate-500 hover:text-slate-300"
+                  >
+                    Disconnect
+                  </button>
+                </div>
+
+                {/* Connected Wallet Assets Popover */}
+                {assetsOpen && (
+                  <>
+                    <div
+                      className="fixed inset-0 z-40"
+                      onClick={() => setAssetsOpen(false)}
+                    />
+                    <div className="absolute right-0 z-50 mt-2 w-72 rounded-xl border border-white/[0.1] bg-[#111318] p-4 shadow-2xl">
+                      <div className="mb-3 flex items-center justify-between border-b border-white/[0.08] pb-2.5">
+                        <div>
+                          <div className="text-xs font-semibold text-white">
+                            Connected Wallet Assets
+                          </div>
+                          <div className="text-[10px] text-slate-400">
+                            {session.walletLabel || session.provider} •{" "}
+                            <span className="font-mono">
+                              {shortAddr(activeAddress)}
+                            </span>
+                          </div>
+                        </div>
+                        <span className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
+                          ${totalConnectedUsdc.toFixed(2)}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {CHAIN_ASSET_METADATA.map((chain) => (
+                          <div
+                            key={chain.id}
+                            className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3 py-2"
+                          >
+                            <div>
+                              <div className="text-xs font-medium text-slate-200">
+                                {chain.label}
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                {chain.network}
+                              </div>
+                            </div>
+                            <span className="font-mono text-xs font-semibold tabular-nums text-white">
+                              ${assetBalances[chain.id].toFixed(2)}{" "}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                USDC
+                              </span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             ) : (
               <button
@@ -340,6 +426,40 @@ export function VaultHeader({
                       </div>
                     </div>
                   </div>
+                </button>
+              </div>
+
+              {/* Sample Fragmented Wallet for Testnet Auto-Combine */}
+              <div className="border-t border-white/[0.08] pt-3">
+                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90">
+                  Testnet Quick-Start (No Pre-Funded Wallet Needed)
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    chooseWallet(
+                      "sample",
+                      "base",
+                      "Sample Fragmented Wallet"
+                    )
+                  }
+                  className="flex min-h-[50px] w-full items-center justify-between rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2.5 text-left transition hover:bg-emerald-500/15"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <Layers className="h-4 w-4 shrink-0 text-emerald-400" />
+                    <div>
+                      <div className="text-xs font-semibold text-white">
+                        Try Sample Fragmented Wallet
+                      </div>
+                      <div className="text-[11px] text-slate-300">
+                        $4.00 Base Sepolia + $3.00 Arbitrum Sepolia + $5.00
+                        Solana Devnet
+                      </div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                    $12 Testnet
+                  </span>
                 </button>
               </div>
             </div>
