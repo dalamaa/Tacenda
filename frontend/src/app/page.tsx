@@ -34,6 +34,7 @@ import {
   connectSampleFragmentedWallet,
   connectWalletWithPersistence,
   DISCONNECTED_SESSION,
+  fetchDiscoveredPortfolio,
   getSessionAssetBalances,
   loadPersistedSession,
 } from "@/lib/walletPersistence";
@@ -84,6 +85,9 @@ export default function HomePage() {
       if (saved.isRealWallet) {
         setNetworkMode("testnet");
       }
+      if (!saved.isSampleWallet) {
+        fetchDiscoveredPortfolio(saved).then(setSession);
+      }
     }
   }, []);
 
@@ -101,6 +105,8 @@ export default function HomePage() {
     if (next.isRealWallet) {
       setNetworkMode("testnet");
     }
+    const enriched = await fetchDiscoveredPortfolio(next);
+    setSession(enriched);
   };
 
   const handleDisconnect = () => {
@@ -146,10 +152,14 @@ export default function HomePage() {
   };
 
   const assetBalances = getSessionAssetBalances(session);
-  const totalConnectedAssetsUsdc = CHAIN_ASSET_METADATA.reduce(
-    (sum, c) => sum + assetBalances[c.id],
-    0
-  );
+  const discoveredAssets = session.discoveredAssets ?? [];
+  const totalConnectedAssetsUsdc =
+    discoveredAssets.length > 0
+      ? discoveredAssets.reduce((sum, a) => sum + a.balance, 0)
+      : CHAIN_ASSET_METADATA.reduce(
+          (sum, c) => sum + (assetBalances[c.id] ?? 0),
+          0
+        );
   const activeAddress =
     session.provider === "reown" && session.evmAddress
       ? session.evmAddress
@@ -343,27 +353,49 @@ export default function HomePage() {
               {session.connected ? (
                 <>
                   <div className="space-y-2">
-                    {CHAIN_ASSET_METADATA.map((chain) => (
-                      <div
-                        key={chain.id}
-                        className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3.5 py-2.5"
-                      >
-                        <div>
-                          <div className="text-xs font-medium text-white">
-                            {chain.label}
+                    {discoveredAssets.length > 0
+                      ? discoveredAssets.map((asset, i) => (
+                          <div
+                            key={`${asset.chainId}-${asset.contractAddress}-${i}`}
+                            className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3.5 py-2.5"
+                          >
+                            <div>
+                              <div className="text-xs font-medium text-white">
+                                {asset.chainLabel}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {asset.name}
+                              </div>
+                            </div>
+                            <div className="font-mono text-xs font-semibold tabular-nums text-white">
+                              ${asset.balance.toFixed(2)}{" "}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                {asset.symbol}
+                              </span>
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            {chain.network}
+                        ))
+                      : CHAIN_ASSET_METADATA.map((chain) => (
+                          <div
+                            key={chain.id}
+                            className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3.5 py-2.5"
+                          >
+                            <div>
+                              <div className="text-xs font-medium text-white">
+                                {chain.label}
+                              </div>
+                              <div className="text-[11px] text-slate-500">
+                                {chain.network}
+                              </div>
+                            </div>
+                            <div className="font-mono text-xs font-semibold tabular-nums text-white">
+                              ${(assetBalances[chain.id] ?? 0).toFixed(2)}{" "}
+                              <span className="text-[10px] font-normal text-slate-400">
+                                USDC
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                        <div className="font-mono text-xs font-semibold tabular-nums text-white">
-                          ${assetBalances[chain.id].toFixed(2)}{" "}
-                          <span className="text-[10px] font-normal text-slate-400">
-                            USDC
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                        ))}
                   </div>
 
                   <div className="mt-4 flex items-center justify-end gap-2">

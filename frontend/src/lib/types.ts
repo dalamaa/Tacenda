@@ -14,6 +14,25 @@ export interface WalletAssetBalances {
   arbitrum: number;
   bnb: number;
   solana: number;
+  ethSepolia?: number;
+  xlayer?: number;
+}
+
+export interface DiscoveredAsset {
+  chainId:
+    | "eth-sepolia"
+    | "base"
+    | "arbitrum"
+    | "xlayer"
+    | "bnb"
+    | "solana"
+    | "stellar";
+  chainLabel: string;
+  symbol: string;
+  name: string;
+  contractAddress: string;
+  balance: number;
+  decimals: number;
 }
 
 export type SettlementRail =
@@ -35,6 +54,7 @@ export interface WalletSession {
   walletLabel?: string;
   passkeyCredentialId?: string;
   balances?: WalletAssetBalances;
+  discoveredAssets?: DiscoveredAsset[];
 }
 
 export interface MuxedInvoice {

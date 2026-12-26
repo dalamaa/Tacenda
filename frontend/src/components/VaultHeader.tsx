@@ -76,10 +76,14 @@ export function VaultHeader({
       : session.smartAccountAddress;
 
   const assetBalances = getSessionAssetBalances(session);
-  const totalConnectedUsdc = CHAIN_ASSET_METADATA.reduce(
-    (sum, c) => sum + assetBalances[c.id],
-    0
-  );
+  const discoveredAssets = session.discoveredAssets ?? [];
+  const totalConnectedUsdc =
+    discoveredAssets.length > 0
+      ? discoveredAssets.reduce((sum, a) => sum + a.balance, 0)
+      : CHAIN_ASSET_METADATA.reduce(
+          (sum, c) => sum + (assetBalances[c.id] ?? 0),
+          0
+        );
 
   const chooseWallet = (
     provider: AuthProvider,
@@ -252,27 +256,49 @@ export function VaultHeader({
                       </div>
 
                       <div className="space-y-1.5">
-                        {CHAIN_ASSET_METADATA.map((chain) => (
-                          <div
-                            key={chain.id}
-                            className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3 py-2"
-                          >
-                            <div>
-                              <div className="text-xs font-medium text-slate-200">
-                                {chain.label}
+                        {discoveredAssets.length > 0
+                          ? discoveredAssets.map((asset, i) => (
+                              <div
+                                key={`${asset.chainId}-${asset.contractAddress}-${i}`}
+                                className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3 py-2"
+                              >
+                                <div>
+                                  <div className="text-xs font-medium text-slate-200">
+                                    {asset.chainLabel}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {asset.symbol}
+                                  </div>
+                                </div>
+                                <span className="font-mono text-xs font-semibold tabular-nums text-white">
+                                  ${asset.balance.toFixed(2)}{" "}
+                                  <span className="text-[10px] font-normal text-slate-400">
+                                    {asset.symbol}
+                                  </span>
+                                </span>
                               </div>
-                              <div className="text-[10px] text-slate-500">
-                                {chain.network}
+                            ))
+                          : CHAIN_ASSET_METADATA.map((chain) => (
+                              <div
+                                key={chain.id}
+                                className="flex items-center justify-between rounded-lg border border-white/[0.06] bg-[#090A0D] px-3 py-2"
+                              >
+                                <div>
+                                  <div className="text-xs font-medium text-slate-200">
+                                    {chain.label}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500">
+                                    {chain.network}
+                                  </div>
+                                </div>
+                                <span className="font-mono text-xs font-semibold tabular-nums text-white">
+                                  ${(assetBalances[chain.id] ?? 0).toFixed(2)}{" "}
+                                  <span className="text-[10px] font-normal text-slate-400">
+                                    USDC
+                                  </span>
+                                </span>
                               </div>
-                            </div>
-                            <span className="font-mono text-xs font-semibold tabular-nums text-white">
-                              ${assetBalances[chain.id].toFixed(2)}{" "}
-                              <span className="text-[10px] font-normal text-slate-400">
-                                USDC
-                              </span>
-                            </span>
-                          </div>
-                        ))}
+                            ))}
                       </div>
                     </div>
                   </>

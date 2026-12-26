@@ -127,7 +127,11 @@ export async function connectInjectedEvm(
   chain?: Exclude<SettlementRail, "stellar" | "solana">
 ): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const eth = (window as unknown as { ethereum?: Eip1193Provider }).ethereum;
+  const win = window as unknown as {
+    okxwallet?: Eip1193Provider & { solana?: SolanaProvider };
+    ethereum?: Eip1193Provider;
+  };
+  const eth = win.okxwallet || win.ethereum;
   if (!eth?.request) return null;
 
   const accounts = (await eth.request({
@@ -149,11 +153,15 @@ export async function connectInjectedEvm(
 }
 
 /**
- * Connects Phantom directly via `window.solana.connect()`.
+ * Connects Phantom or OKX Solana directly via `window.okxwallet?.solana` or `window.solana.connect()`.
  */
 export async function connectInjectedSolana(): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const sol = (window as unknown as { solana?: SolanaProvider }).solana;
+  const win = window as unknown as {
+    okxwallet?: { solana?: SolanaProvider };
+    solana?: SolanaProvider;
+  };
+  const sol = win.okxwallet?.solana || win.solana;
   if (!sol?.connect) return null;
   const res = await sol.connect();
   return res?.publicKey?.toString() || null;
@@ -201,15 +209,21 @@ export async function connectWalletWithPersistence(
         ? options.chain
         : "base";
     activeChain = evmChain;
-    try {
-      const evm = await connectInjectedEvm(evmChain);
-      if (evm) {
-        detectedEvm = evm;
-        isRealWallet = true;
-      }
-    } catch {
-      // Fallback if user rejects or no injected wallet
+
+    const [evmRes, solRes] = await Promise.allSettled([
+      connectInjectedEvm(evmChain),
+      connectInjectedSolana(),
+    ]);
+
+    if (evmRes.status === "fulfilled" && evmRes.value) {
+      detectedEvm = evmRes.value;
+      isRealWallet = true;
     }
+    if (solRes.status === "fulfilled" && solRes.value) {
+      detectedSolana = solRes.value;
+      isRealWallet = true;
+    }
+
     if (!detectedEvm) {
       detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
     }
@@ -256,6 +270,56 @@ export async function connectWalletWithPersistence(
 
   savePersistedSession(session);
   return session;
+}
+
+/**
+ * Queries `/api/portfolio` to auto-discover live non-zero stablecoin balances
+ * across Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, X Layer Testnet,
+ * Solana Devnet, and Stellar Testnet.
+ */
+export async function fetchDiscoveredPortfolio(
+  session: WalletSession
+): Promise<WalletSession> {
+  if (!session.connected || session.isSampleWallet) return session;
+
+  const params = new URLSearchParams();
+  if (session.evmAddress) params.set("evm", session.evmAddress);
+  if (session.solanaAddress) params.set("solana", session.solanaAddress);
+  if (
+    session.smartAccountAddress &&
+    session.smartAccountAddress.startsWith("G")
+  ) {
+    params.set("stellar", session.smartAccountAddress);
+  }
+
+  if (!params.toString()) return session;
+
+  try {
+    const res = await fetch(`/api/portfolio?${params.toString()}`, {
+      cache: "no-store",
+    });
+    if (!res.ok) return session;
+    const data = await res.json();
+    if (!data?.ok) return session;
+
+    const updated: WalletSession = {
+      ...session,
+      balances: {
+        stellar: data.summary?.stellar ?? 0,
+        base: data.summary?.base ?? 0,
+        arbitrum: data.summary?.arbitrum ?? 0,
+        bnb: data.summary?.bnb ?? 0,
+        solana: data.summary?.solana ?? 0,
+        ethSepolia: data.summary?.ethSepolia ?? 0,
+        xlayer: data.summary?.xlayer ?? 0,
+      },
+      discoveredAssets: Array.isArray(data.assets) ? data.assets : [],
+    };
+    savePersistedSession(updated);
+    return updated;
+  } catch {
+    return session;
+  }
 }
 
 /**
