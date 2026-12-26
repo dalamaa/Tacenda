@@ -106,6 +106,34 @@ export function SpendPrivatelyTab({
 
   // Read-only Fragmented Balance Scanner (wallet untouched until checkout)
   const scannedPockets: PocketSource[] = useMemo(() => {
+    const hasDiscovered =
+      session.connected &&
+      !session.isSampleWallet &&
+      Array.isArray(session.discoveredAssets) &&
+      session.discoveredAssets.length > 0;
+
+    if (hasDiscovered && session.discoveredAssets) {
+      const dynamicPockets: PocketSource[] = session.discoveredAssets.map(
+        (asset, idx) => ({
+          id: `${asset.chainId}-${asset.symbol}-${idx}`,
+          label: `${asset.chainLabel} ${asset.symbol}`,
+          chain: asset.chainLabel,
+          balanceUsdc: asset.balance,
+          selected: false,
+          pullAmountUsdc: 0,
+        })
+      );
+      dynamicPockets.push({
+        id: "stellar",
+        label: "Stellar Confidential Vault",
+        chain: "Shielded Balance",
+        balanceUsdc: vaultBalanceUsdc,
+        selected: false,
+        pullAmountUsdc: 0,
+      });
+      return dynamicPockets;
+    }
+
     const useSampleOrConnected =
       session.connected && (session.isSampleWallet || networkMode === "testnet");
     const bal = useSampleOrConnected ? session.balances : undefined;
@@ -152,7 +180,14 @@ export function SpendPrivatelyTab({
         pullAmountUsdc: 0,
       },
     ];
-  }, [networkMode, session.balances, session.connected, session.isSampleWallet, vaultBalanceUsdc]);
+  }, [
+    networkMode,
+    session.balances,
+    session.connected,
+    session.discoveredAssets,
+    session.isSampleWallet,
+    vaultBalanceUsdc,
+  ]);
 
   const targetAmount = useMemo(() => {
     const v = parseFloat(checkoutAmount);
@@ -238,7 +273,16 @@ export function SpendPrivatelyTab({
     try {
       // Step 1: Pull & shield only the exact checkout amount into private_shield via /api/relayer/inbound
       setPayStepLabel("Step 1/2: Shielding exact amount into private_shield…");
-      const primarySource = computedSources[0]?.id || "base";
+      const rawSource = computedSources[0]?.id || "base";
+      const primarySource: SettlementRail = rawSource.startsWith("solana")
+        ? "solana"
+        : rawSource.startsWith("arbitrum")
+        ? "arbitrum"
+        : rawSource.startsWith("bnb")
+        ? "bnb"
+        : rawSource.startsWith("stellar")
+        ? "stellar"
+        : "base";
       const inboundRes = await settleInboundRelayer({
         muxedId: receipts.length + 500,
         muxedAddress: formatMuxedAddress(receipts.length + 500),
@@ -321,14 +365,14 @@ export function SpendPrivatelyTab({
               </span>
             </div>
             {session.connected || networkMode === "simulator" ? (
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {scannedPockets.map((p) => (
                   <div
                     key={p.id}
                     className="rounded-md border border-white/[0.06] bg-[#111318] px-2.5 py-2"
                   >
                     <div className="truncate text-[10px] text-slate-400">
-                      {p.label.replace(" USDC", "").replace(" Confidential", "")}
+                      {p.label.replace(" Confidential", "")}
                     </div>
                     <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
                       ${p.balanceUsdc.toFixed(2)}

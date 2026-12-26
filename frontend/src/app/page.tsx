@@ -161,10 +161,12 @@ export default function HomePage() {
           0
         );
   const activeAddress =
-    session.provider === "reown" && session.evmAddress
-      ? session.evmAddress
-      : session.provider === "phantom" && session.solanaAddress
-      ? session.solanaAddress
+    session.provider === "phantom"
+      ? session.solanaAddress || session.evmAddress || session.smartAccountAddress
+      : session.provider === "okx" ||
+        session.provider === "metamask" ||
+        session.provider === "reown"
+      ? session.evmAddress || session.solanaAddress || session.smartAccountAddress
       : session.smartAccountAddress;
 
   return (
@@ -352,6 +354,24 @@ export default function HomePage() {
 
               {session.connected ? (
                 <>
+                  {(session.evmAddress || session.solanaAddress) && (
+                    <div className="mb-3 flex flex-wrap gap-2 font-mono text-[11px] text-slate-300">
+                      {session.evmAddress && (
+                        <span className="rounded-md border border-white/[0.08] bg-[#090A0D] px-2.5 py-1">
+                          <span className="text-slate-500">EVM: </span>
+                          {session.evmAddress.slice(0, 6)}…
+                          {session.evmAddress.slice(-4)}
+                        </span>
+                      )}
+                      {session.solanaAddress && (
+                        <span className="rounded-md border border-white/[0.08] bg-[#090A0D] px-2.5 py-1">
+                          <span className="text-slate-500">Solana: </span>
+                          {session.solanaAddress.slice(0, 6)}…
+                          {session.solanaAddress.slice(-4)}
+                        </span>
+                      )}
+                    </div>
+                  )}
                   <div className="space-y-2">
                     {discoveredAssets.length > 0
                       ? discoveredAssets.map((asset, i) => (

@@ -88,7 +88,7 @@ export interface AuditorProof {
 }
 
 export interface PocketSource {
-  id: "base" | "arbitrum" | "solana" | "bnb" | "stellar";
+  id: string;
   label: string;
   chain: string;
   balanceUsdc: number;

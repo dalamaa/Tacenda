@@ -69,10 +69,12 @@ export function VaultHeader({
   const shortAddr = (addr: string) => `${addr.slice(0, 6)}…${addr.slice(-4)}`;
 
   const activeAddress =
-    session.provider === "reown" && session.evmAddress
-      ? session.evmAddress
-      : session.provider === "phantom" && session.solanaAddress
-      ? session.solanaAddress
+    session.provider === "phantom"
+      ? session.solanaAddress || session.evmAddress || session.smartAccountAddress
+      : session.provider === "okx" ||
+        session.provider === "metamask" ||
+        session.provider === "reown"
+      ? session.evmAddress || session.solanaAddress || session.smartAccountAddress
       : session.smartAccountAddress;
 
   const assetBalances = getSessionAssetBalances(session);
@@ -254,6 +256,23 @@ export function VaultHeader({
                           ${totalConnectedUsdc.toFixed(2)}
                         </span>
                       </div>
+
+                      {(session.evmAddress || session.solanaAddress) && (
+                        <div className="mb-2.5 space-y-1 rounded-lg border border-white/[0.06] bg-[#090A0D] px-2.5 py-2 font-mono text-[10px] text-slate-300">
+                          {session.evmAddress && (
+                            <div className="truncate">
+                              <span className="text-slate-500">EVM: </span>
+                              {shortAddr(session.evmAddress)}
+                            </div>
+                          )}
+                          {session.solanaAddress && (
+                            <div className="truncate">
+                              <span className="text-slate-500">Solana: </span>
+                              {shortAddr(session.solanaAddress)}
+                            </div>
+                          )}
+                        </div>
+                      )}
 
                       <div className="space-y-1.5">
                         {discoveredAssets.length > 0
