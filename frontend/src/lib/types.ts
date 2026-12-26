@@ -1,6 +1,6 @@
 export type NetworkMode = "simulator" | "testnet";
 
-export type AuthProvider = "passkey" | "freighter" | "varial";
+export type AuthProvider = "passkey" | "freighter" | "varial" | "reown";
 
 export type SettlementRail =
   | "solana"
@@ -14,20 +14,21 @@ export interface WalletSession {
   provider: AuthProvider;
   smartAccountAddress: string;
   evmAddress: string | null;
+  solanaAddress?: string | null;
+  walletLabel?: string;
   passkeyCredentialId?: string;
 }
 
 export interface MuxedInvoice {
   muxedId: number;
   muxedAddress: string;
-  clientName: string;
-  clientEmail?: string;
-  dueDate: string;
   amountUsdc: number;
   memo: string;
   paid: boolean;
   paidVia?: SettlementRail;
-  txHash?: string;
+  inboundTxHash?: string;
+  stellarTxHash?: string;
+  stellarExplorerUrl?: string;
   receiptCommitment: string;
   viewKey: string;
   viewKeyHash: string;
@@ -47,12 +48,19 @@ export interface AuditorProof {
 }
 
 export interface PocketSource {
-  id: "base" | "arbitrum" | "solana" | "stellar";
+  id: "base" | "arbitrum" | "solana" | "bnb" | "stellar";
   label: string;
   chain: string;
   balanceUsdc: number;
   selected: boolean;
   pullAmountUsdc: number;
+}
+
+export interface OrderDetails {
+  customerName: string;
+  contact: string;
+  deliveryAddress: string;
+  merchantItem: string;
 }
 
 export interface BurnerPaymentReceipt {
@@ -61,6 +69,11 @@ export interface BurnerPaymentReceipt {
   destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
-  txHash: string;
+  stellarTxHash: string;
+  stellarExplorerUrl: string;
+  outboundTxHash: string;
+  outboundExplorerUrl: string;
+  zkSpendProof: string;
+  orderDetails: OrderDetails;
   timestamp: string;
 }

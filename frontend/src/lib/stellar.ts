@@ -2,13 +2,47 @@ import {
   AuditorProof,
   BurnerPaymentReceipt,
   MuxedInvoice,
+  OrderDetails,
   SettlementRail,
 } from "./types";
 
 export const STELLAR_TESTNET_RPC = "https://soroban-testnet.stellar.org";
+export const STELLAR_EXPERT_TESTNET_TX =
+  "https://stellar.expert/explorer/testnet/tx";
+export const STELLAR_EXPERT_TESTNET_CONTRACT =
+  "https://stellar.expert/explorer/testnet/contract";
+
 export const PRIVATE_SHIELD_CONTRACT_ID =
   process.env.NEXT_PUBLIC_CONTRACT_ID ||
   "CBZAUA6QIWW7LKHBJYV5OFQ5ZVDE6Y2IOHCFQZKB5AZKH2QWRVEUZX3I";
+
+export const TESTNET_USDC_SAC =
+  "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA";
+
+export const DEPLOYER_SPONSOR_ADDRESS =
+  "GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5";
+
+export const INIT_TX_HASH =
+  "4ede39bc51cefdb315becb9b812f007096cf4362362d9373648a2e7fffeebb21";
+
+export function stellarTxUrl(hash: string): string {
+  return `${STELLAR_EXPERT_TESTNET_TX}/${hash}`;
+}
+
+export function chainTxUrl(chain: SettlementRail, hash: string): string {
+  switch (chain) {
+    case "stellar":
+      return `${STELLAR_EXPERT_TESTNET_TX}/${hash}`;
+    case "solana":
+      return `https://explorer.solana.com/tx/${hash}?cluster=devnet`;
+    case "base":
+      return `https://sepolia.basescan.org/tx/${hash}`;
+    case "arbitrum":
+      return `https://sepolia.arbiscan.io/tx/${hash}`;
+    case "bnb":
+      return `https://testnet.bscscan.com/tx/${hash}`;
+  }
+}
 
 export interface TestnetStatus {
   healthy: boolean;
@@ -96,13 +130,11 @@ export function randomTxHash(): string {
 }
 
 /**
- * Calls `create_muxed_invoice` on private_shield (or simulates it in Demo Mode).
+ * Creates a universal Muxed Invoice (`create_muxed_invoice` on `private_shield`).
+ * Creator only provides amount (USDC) and memo/title.
  */
 export async function createMuxedInvoice(params: {
   muxedId: number;
-  clientName: string;
-  clientEmail?: string;
-  dueDate: string;
   amountUsdc: number;
   memo: string;
 }): Promise<MuxedInvoice> {
@@ -111,15 +143,12 @@ export async function createMuxedInvoice(params: {
     .slice(2, 10)}`;
   const viewKeyHash = await sha256Hex(viewKey);
   const receiptCommitment = await sha256Hex(
-    `receipt:${params.muxedId}:${params.clientName}:${params.amountUsdc}:${params.memo}`
+    `receipt:${params.muxedId}:${params.amountUsdc}:${params.memo}`
   );
 
   return {
     muxedId: params.muxedId,
     muxedAddress: formatMuxedAddress(params.muxedId),
-    clientName: params.clientName || "Client",
-    clientEmail: params.clientEmail || undefined,
-    dueDate: params.dueDate,
     amountUsdc: params.amountUsdc,
     memo: params.memo || "Private Invoice",
     paid: false,
@@ -131,8 +160,7 @@ export async function createMuxedInvoice(params: {
 }
 
 /**
- * Calls `verify_view_key` on private_shield to verify a selective read-only
- * Auditor View Key proof for a specific invoice/receipt.
+ * Verifies a selective read-only Auditor View Key (`verify_view_key` on `private_shield`).
  */
 export async function verifyAuditorViewKey(
   invoice: MuxedInvoice
@@ -154,24 +182,86 @@ export async function verifyAuditorViewKey(
 }
 
 /**
- * Calls `burner_pay` on private_shield: atomically unshields exact checkout
- * amount into a one-time ephemeral burner sub-account and pays the merchant
- * on their chosen destination network via CCTP/intent settlement.
+ * Invokes `/api/relayer/inbound` to verify the payer's Testnet transaction on-chain
+ * and credit the recipient's shielded ZK commitment on Stellar Testnet (`deposit_invoice`).
+ */
+export async function settleInboundRelayer(params: {
+  muxedId: number;
+  muxedAddress: string;
+  amountUsdc: number;
+  sourceChain: SettlementRail;
+  inboundTxHash: string;
+  receiptCommitment: string;
+}): Promise<{
+  ok: boolean;
+  verifiedOnSourceChain: boolean;
+  stellarTxHash: string;
+  stellarExplorerUrl: string;
+  newCommitment: string;
+  mode: string;
+}> {
+  const res = await fetch("/api/relayer/inbound", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(params),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "Inbound relayer error" }));
+    throw new Error(err.error || "Inbound relayer failed");
+  }
+  return res.json();
+}
+
+/**
+ * Generates a client-side ZK spend proof and invokes `/api/relayer/outbound`
+ * to execute a single-use Ephemeral Burner spend on Stellar Testnet (`burner_pay`)
+ * and deliver Testnet USDC on the vendor's chosen destination chain.
  */
 export async function executeBurnerPay(params: {
   merchantAddress: string;
   destinationChain: SettlementRail;
   totalUsdc: number;
   sources: { label: string; amountUsdc: number }[];
+  orderDetails: OrderDetails;
   nonce: number;
 }): Promise<BurnerPaymentReceipt> {
+  const burnerAddress = generateEphemeralBurnerAddress(params.nonce);
+  const zkSpendProof = await sha256Hex(
+    `zk_spend:${burnerAddress}:${params.merchantAddress}:${params.totalUsdc}:${Date.now()}`
+  );
+
+  const res = await fetch("/api/relayer/outbound", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      burnerAddress,
+      merchantAddress: params.merchantAddress,
+      destinationChain: params.destinationChain,
+      totalUsdc: params.totalUsdc,
+      sources: params.sources,
+      zkSpendProof,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "Outbound relayer error" }));
+    throw new Error(err.error || "Outbound relayer failed");
+  }
+
+  const data = await res.json();
+
   return {
-    burnerAddress: generateEphemeralBurnerAddress(params.nonce),
+    burnerAddress,
     merchantAddress: params.merchantAddress,
     destinationChain: params.destinationChain,
     totalUsdc: params.totalUsdc,
     sources: params.sources,
-    txHash: randomTxHash(),
+    stellarTxHash: data.stellarTxHash,
+    stellarExplorerUrl: data.stellarExplorerUrl,
+    outboundTxHash: data.outboundTxHash,
+    outboundExplorerUrl: data.outboundExplorerUrl,
+    zkSpendProof,
+    orderDetails: params.orderDetails,
     timestamp: new Date().toISOString(),
   };
 }

@@ -16,20 +16,26 @@ import {
 import {
   fetchTestnetStatus,
   formatMuxedAddress,
+  INIT_TX_HASH,
+  stellarTxUrl,
   TestnetStatus,
 } from "@/lib/stellar";
+import {
+  clearPersistedSession,
+  connectWalletWithPersistence,
+  loadPersistedSession,
+} from "@/lib/walletPersistence";
 
 const INITIAL_INVOICES: MuxedInvoice[] = [
   {
     muxedId: 1,
     muxedAddress: formatMuxedAddress(1),
-    clientName: "Kestrel Labs",
-    clientEmail: "ap@kestrellabs.xyz",
-    dueDate: "2026-12-30",
     amountUsdc: 250.0,
     memo: "Q4 Security Audit Retainer",
     paid: true,
     paidVia: "stellar",
+    stellarTxHash: INIT_TX_HASH,
+    stellarExplorerUrl: stellarTxUrl(INIT_TX_HASH),
     receiptCommitment:
       "8f4e2a1b9c0d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f",
     viewKey: "vk_tacenda_1_demo99a",
@@ -41,7 +47,7 @@ const INITIAL_INVOICES: MuxedInvoice[] = [
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"receive" | "spend">("receive");
-  const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
+  const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
   const [vaultBalanceUsdc, setVaultBalanceUsdc] = useState<number>(250.0);
   const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
@@ -55,27 +61,24 @@ export default function HomePage() {
   const [session, setSession] = useState<WalletSession>({
     connected: true,
     provider: "passkey",
+    walletLabel: "Passkey",
     smartAccountAddress: "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777",
     evmAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
   });
 
   useEffect(() => {
     fetchTestnetStatus().then(setTestnetStatus);
+    const saved = loadPersistedSession();
+    if (saved) setSession(saved);
   }, []);
 
-  const handleConnect = (provider: AuthProvider) => {
-    setSession({
-      connected: true,
-      provider,
-      smartAccountAddress:
-        provider === "passkey"
-          ? "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777"
-          : "GDWALLETFALLBACK2026TACENDAPRIVACY999",
-      evmAddress: session.evmAddress,
-    });
+  const handleConnect = async (provider: AuthProvider, label?: string) => {
+    const next = await connectWalletWithPersistence(provider, label);
+    setSession(next);
   };
 
   const handleDisconnect = () => {
+    clearPersistedSession();
     setSession((prev) => ({ ...prev, connected: false }));
   };
 
@@ -86,13 +89,22 @@ export default function HomePage() {
   const handleInvoicePaid = (
     muxedId: number,
     paidVia: SettlementRail,
-    txHash: string
+    inboundTxHash: string,
+    stellarTxHash: string,
+    stellarExplorerUrl: string
   ) => {
     setInvoices((prev) =>
       prev.map((inv) => {
         if (inv.muxedId === muxedId && !inv.paid) {
           setVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
-          return { ...inv, paid: true, paidVia, txHash };
+          return {
+            ...inv,
+            paid: true,
+            paidVia,
+            inboundTxHash,
+            stellarTxHash,
+            stellarExplorerUrl,
+          };
         }
         return inv;
       })
@@ -135,7 +147,7 @@ export default function HomePage() {
               }`}
             >
               <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
-              Receive Privately
+              Get Paid Privately
             </button>
             <button
               type="button"
@@ -151,12 +163,17 @@ export default function HomePage() {
             </button>
           </div>
 
-          <div className="text-[11px] text-slate-500">
+          <a
+            href="https://stellar.expert/explorer/testnet/contract/CBZAUA6QIWW7LKHBJYV5OFQ5ZVDE6Y2IOHCFQZKB5AZKH2QWRVEUZX3I"
+            target="_blank"
+            rel="noreferrer"
+            className="text-[11px] text-slate-500 hover:text-sky-400"
+          >
             Contract:{" "}
             <span className="font-mono text-slate-400">
-              private_shield (Soroban Testnet)
+              CBZAUA6Q…VEUZX3I (Soroban Testnet)
             </span>
-          </div>
+          </a>
         </div>
 
         {activeTab === "receive" ? (
@@ -170,12 +187,7 @@ export default function HomePage() {
           <SpendPrivatelyTab
             vaultBalanceUsdc={vaultBalanceUsdc}
             evmAddress={session.evmAddress}
-            onConnectEvm={() =>
-              setSession((prev) => ({
-                ...prev,
-                evmAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
-              }))
-            }
+            onConnectEvm={() => handleConnect("reown", "Reown Wallet")}
             onBurnerPaid={handleBurnerPaid}
             receipts={receipts}
             networkMode={networkMode}

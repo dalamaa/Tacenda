@@ -7,6 +7,7 @@ import {
   Fingerprint,
   Lock,
   ShieldCheck,
+  Smartphone,
   Wallet,
   ChevronDown,
 } from "lucide-react";
@@ -15,7 +16,7 @@ import { TestnetStatus } from "@/lib/stellar";
 
 interface VaultHeaderProps {
   session: WalletSession;
-  onConnect: (provider: AuthProvider) => void;
+  onConnect: (provider: AuthProvider, label?: string) => void;
   onDisconnect: () => void;
   vaultBalanceUsdc: number;
   networkMode: NetworkMode;
@@ -134,15 +135,15 @@ export function VaultHeader({
             )}
           </button>
 
-          {/* Passkey Smart Account Sign-in + Freighter/Varial Fallback */}
+          {/* Freighter (Varial) Primary + Passkey & Direct Browser Wallets */}
           {session.connected ? (
             <div className="flex min-h-[36px] items-center gap-2 rounded-lg border border-white/[0.1] bg-[#181B22] px-2.5 py-1.5 text-xs sm:px-3">
-              <Fingerprint className="h-3.5 w-3.5 text-sky-400" />
+              <Wallet className="h-3.5 w-3.5 text-sky-400" />
               <span className="font-mono text-slate-200">
                 {shortAddr(session.smartAccountAddress)}
               </span>
-              <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] capitalize text-slate-400 sm:inline">
-                {session.provider}
+              <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-slate-400 sm:inline">
+                {session.walletLabel || session.provider}
               </span>
               <button
                 type="button"
@@ -157,12 +158,14 @@ export function VaultHeader({
               <div className="flex items-center">
                 <button
                   type="button"
-                  onClick={() => onConnect("passkey")}
+                  onClick={() => onConnect("freighter", "Freighter (Varial)")}
                   className="flex min-h-[36px] items-center gap-1.5 rounded-l-lg bg-sky-500 px-3 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
                 >
-                  <Fingerprint className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Passkey Sign-In</span>
-                  <span className="sm:hidden">Sign In</span>
+                  <Wallet className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">
+                    Connect Freighter (Varial)
+                  </span>
+                  <span className="sm:hidden">Connect</span>
                 </button>
                 <button
                   type="button"
@@ -174,28 +177,28 @@ export function VaultHeader({
                 </button>
               </div>
               {menuOpen && (
-                <div className="absolute right-0 mt-1.5 w-48 rounded-lg border border-white/[0.1] bg-[#181B22] p-1 shadow-xl">
+                <div className="absolute right-0 mt-1.5 w-60 rounded-lg border border-white/[0.1] bg-[#181B22] p-1 shadow-xl">
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      onConnect("freighter");
+                      onConnect("passkey", "Passkey Smart Account");
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.06]"
                   >
-                    <Wallet className="h-3.5 w-3.5 text-slate-400" />
-                    Freighter Wallet
+                    <Fingerprint className="h-3.5 w-3.5 text-emerald-400" />
+                    Passkey Smart Account (Fallback)
                   </button>
                   <button
                     type="button"
                     onClick={() => {
                       setMenuOpen(false);
-                      onConnect("varial");
+                      onConnect("reown", "Browser Wallet (MetaMask / Phantom)");
                     }}
                     className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs text-slate-200 hover:bg-white/[0.06]"
                   >
-                    <Wallet className="h-3.5 w-3.5 text-slate-400" />
-                    Varial Smart Wallet
+                    <Smartphone className="h-3.5 w-3.5 text-sky-400" />
+                    MetaMask / OKX / Phantom
                   </button>
                 </div>
               )}

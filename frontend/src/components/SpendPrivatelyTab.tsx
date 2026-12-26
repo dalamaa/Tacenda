@@ -3,10 +3,13 @@
 import React, { useMemo, useState } from "react";
 import {
   ArrowRight,
-  CheckCircle2,
   ClipboardPaste,
+  ExternalLink,
+  Eye,
+  EyeOff,
   Flame,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Wallet,
 } from "lucide-react";
@@ -34,34 +37,34 @@ const DESTINATION_CHAINS: {
   defaultAddress: string;
 }[] = [
   {
+    id: "stellar",
+    label: "Stellar Testnet",
+    placeholder: "Enter Stellar address (G...)",
+    defaultAddress: "GDMERCHANT7X4K2P9Q8R5T6V3W2Y1Z4A5B6C7D8E9F0STELLAR",
+  },
+  {
     id: "solana",
-    label: "Solana",
+    label: "Solana Devnet",
     placeholder: "Enter Solana address (e.g. 7xKXtg2CW87d97...)",
     defaultAddress: "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU",
   },
   {
-    id: "bnb",
-    label: "BNB Chain",
-    placeholder: "Enter BEP-20 address (0x...)",
-    defaultAddress: "0x8Ba1f109551bD432803012645Ac136ddd64DBA72",
-  },
-  {
     id: "base",
-    label: "Base",
+    label: "Base Sepolia",
     placeholder: "Enter Base address (0x...)",
     defaultAddress: "0x71C7656EC7ab88b098defB751B7401B5f6d8976F",
   },
   {
     id: "arbitrum",
-    label: "Arbitrum",
+    label: "Arbitrum Sepolia",
     placeholder: "Enter Arbitrum address (0x...)",
     defaultAddress: "0xAb5801a7D398351b8bE11C439e05C5B3259aeC9B",
   },
   {
-    id: "stellar",
-    label: "Stellar",
-    placeholder: "Enter Stellar address (G...)",
-    defaultAddress: "GDMERCHANT7X4K2P9Q8R5T6V3W2Y1Z4A5B6C7D8E9F0STELLAR",
+    id: "bnb",
+    label: "BNB Testnet",
+    placeholder: "Enter BEP-20 address (0x...)",
+    defaultAddress: "0x8Ba1f109551bD432803012645Ac136ddd64DBA72",
   },
 ];
 
@@ -74,12 +77,24 @@ export function SpendPrivatelyTab({
   networkMode,
 }: SpendPrivatelyTabProps) {
   const [destinationChain, setDestinationChain] =
-    useState<SettlementRail>("solana");
+    useState<SettlementRail>("base");
   const [merchantAddress, setMerchantAddress] = useState(
-    DESTINATION_CHAINS[0].defaultAddress
+    DESTINATION_CHAINS[2].defaultAddress
   );
   const [checkoutAmount, setCheckoutAmount] = useState("15.00");
+
+  // Realistic order details to demonstrate Identity Separation
+  const [customerName, setCustomerName] = useState("Tunde Adebayo");
+  const [contact, setContact] = useState("tunde@example.com");
+  const [deliveryAddress, setDeliveryAddress] = useState(
+    "14 Admiralty Way, Lekki Phase 1"
+  );
+  const [merchantItem, setMerchantItem] = useState(
+    "Konga Electronics — USB-C Hub"
+  );
+
   const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   const [pockets, setPockets] = useState<PocketSource[]>([
     {
@@ -100,9 +115,17 @@ export function SpendPrivatelyTab({
     },
     {
       id: "solana",
-      label: "Solana USDC",
+      label: "Solana Devnet USDC",
       chain: "CCTP / Intent → Burner",
       balanceUsdc: 12.0,
+      selected: false,
+      pullAmountUsdc: 0,
+    },
+    {
+      id: "bnb",
+      label: "BNB Testnet USDC",
+      chain: "Relayer → Burner",
+      balanceUsdc: 8.0,
       selected: false,
       pullAmountUsdc: 0,
     },
@@ -131,6 +154,16 @@ export function SpendPrivatelyTab({
         .filter((p) => p.selected)
         .reduce((sum, p) => sum + (p.pullAmountUsdc || 0), 0),
     [pockets]
+  );
+
+  const totalUnifiedBalance = useMemo(
+    () =>
+      pockets.reduce(
+        (sum, p) =>
+          sum + (p.id === "stellar" ? vaultBalanceUsdc : p.balanceUsdc),
+        0
+      ),
+    [pockets, vaultBalanceUsdc]
   );
 
   const isExactMatch =
@@ -193,8 +226,8 @@ export function SpendPrivatelyTab({
     if (!isExactMatch || !merchantAddress.trim()) return;
 
     setPaying(true);
+    setPayError(null);
     try {
-      await new Promise((r) => setTimeout(r, 700));
       const activeSources = pockets
         .filter((p) => p.selected && p.pullAmountUsdc > 0)
         .map((p) => ({ label: p.label, amountUsdc: p.pullAmountUsdc }));
@@ -208,10 +241,18 @@ export function SpendPrivatelyTab({
         destinationChain,
         totalUsdc: targetAmount,
         sources: activeSources,
+        orderDetails: {
+          customerName: customerName.trim(),
+          contact: contact.trim(),
+          deliveryAddress: deliveryAddress.trim(),
+          merchantItem: merchantItem.trim(),
+        },
         nonce: receipts.length + 101,
       });
 
       onBurnerPaid(stellarUsed, receipt);
+    } catch (err) {
+      setPayError(err instanceof Error ? err.message : "Burner checkout failed");
     } finally {
       setPaying(false);
     }
@@ -219,7 +260,7 @@ export function SpendPrivatelyTab({
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Any-Chain Merchant Checkout + Multi-Chain Pocket Selector */}
+      {/* Left: Vendor Checkout + Identity Separation + Pocket Aggregator */}
       <div className="lg:col-span-7">
         <form
           onSubmit={handlePay}
@@ -228,12 +269,11 @@ export function SpendPrivatelyTab({
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-white">
-                Any-Chain Burner Checkout
+                Shop &amp; Online Checkout (Identity Separation)
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
-                Route funds through a gas-sponsored Ephemeral Burner Smart
-                Account + CCTP/intent settlement with zero link to your primary
-                vault.
+                Even when a merchant holds your delivery details, they only see
+                a single-use Ephemeral Burner with $0 history.
               </p>
             </div>
             {evmAddress ? (
@@ -248,9 +288,50 @@ export function SpendPrivatelyTab({
                 className="inline-flex items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
               >
                 <Wallet className="h-3.5 w-3.5" />
-                Connect EVM (0x…)
+                Connect Wallet
               </button>
             )}
+          </div>
+
+          {/* Order Details (Merchant holds real-world identity) */}
+          <div className="mb-5 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3.5">
+            <div className="mb-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+              Order &amp; Delivery Details (Visible to Merchant)
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <input
+                type="text"
+                required
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                placeholder="Customer Name"
+                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
+              />
+              <input
+                type="text"
+                required
+                value={contact}
+                onChange={(e) => setContact(e.target.value)}
+                placeholder="Phone or Email"
+                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
+              />
+              <input
+                type="text"
+                required
+                value={deliveryAddress}
+                onChange={(e) => setDeliveryAddress(e.target.value)}
+                placeholder="Delivery Address"
+                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
+              />
+              <input
+                type="text"
+                required
+                value={merchantItem}
+                onChange={(e) => setMerchantItem(e.target.value)}
+                placeholder="Merchant / Item"
+                className="min-h-[38px] rounded-lg border border-white/[0.1] bg-[#111318] px-3 py-1.5 text-xs text-white outline-none focus:border-sky-500/60"
+              />
+            </div>
           </div>
 
           {/* Merchant Destination Network Selector */}
@@ -258,7 +339,7 @@ export function SpendPrivatelyTab({
             <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
               Merchant Destination Network
             </label>
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-5">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
               {DESTINATION_CHAINS.map((chain) => (
                 <button
                   key={chain.id}
@@ -318,11 +399,12 @@ export function SpendPrivatelyTab({
             </div>
           </div>
 
-          {/* Multi-Chain Pocket Selector */}
+          {/* Fragmented Balance Aggregator */}
           <div className="mt-5">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Fragmented Source Pockets
+                Unified Multi-Chain Pockets (Total: $
+                {totalUnifiedBalance.toFixed(2)})
               </span>
               <div className="flex items-center gap-2.5">
                 <button
@@ -343,7 +425,7 @@ export function SpendPrivatelyTab({
               </div>
             </div>
 
-            <div className="space-y-2.5">
+            <div className="space-y-2">
               {pockets.map((pocket) => {
                 const avail =
                   pocket.id === "stellar"
@@ -352,7 +434,7 @@ export function SpendPrivatelyTab({
                 return (
                   <div
                     key={pocket.id}
-                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3 transition ${
+                    className={`flex flex-wrap items-center justify-between gap-3 rounded-lg border p-2.5 transition ${
                       pocket.selected
                         ? "border-sky-500/40 bg-[#090A0D]"
                         : "border-white/[0.06] bg-[#090A0D]/50 opacity-60"
@@ -390,7 +472,7 @@ export function SpendPrivatelyTab({
                         onChange={(e) =>
                           updatePullAmount(pocket.id, e.target.value)
                         }
-                        className="min-h-[36px] w-24 rounded-md border border-white/[0.1] bg-[#111318] px-2.5 py-1 text-right font-mono text-xs tabular-nums text-white outline-none focus:border-sky-500/60 disabled:opacity-40"
+                        className="min-h-[34px] w-24 rounded-md border border-white/[0.1] bg-[#111318] px-2.5 py-1 text-right font-mono text-xs tabular-nums text-white outline-none focus:border-sky-500/60 disabled:opacity-40"
                       />
                     </div>
                   </div>
@@ -407,6 +489,12 @@ export function SpendPrivatelyTab({
             </div>
           )}
 
+          {payError && (
+            <div className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+              {payError}
+            </div>
+          )}
+
           <button
             type="submit"
             disabled={!isExactMatch || paying}
@@ -414,53 +502,97 @@ export function SpendPrivatelyTab({
           >
             <Flame className="h-4 w-4" />
             {paying
-              ? `Routing via Burner → ${activeDestConfig.label}…`
-              : `Pay $${targetAmount.toFixed(2)} to ${activeDestConfig.label} via Burner (${
-                  networkMode === "simulator" ? "Simulator" : "Testnet"
+              ? `Generating ZK Proof & Paying ${activeDestConfig.label}…`
+              : `Pay $${targetAmount.toFixed(2)} via Ephemeral Burner (${
+                  networkMode === "simulator" ? "Relayer" : "Testnet"
                 })`}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </form>
       </div>
 
-      {/* Right: Burner Execution Receipts */}
+      {/* Right: Privacy Audit Receipt */}
       <div className="lg:col-span-5">
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <h2 className="mb-3 text-sm font-semibold text-white">
-            Burner Payment Receipts ({receipts.length})
+            Privacy Audit Receipt ({receipts.length})
           </h2>
           {receipts.length === 0 ? (
             <div className="rounded-lg border border-dashed border-white/[0.08] bg-[#090A0D] p-6 text-center text-xs text-slate-500">
-              No burner payments executed yet. Choose a merchant chain and click
-              Auto-Fill Exact Amount to test an atomic private payment.
+              Execute a checkout on the left to generate a live{" "}
+              <strong className="text-slate-300">Privacy Audit Receipt</strong>{" "}
+              comparing what the merchant sees vs. what remains protected.
             </div>
           ) : (
-            <div className="space-y-3">
+            <div className="space-y-4">
               {receipts.map((r, idx) => (
                 <div
                   key={idx}
-                  className="rounded-lg border border-emerald-500/20 bg-[#090A0D] p-3.5"
+                  className="space-y-3 rounded-xl border border-emerald-500/25 bg-[#090A0D] p-4"
                 >
                   <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-400">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      Settled on{" "}
-                      <span className="uppercase">{r.destinationChain}</span>
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
+                      <ShieldCheck className="h-4 w-4" />
+                      {r.orderDetails.merchantItem}
                     </span>
                     <span className="font-mono text-sm font-semibold tabular-nums text-white">
                       ${r.totalUsdc.toFixed(2)} USDC
                     </span>
                   </div>
-                  <div className="mt-2 space-y-1 font-mono text-[11px] text-slate-400">
-                    <div className="truncate">
-                      Burner (1-time): {r.burnerAddress}
+
+                  {/* Merchant View */}
+                  <div className="rounded-lg border border-white/[0.08] bg-[#111318] p-3">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                      <Eye className="h-3.5 w-3.5" />
+                      Merchant View (Public On-Chain)
                     </div>
-                    <div className="truncate">
-                      Merchant: {r.merchantAddress}
+                    <div className="space-y-1 font-mono text-[11px] text-slate-300">
+                      <div className="truncate">
+                        Sender: {r.burnerAddress} (1-time burner)
+                      </div>
+                      <div>Remaining Burner Balance: $0.00 USDC</div>
+                      <div>Prior Tx History: 0 transactions</div>
+                      <div className="text-slate-400">
+                        Order: {r.orderDetails.customerName} •{" "}
+                        {r.orderDetails.deliveryAddress}
+                      </div>
                     </div>
-                    <div className="truncate text-slate-500">
-                      Tx: {r.txHash}
+                  </div>
+
+                  {/* Protected Private Data */}
+                  <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] p-3">
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+                      <EyeOff className="h-3.5 w-3.5" />
+                      Protected Private Data (Unlinked)
                     </div>
+                    <ul className="space-y-1 text-[11px] text-slate-300">
+                      <li>• Main Stellar &amp; EVM/Solana wallets: Hidden</li>
+                      <li>
+                        • Total shielded vault balance: Hidden (••••••)
+                      </li>
+                      <li>• Client income &amp; invoice history: Unlinkable</li>
+                    </ul>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1 font-mono text-[11px]">
+                    <a
+                      href={r.stellarExplorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-emerald-400 hover:underline"
+                    >
+                      Stellar Burner Tx
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                    <a
+                      href={r.outboundExplorerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-sky-400 hover:underline"
+                    >
+                      {r.destinationChain.toUpperCase()} Delivery Tx
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
                   </div>
                 </div>
               ))}

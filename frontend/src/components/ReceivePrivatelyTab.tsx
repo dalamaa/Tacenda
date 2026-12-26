@@ -1,13 +1,13 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   CheckCircle2,
   Copy,
   ExternalLink,
   FileKey2,
   Link2,
-  Mail,
   MessageCircle,
   QrCode,
   Shield,
@@ -22,6 +22,7 @@ import {
 import {
   createMuxedInvoice,
   randomTxHash,
+  settleInboundRelayer,
   verifyAuditorViewKey,
 } from "@/lib/stellar";
 
@@ -31,7 +32,9 @@ interface ReceivePrivatelyTabProps {
   onInvoicePaid: (
     muxedId: number,
     paidVia: SettlementRail,
-    txHash: string
+    inboundTxHash: string,
+    stellarTxHash: string,
+    stellarExplorerUrl: string
   ) => void;
   networkMode: NetworkMode;
 }
@@ -39,23 +42,23 @@ interface ReceivePrivatelyTabProps {
 const CHECKOUT_RAILS: { id: SettlementRail; label: string; sub: string }[] = [
   {
     id: "solana",
-    label: "Solana USDC",
-    sub: "Circle CCTP → shielded Stellar vault (no Stellar wallet needed)",
+    label: "Solana Devnet USDC",
+    sub: "No Stellar wallet needed — relayed & shielded on Stellar Testnet",
   },
   {
     id: "base",
     label: "Base Sepolia USDC",
-    sub: "1-step Circle CCTP burn & mint → Stellar vault",
+    sub: "1-step Circle CCTP → shielded Stellar vault",
   },
   {
     id: "arbitrum",
     label: "Arbitrum Sepolia USDC",
-    sub: "1-step Circle CCTP burn & mint → Stellar vault",
+    sub: "1-step Circle CCTP → shielded Stellar vault",
   },
   {
     id: "bnb",
-    label: "BNB Chain USDC",
-    sub: "Circle CCTP / intent settlement → Stellar vault",
+    label: "BNB Testnet USDC",
+    sub: "Relayed into shielded Stellar vault",
   },
   {
     id: "stellar",
@@ -70,11 +73,8 @@ export function ReceivePrivatelyTab({
   onInvoicePaid,
   networkMode,
 }: ReceivePrivatelyTabProps) {
-  const [clientName, setClientName] = useState("Acme Studio");
-  const [clientEmail, setClientEmail] = useState("");
-  const [memoInput, setMemoInput] = useState("Design Retainer #104");
-  const [dueDate, setDueDate] = useState("2027-01-15");
-  const [amountInput, setAmountInput] = useState("125.00");
+  const [amountInput, setAmountInput] = useState("10.00");
+  const [memoInput, setMemoInput] = useState("UI Design Milestone");
   const [creating, setCreating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -82,8 +82,10 @@ export function ReceivePrivatelyTab({
   const [checkoutInvoice, setCheckoutInvoice] = useState<MuxedInvoice | null>(
     null
   );
-  const [checkoutRail, setCheckoutRail] = useState<SettlementRail>("solana");
+  const [checkoutRail, setCheckoutRail] = useState<SettlementRail>("base");
+  const [clientTxHash, setClientTxHash] = useState("");
   const [settling, setSettling] = useState(false);
+  const [settleError, setSettleError] = useState<string | null>(null);
 
   // Auditor View Key Proof Modal state
   const [auditorProof, setAuditorProof] = useState<AuditorProof | null>(null);
@@ -98,25 +100,27 @@ export function ReceivePrivatelyTab({
       const nextId = invoices.length + 1;
       const inv = await createMuxedInvoice({
         muxedId: nextId,
-        clientName: clientName.trim() || "Client",
-        clientEmail: clientEmail.trim() || undefined,
-        dueDate,
         amountUsdc: parsed,
         memo: memoInput.trim() || `Invoice #${nextId}`,
       });
       onInvoiceCreated(inv);
       setMemoInput("");
-      setClientEmail("");
     } finally {
       setCreating(false);
     }
   };
 
+  const getInvoicePath = (inv: MuxedInvoice) =>
+    `/invoice/${inv.muxedId}?amount=${inv.amountUsdc}&memo=${encodeURIComponent(
+      inv.memo
+    )}&addr=${inv.muxedAddress}`;
+
   const getInvoiceUrl = (inv: MuxedInvoice) => {
+    const path = getInvoicePath(inv);
     if (typeof window !== "undefined") {
-      return `${window.location.origin}/pay?inv=${inv.muxedId}&addr=${inv.muxedAddress}`;
+      return `${window.location.origin}${path}`;
     }
-    return `https://tacenda.app/pay?inv=${inv.muxedId}`;
+    return `https://tacenda.app${path}`;
   };
 
   const handleCopy = (text: string, key: string) => {
@@ -127,9 +131,9 @@ export function ReceivePrivatelyTab({
 
   const handleWhatsAppShare = (inv: MuxedInvoice) => {
     const url = getInvoiceUrl(inv);
-    const text = `Hi ${inv.clientName}, here is your Tacenda private invoice for $${inv.amountUsdc.toFixed(
+    const text = `Tacenda Private Invoice #${inv.muxedId}: $${inv.amountUsdc.toFixed(
       2
-    )} USDC (${inv.memo}). Due ${inv.dueDate}. Pay from Solana, Base, Arbitrum, BNB Chain, or Stellar: ${url}`;
+    )} USDC (${inv.memo}). Pay from Solana, Base, Arbitrum, BNB, or Stellar: ${url}`;
     window.open(
       `https://wa.me/?text=${encodeURIComponent(text)}`,
       "_blank",
@@ -137,27 +141,37 @@ export function ReceivePrivatelyTab({
     );
   };
 
-  const handleEmailShare = (inv: MuxedInvoice) => {
-    const url = getInvoiceUrl(inv);
-    const subject = `Invoice #${inv.muxedId}: ${inv.memo} ($${inv.amountUsdc.toFixed(
-      2
-    )} USDC)`;
-    const body = `Hi ${inv.clientName},\n\nPlease find your Tacenda invoice details below:\n- Description: ${inv.memo}\n- Amount: $${inv.amountUsdc.toFixed(
-      2
-    )} USDC\n- Due Date: ${inv.dueDate}\n- Pay Link (Solana, Base, Arbitrum, BNB Chain, or Stellar): ${url}\n\nMuxed Contract Address:\n${inv.muxedAddress}\n`;
-    const recipient = inv.clientEmail ? encodeURIComponent(inv.clientEmail) : "";
-    window.location.href = `mailto:${recipient}?subject=${encodeURIComponent(
-      subject
-    )}&body=${encodeURIComponent(body)}`;
-  };
-
   const handleSettle = async () => {
     if (!checkoutInvoice) return;
     setSettling(true);
-    await new Promise((r) => setTimeout(r, 650));
-    onInvoicePaid(checkoutInvoice.muxedId, checkoutRail, randomTxHash());
-    setSettling(false);
-    setCheckoutInvoice(null);
+    setSettleError(null);
+    try {
+      const inboundTx = clientTxHash.trim() || `sim_${randomTxHash()}`;
+      const res = await settleInboundRelayer({
+        muxedId: checkoutInvoice.muxedId,
+        muxedAddress: checkoutInvoice.muxedAddress,
+        amountUsdc: checkoutInvoice.amountUsdc,
+        sourceChain: checkoutRail,
+        inboundTxHash: inboundTx,
+        receiptCommitment: checkoutInvoice.receiptCommitment,
+      });
+
+      onInvoicePaid(
+        checkoutInvoice.muxedId,
+        checkoutRail,
+        inboundTx,
+        res.stellarTxHash,
+        res.stellarExplorerUrl
+      );
+      setClientTxHash("");
+      setCheckoutInvoice(null);
+    } catch (err) {
+      setSettleError(
+        err instanceof Error ? err.message : "Failed to settle invoice"
+      );
+    } finally {
+      setSettling(false);
+    }
   };
 
   const handleExportViewKey = async (inv: MuxedInvoice) => {
@@ -167,94 +181,48 @@ export function ReceivePrivatelyTab({
 
   return (
     <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Client Invoice Builder */}
+      {/* Left: Universal Muxed Invoice Creator (Amount + Memo only) */}
       <div className="lg:col-span-5">
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-white">
-              Client Invoice Builder
+              Universal Muxed Invoice
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Generates a unique <code className="text-sky-300">M…</code> Muxed
-              Contract Address and shareable checkout link. Your main vault
-              address stays hidden.
+              Enter only the amount and memo. Payers settle from any chain; your
+              Stellar vault receives shielded USDC with zero address exposure.
             </p>
           </div>
 
-          <form onSubmit={handleCreate} className="space-y-3.5">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Client Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={clientName}
-                  onChange={(e) => setClientName(e.target.value)}
-                  className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
-                  placeholder="Acme Studio"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Client Email{" "}
-                  <span className="normal-case text-slate-500">(optional)</span>
-                </label>
-                <input
-                  type="email"
-                  value={clientEmail}
-                  onChange={(e) => setClientEmail(e.target.value)}
-                  className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
-                  placeholder="billing@acme.co"
-                />
-              </div>
+          <form onSubmit={handleCreate} className="space-y-4">
+            <div>
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Amount (USDC)
+              </label>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                value={amountInput}
+                onChange={(e) => setAmountInput(e.target.value)}
+                className="min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base tabular-nums text-white outline-none transition focus:border-sky-500/60"
+                placeholder="10.00"
+              />
             </div>
 
             <div>
               <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Line Item / Description
+                Memo / Title
               </label>
               <input
                 type="text"
                 required
                 value={memoInput}
                 onChange={(e) => setMemoInput(e.target.value)}
-                className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
-                placeholder="e.g. Sprint 3 Product Design"
+                className="min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
+                placeholder="e.g. UI Design Milestone"
               />
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Due Date
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={dueDate}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none transition focus:border-sky-500/60"
-                />
-              </div>
-
-              <div>
-                <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Amount (USDC)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0.01"
-                  required
-                  value={amountInput}
-                  onChange={(e) => setAmountInput(e.target.value)}
-                  className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-sm tabular-nums text-white outline-none transition focus:border-sky-500/60"
-                  placeholder="125.00"
-                />
-              </div>
             </div>
 
             <button
@@ -263,16 +231,16 @@ export function ReceivePrivatelyTab({
               className="min-h-[44px] w-full rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
               {creating
-                ? "Generating Muxed Invoice…"
-                : "Create Private Invoice (M…)"}
+                ? "Generating Muxed Address…"
+                : "Generate Universal Invoice (M…)"}
             </button>
           </form>
 
           <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            <span className="font-medium text-slate-300">Mode:</span>{" "}
+            <span className="font-medium text-slate-300">Relayer:</span>{" "}
             {networkMode === "simulator"
-              ? "Live Demo Simulator (instant local state)"
-              : "Stellar Testnet RPC (private_shield::create_muxed_invoice)"}
+              ? "Testnet Relayer + Ledger-Anchored Simulation"
+              : "Live Stellar Testnet Soroban RPC"}
           </div>
         </div>
       </div>
@@ -285,7 +253,7 @@ export function ReceivePrivatelyTab({
               Muxed Invoices ({invoices.length})
             </h2>
             <span className="text-[11px] text-slate-500">
-              Payers can settle from any chain via CCTP
+              Share /invoice/[id] with any client
             </span>
           </div>
 
@@ -312,16 +280,6 @@ export function ReceivePrivatelyTab({
                       </span>
                     </div>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-400">
-                      <span>Client: {inv.clientName}</span>
-                      <span>Due: {inv.dueDate}</span>
-                      {inv.paidVia && (
-                        <span className="uppercase text-emerald-400">
-                          via {inv.paidVia}
-                        </span>
-                      )}
-                    </div>
-
                     <div className="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-slate-400">
                       <span>
                         {inv.muxedAddress.slice(0, 14)}…
@@ -340,6 +298,18 @@ export function ReceivePrivatelyTab({
                           : "Copy M…"}
                       </button>
                     </div>
+
+                    {inv.stellarExplorerUrl && (
+                      <a
+                        href={inv.stellarExplorerUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] text-emerald-400 hover:underline"
+                      >
+                        Stellar Expert Tx
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                    )}
                   </div>
 
                   <div className="text-right">
@@ -373,8 +343,15 @@ export function ReceivePrivatelyTab({
                   </div>
                 </div>
 
-                {/* 1-tap share actions */}
+                {/* Shareable Payment Link Actions */}
                 <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+                  <Link
+                    href={getInvoicePath(inv)}
+                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/20"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Open /invoice/{inv.muxedId}
+                  </Link>
                   <button
                     type="button"
                     onClick={() =>
@@ -385,7 +362,7 @@ export function ReceivePrivatelyTab({
                     <Link2 className="h-3.5 w-3.5 text-sky-400" />
                     {copiedKey === `link-${inv.muxedId}`
                       ? "Link Copied"
-                      : "Copy Invoice Link"}
+                      : "Copy Link"}
                   </button>
                   <button
                     type="button"
@@ -394,14 +371,6 @@ export function ReceivePrivatelyTab({
                   >
                     <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
                     WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleEmailShare(inv)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-white/20 hover:text-white"
-                  >
-                    <Mail className="h-3.5 w-3.5 text-slate-300" />
-                    Send Email
                   </button>
                 </div>
               </div>
@@ -420,7 +389,7 @@ export function ReceivePrivatelyTab({
                   Client Checkout
                 </h3>
                 <p className="text-xs text-slate-400">
-                  {checkoutInvoice.clientName} • {checkoutInvoice.memo}
+                  Invoice #{checkoutInvoice.muxedId} • {checkoutInvoice.memo}
                 </p>
               </div>
               <button
@@ -434,7 +403,7 @@ export function ReceivePrivatelyTab({
 
             <div className="mb-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-center">
               <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                Amount Due • Due {checkoutInvoice.dueDate}
+                Amount Due
               </div>
               <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
                 ${checkoutInvoice.amountUsdc.toFixed(2)} USDC
@@ -446,14 +415,14 @@ export function ReceivePrivatelyTab({
 
             <div className="mb-4 space-y-2">
               <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Select Your Payment Network
+                Select Payment Network
               </div>
               {CHECKOUT_RAILS.map((rail) => (
                 <button
                   key={rail.id}
                   type="button"
                   onClick={() => setCheckoutRail(rail.id)}
-                  className={`flex min-h-[48px] w-full items-center justify-between rounded-lg border p-3 text-left transition ${
+                  className={`flex min-h-[46px] w-full items-center justify-between rounded-lg border p-3 text-left transition ${
                     checkoutRail === rail.id
                       ? "border-sky-500/60 bg-sky-500/10"
                       : "border-white/[0.08] bg-[#090A0D] hover:border-white/20"
@@ -476,6 +445,28 @@ export function ReceivePrivatelyTab({
               ))}
             </div>
 
+            <div className="mb-4">
+              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                Source Tx Hash{" "}
+                <span className="normal-case text-slate-500">
+                  (optional — auto-simulated if blank)
+                </span>
+              </label>
+              <input
+                type="text"
+                value={clientTxHash}
+                onChange={(e) => setClientTxHash(e.target.value)}
+                placeholder="0x... or Solana/Stellar tx hash"
+                className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
+              />
+            </div>
+
+            {settleError && (
+              <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
+                {settleError}
+              </div>
+            )}
+
             <button
               type="button"
               onClick={handleSettle}
@@ -483,7 +474,7 @@ export function ReceivePrivatelyTab({
               className="min-h-[44px] w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
             >
               {settling
-                ? "Settling via CCTP into Shielded Vault…"
+                ? "Relaying & Shielding on Stellar Testnet…"
                 : `Pay $${checkoutInvoice.amountUsdc.toFixed(2)} USDC`}
             </button>
           </div>
