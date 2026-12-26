@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
+export const dynamic = "force-dynamic";
+
 export interface DiscoveredTokenBalance {
   chainId:
     | "eth-sepolia"
@@ -20,6 +22,7 @@ export interface DiscoveredTokenBalance {
 const STABLECOIN_SYMBOLS = new Set(["USDC", "USDT", "USDT0", "DAI", "PYUSD"]);
 const TRANSFER_TOPIC =
   "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+
 const XLAYER_RPC = "https://testrpc.xlayer.tech/terigon";
 const XLAYER_KNOWN_TOKENS: {
   symbol: string;
@@ -37,6 +40,67 @@ const XLAYER_KNOWN_TOKENS: {
     symbol: "USDC",
     name: "USD Coin (X Layer Testnet)",
     address: "0xDec90b78111Ba2fc6FC6d84d8B9ec159A2d4b9B3",
+    decimals: 6,
+  },
+  {
+    symbol: "USDT",
+    name: "Tether USD (X Layer Testnet)",
+    address: "0x1e4a5963abfd975d8c9021ce480b42188849d41d",
+    decimals: 6,
+  },
+  {
+    symbol: "USDC",
+    name: "USD Coin Bridged (X Layer Testnet)",
+    address: "0x74b7f16337b8972027f6196a17a631ac6de26d22",
+    decimals: 6,
+  },
+];
+
+interface RpcTokenTarget {
+  chainId: "eth-sepolia" | "base" | "arbitrum";
+  chainLabel: string;
+  rpcUrl: string;
+  symbol: string;
+  name: string;
+  address: string;
+  decimals: number;
+}
+
+const EVM_RPC_FALLBACK_TOKENS: RpcTokenTarget[] = [
+  {
+    chainId: "eth-sepolia",
+    chainLabel: "Ethereum Sepolia",
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    symbol: "USDC",
+    name: "USD Coin (Ethereum Sepolia)",
+    address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    decimals: 6,
+  },
+  {
+    chainId: "eth-sepolia",
+    chainLabel: "Ethereum Sepolia",
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    symbol: "USDT",
+    name: "Tether USD (Ethereum Sepolia)",
+    address: "0x7169D38820dfd117C3FA1f22a697dBA58d90BA06",
+    decimals: 6,
+  },
+  {
+    chainId: "arbitrum",
+    chainLabel: "Arbitrum Sepolia",
+    rpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
+    symbol: "USDC",
+    name: "USD Coin (Arbitrum Sepolia)",
+    address: "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d",
+    decimals: 6,
+  },
+  {
+    chainId: "base",
+    chainLabel: "Base Sepolia",
+    rpcUrl: "https://sepolia.base.org",
+    symbol: "USDC",
+    name: "USD Coin (Base Sepolia)",
+    address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     decimals: 6,
   },
 ];
@@ -75,6 +139,25 @@ async function fetchJsonWithTimeout(
   }
 }
 
+async function rpcCall(
+  rpcUrl: string,
+  method: string,
+  params: unknown[]
+): Promise<unknown> {
+  const res = (await fetchJsonWithTimeout(rpcUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  })) as { result?: unknown } | null;
+  return res?.result ?? null;
+}
+
+function padEvmAddress(evmAddress: string): string {
+  return `0x000000000000000000000000${evmAddress
+    .toLowerCase()
+    .replace(/^0x/, "")}`;
+}
+
 async function scanBlockscoutEvm(
   chainId: "eth-sepolia" | "base" | "arbitrum",
   chainLabel: string,
@@ -110,7 +193,7 @@ async function scanBlockscoutEvm(
         chainLabel,
         symbol: symbol.toUpperCase(),
         name: item.token?.name || symbol,
-        contractAddress: item.token?.address || "",
+        contractAddress: (item.token?.address || "").toLowerCase(),
         balance: Number(balance.toFixed(4)),
         decimals,
       });
@@ -119,17 +202,39 @@ async function scanBlockscoutEvm(
   return results;
 }
 
-async function rpcCall(
-  rpcUrl: string,
-  method: string,
-  params: unknown[]
-): Promise<unknown> {
-  const res = (await fetchJsonWithTimeout(rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  })) as { result?: unknown } | null;
-  return res?.result ?? null;
+async function scanEvmRpcFallbacks(
+  evmAddress: string
+): Promise<DiscoveredTokenBalance[]> {
+  const padded = padEvmAddress(evmAddress);
+  const balanceOfData = `0x70a08231${padded.slice(2)}`;
+
+  const results = await Promise.all<DiscoveredTokenBalance | null>(
+    EVM_RPC_FALLBACK_TOKENS.map(async (tok) => {
+      const resHex = (await rpcCall(tok.rpcUrl, "eth_call", [
+        { to: tok.address, data: balanceOfData },
+        "latest",
+      ])) as string | null;
+      if (!resHex || resHex === "0x") return null;
+      try {
+        const raw = Number(BigInt(resHex));
+        const balance = raw / Math.pow(10, tok.decimals);
+        if (balance <= 0) return null;
+        return {
+          chainId: tok.chainId,
+          chainLabel: tok.chainLabel,
+          symbol: tok.symbol,
+          name: tok.name,
+          contractAddress: tok.address.toLowerCase(),
+          balance: Number(balance.toFixed(4)),
+          decimals: tok.decimals,
+        } satisfies DiscoveredTokenBalance;
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  return results.filter((r): r is DiscoveredTokenBalance => r !== null);
 }
 
 function decodeAbiString(hex: string): string {
@@ -154,14 +259,11 @@ function decodeAbiString(hex: string): string {
 async function scanXLayerTestnet(
   evmAddress: string
 ): Promise<DiscoveredTokenBalance[]> {
-  const paddedAddr = `0x000000000000000000000000${evmAddress
-    .toLowerCase()
-    .replace(/^0x/, "")}`;
+  const paddedAddr = padEvmAddress(evmAddress);
   const balanceOfData = `0x70a08231${paddedAddr.slice(2)}`;
-
   const discoveredMap = new Map<string, DiscoveredTokenBalance>();
 
-  // 1. Check known USDT0 & USDC contracts
+  // 1. Check known X Layer stablecoin contracts
   await Promise.all(
     XLAYER_KNOWN_TOKENS.map(async (tok) => {
       const resHex = (await rpcCall(XLAYER_RPC, "eth_call", [
@@ -169,68 +271,87 @@ async function scanXLayerTestnet(
         "latest",
       ])) as string | null;
       if (!resHex || resHex === "0x") return;
-      const raw = Number(BigInt(resHex));
-      const balance = raw / Math.pow(10, tok.decimals);
-      if (balance > 0) {
-        discoveredMap.set(tok.address.toLowerCase(), {
-          chainId: "xlayer",
-          chainLabel: "X Layer Testnet",
-          symbol: tok.symbol,
-          name: tok.name,
-          contractAddress: tok.address,
-          balance: Number(balance.toFixed(4)),
-          decimals: tok.decimals,
-        });
+      try {
+        const raw = Number(BigInt(resHex));
+        const balance = raw / Math.pow(10, tok.decimals);
+        if (balance > 0) {
+          discoveredMap.set(tok.address.toLowerCase(), {
+            chainId: "xlayer",
+            chainLabel: "X Layer Testnet",
+            symbol: tok.symbol,
+            name: tok.name,
+            contractAddress: tok.address.toLowerCase(),
+            balance: Number(balance.toFixed(4)),
+            decimals: tok.decimals,
+          });
+        }
+      } catch {
+        // ignore invalid hex
       }
     })
   );
 
-  // 2. Auto-scan recent ERC-20 Transfer logs to `evmAddress`
+  // 2. Auto-scan recent ERC-20 Transfer logs across last 50,000 blocks in 10k chunks
   const latestBlockHex = (await rpcCall(
     XLAYER_RPC,
     "eth_blockNumber",
     []
   )) as string | null;
+
   if (latestBlockHex) {
     const latestBlock = parseInt(latestBlockHex, 16);
-    const fromBlock = Math.max(0, latestBlock - 5000);
-    const logs = (await rpcCall(XLAYER_RPC, "eth_getLogs", [
-      {
-        fromBlock: `0x${fromBlock.toString(16)}`,
-        toBlock: "latest",
-        topics: [TRANSFER_TOPIC, null, paddedAddr],
-      },
-    ])) as Array<{ address?: string }> | null;
+    const windowSize = 50000;
+    const chunkSize = 10000;
+    const startBlock = Math.max(0, latestBlock - windowSize);
 
-    if (Array.isArray(logs)) {
-      const uniqueContracts = Array.from(
-        new Set(
-          logs
-            .map((l) => l.address?.toLowerCase())
-            .filter((a): a is string => Boolean(a && !discoveredMap.has(a)))
-        )
-      ).slice(0, 10);
+    const chunkPromises: Promise<unknown>[] = [];
+    for (let from = startBlock; from <= latestBlock; from += chunkSize) {
+      const to = Math.min(latestBlock, from + chunkSize - 1);
+      chunkPromises.push(
+        rpcCall(XLAYER_RPC, "eth_getLogs", [
+          {
+            fromBlock: `0x${from.toString(16)}`,
+            toBlock: `0x${to.toString(16)}`,
+            topics: [TRANSFER_TOPIC, null, paddedAddr],
+          },
+        ])
+      );
+    }
 
-      await Promise.all(
-        uniqueContracts.map(async (contractAddr) => {
-          const [balHex, symHex, decHex] = await Promise.all([
-            rpcCall(XLAYER_RPC, "eth_call", [
-              { to: contractAddr, data: balanceOfData },
-              "latest",
-            ]) as Promise<string | null>,
-            rpcCall(XLAYER_RPC, "eth_call", [
-              { to: contractAddr, data: "0x95d89b41" },
-              "latest",
-            ]) as Promise<string | null>,
-            rpcCall(XLAYER_RPC, "eth_call", [
-              { to: contractAddr, data: "0x313ce567" },
-              "latest",
-            ]) as Promise<string | null>,
-          ]);
+    const chunkResults = await Promise.all(chunkPromises);
+    const logs = chunkResults.flatMap((res) =>
+      Array.isArray(res) ? (res as Array<{ address?: string }>) : []
+    );
 
-          if (!balHex || balHex === "0x") return;
-          const symbol = decodeAbiString(symHex || "").trim();
-          if (!isStablecoinSymbol(symbol)) return;
+    const uniqueContracts = Array.from(
+      new Set(
+        logs
+          .map((l) => l.address?.toLowerCase())
+          .filter((a): a is string => Boolean(a && !discoveredMap.has(a)))
+      )
+    ).slice(0, 15);
+
+    await Promise.all(
+      uniqueContracts.map(async (contractAddr) => {
+        const [balHex, symHex, decHex] = await Promise.all([
+          rpcCall(XLAYER_RPC, "eth_call", [
+            { to: contractAddr, data: balanceOfData },
+            "latest",
+          ]) as Promise<string | null>,
+          rpcCall(XLAYER_RPC, "eth_call", [
+            { to: contractAddr, data: "0x95d89b41" },
+            "latest",
+          ]) as Promise<string | null>,
+          rpcCall(XLAYER_RPC, "eth_call", [
+            { to: contractAddr, data: "0x313ce567" },
+            "latest",
+          ]) as Promise<string | null>,
+        ]);
+
+        if (!balHex || balHex === "0x") return;
+        const symbol = decodeAbiString(symHex || "").trim();
+        if (!isStablecoinSymbol(symbol)) return;
+        try {
           const decimals =
             decHex && decHex !== "0x" ? Number(BigInt(decHex)) : 6;
           const raw = Number(BigInt(balHex));
@@ -246,9 +367,11 @@ async function scanXLayerTestnet(
               decimals,
             });
           }
-        })
-      );
-    }
+        } catch {
+          // ignore invalid hex
+        }
+      })
+    );
   }
 
   return Array.from(discoveredMap.values());
@@ -381,6 +504,7 @@ export async function GET(req: NextRequest) {
         "https://arbitrum-sepolia.blockscout.com",
         evm
       ),
+      scanEvmRpcFallbacks(evm),
       scanXLayerTestnet(evm)
     );
   }
@@ -394,7 +518,17 @@ export async function GET(req: NextRequest) {
   }
 
   const settled = await Promise.all(tasks);
-  const assets = settled.flat();
+  const rawAssets = settled.flat();
+
+  // Deduplicate by `${chainId}-${contractAddress.toLowerCase()}`
+  const dedupedMap = new Map<string, DiscoveredTokenBalance>();
+  for (const asset of rawAssets) {
+    const key = `${asset.chainId}-${(asset.contractAddress || asset.symbol).toLowerCase()}`;
+    if (!dedupedMap.has(key)) {
+      dedupedMap.set(key, asset);
+    }
+  }
+  const assets = Array.from(dedupedMap.values());
 
   const summary = {
     stellar: 0,

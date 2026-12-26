@@ -61,7 +61,9 @@ export const DISCONNECTED_SESSION: WalletSession = {
   solanaAddress: null,
   activeChain: "stellar",
   isRealWallet: false,
+  isSampleWallet: false,
   walletLabel: undefined,
+  discoveredAssets: [],
 };
 
 interface Eip1193Provider {
@@ -112,6 +114,14 @@ export function clearPersistedSession(): void {
   }
 }
 
+export function disconnectWallet(): WalletSession {
+  clearPersistedSession();
+  return {
+    ...DISCONNECTED_SESSION,
+    discoveredAssets: [],
+  };
+}
+
 /**
  * Signs a Stellar Testnet XDR transaction via Freighter (Varial) when installed.
  */
@@ -134,9 +144,22 @@ export async function signWithFreighter(xdr: string): Promise<string | null> {
  */
 async function connectEvmProvider(
   eth: Eip1193Provider | undefined,
-  chain?: Exclude<SettlementRail, "stellar" | "solana">
+  chain?: Exclude<SettlementRail, "stellar" | "solana">,
+  requestPermissions = false
 ): Promise<string | null> {
   if (!eth?.request) return null;
+
+  if (requestPermissions) {
+    try {
+      await eth.request({
+        method: "wallet_requestPermissions",
+        params: [{ eth_accounts: {} }],
+      });
+    } catch {
+      // Ignore if wallet doesn't support wallet_requestPermissions or user closes it
+    }
+  }
+
   const accounts = (await eth.request({
     method: "eth_requestAccounts",
   })) as string[];
@@ -163,6 +186,12 @@ async function connectSolanaProvider(
   return res?.publicKey?.toString() || null;
 }
 
+function getPhantomSolanaProvider(win: InjectedWindow): SolanaProvider | undefined {
+  if (win.phantom?.solana) return win.phantom.solana;
+  if (win.solana?.isPhantom) return win.solana;
+  return undefined;
+}
+
 export async function connectInjectedEvm(
   chain?: Exclude<SettlementRail, "stellar" | "solana">
 ): Promise<string | null> {
@@ -172,12 +201,12 @@ export async function connectInjectedEvm(
 }
 
 /**
- * Connects Phantom or OKX Solana directly via `window.okxwallet?.solana` or `window.solana.connect()`.
+ * Connects Phantom Solana directly via `window.phantom?.solana` (never OKX).
  */
 export async function connectInjectedSolana(): Promise<string | null> {
   if (typeof window === "undefined") return null;
   const win = window as unknown as InjectedWindow;
-  return connectSolanaProvider(win.okxwallet?.solana || win.solana);
+  return connectSolanaProvider(getPhantomSolanaProvider(win));
 }
 
 /**
@@ -223,7 +252,11 @@ export async function connectWalletWithPersistence(
         ? (window as unknown as InjectedWindow)
         : {};
     try {
-      const evm = await connectEvmProvider(win.okxwallet || win.ethereum);
+      const evm = await connectEvmProvider(
+        win.okxwallet || win.ethereum,
+        undefined,
+        true
+      );
       if (evm) {
         detectedEvm = evm;
         isRealWallet = true;
@@ -244,7 +277,7 @@ export async function connectWalletWithPersistence(
     const mmProvider =
       win.ethereum?.providers?.find((p) => p.isMetaMask) || win.ethereum;
     try {
-      const evm = await connectEvmProvider(mmProvider);
+      const evm = await connectEvmProvider(mmProvider, undefined, true);
       if (evm) {
         detectedEvm = evm;
         isRealWallet = true;
@@ -263,18 +296,14 @@ export async function connectWalletWithPersistence(
         : "base";
     activeChain = evmChain;
 
-    const [evmRes, solRes] = await Promise.allSettled([
-      connectInjectedEvm(evmChain),
-      connectInjectedSolana(),
-    ]);
-
-    if (evmRes.status === "fulfilled" && evmRes.value) {
-      detectedEvm = evmRes.value;
-      isRealWallet = true;
-    }
-    if (solRes.status === "fulfilled" && solRes.value) {
-      detectedSolana = solRes.value;
-      isRealWallet = true;
+    try {
+      const evm = await connectInjectedEvm(evmChain);
+      if (evm) {
+        detectedEvm = evm;
+        isRealWallet = true;
+      }
+    } catch {
+      // Fallback if no injected EVM wallet
     }
 
     if (!detectedEvm) {
@@ -288,7 +317,7 @@ export async function connectWalletWithPersistence(
         ? (window as unknown as InjectedWindow)
         : {};
     const [solRes, evmRes] = await Promise.allSettled([
-      connectSolanaProvider(win.phantom?.solana || win.solana),
+      connectSolanaProvider(getPhantomSolanaProvider(win)),
       connectEvmProvider(win.phantom?.ethereum),
     ]);
     if (solRes.status === "fulfilled" && solRes.value) {
@@ -355,6 +384,7 @@ export async function fetchDiscoveredPortfolio(
   if (!params.toString()) return session;
 
   try {
+    params.set("t", String(Date.now()));
     const res = await fetch(`/api/portfolio?${params.toString()}`, {
       cache: "no-store",
     });
@@ -383,7 +413,7 @@ export async function fetchDiscoveredPortfolio(
 }
 
 /**
- * Optionally links a Solana wallet (`window.phantom?.solana || window.solana`)
+ * Optionally links a Phantom Solana wallet (`window.phantom?.solana`)
  * to an existing connected session and refreshes `/api/portfolio`.
  */
 export async function linkSolanaToSession(
@@ -392,7 +422,7 @@ export async function linkSolanaToSession(
   if (typeof window === "undefined" || !session.connected) return session;
   const win = window as unknown as InjectedWindow;
   try {
-    const sol = await connectSolanaProvider(win.phantom?.solana || win.solana);
+    const sol = await connectSolanaProvider(getPhantomSolanaProvider(win));
     if (!sol) return session;
     const updated: WalletSession = {
       ...session,

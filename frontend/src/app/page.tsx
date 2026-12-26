@@ -30,10 +30,10 @@ import {
 } from "@/lib/stellar";
 import {
   CHAIN_ASSET_METADATA,
-  clearPersistedSession,
   connectSampleFragmentedWallet,
   connectWalletWithPersistence,
   DISCONNECTED_SESSION,
+  disconnectWallet,
   fetchDiscoveredPortfolio,
   getSessionAssetBalances,
   linkSolanaToSession,
@@ -64,7 +64,11 @@ export default function HomePage() {
     "receive"
   );
   const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
-  const [vaultBalanceUsdc, setVaultBalanceUsdc] = useState<number>(250.0);
+  const [demoVaultBalanceUsdc, setDemoVaultBalanceUsdc] =
+    useState<number>(250.0);
+  const [liveVaultBalanceUsdc, setLiveVaultBalanceUsdc] = useState<number>(0.0);
+  const vaultBalanceUsdc =
+    networkMode === "simulator" ? demoVaultBalanceUsdc : liveVaultBalanceUsdc;
   const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
@@ -111,8 +115,8 @@ export default function HomePage() {
   };
 
   const handleDisconnect = () => {
-    clearPersistedSession();
-    setSession(DISCONNECTED_SESSION);
+    const clean = disconnectWallet();
+    setSession(clean);
   };
 
   const handleInvoiceCreated = (inv: MuxedInvoice) => {
@@ -129,7 +133,11 @@ export default function HomePage() {
     setInvoices((prev) =>
       prev.map((inv) => {
         if (inv.muxedId === muxedId && !inv.paid) {
-          setVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
+          if (networkMode === "simulator") {
+            setDemoVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
+          } else {
+            setLiveVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
+          }
           return {
             ...inv,
             paid: true,
@@ -148,7 +156,11 @@ export default function HomePage() {
     stellarUsedUsdc: number,
     receipt: BurnerPaymentReceipt
   ) => {
-    setVaultBalanceUsdc((bal) => Math.max(0, bal - stellarUsedUsdc));
+    if (networkMode === "simulator") {
+      setDemoVaultBalanceUsdc((bal) => Math.max(0, bal - stellarUsedUsdc));
+    } else {
+      setLiveVaultBalanceUsdc((bal) => Math.max(0, bal - stellarUsedUsdc));
+    }
     setReceipts((prev) => [receipt, ...prev]);
   };
 

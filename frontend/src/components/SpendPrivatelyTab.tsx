@@ -123,15 +123,30 @@ export function SpendPrivatelyTab({
           pullAmountUsdc: 0,
         })
       );
-      dynamicPockets.push({
-        id: "stellar",
-        label: "Stellar Confidential Vault",
-        chain: "Shielded Balance",
-        balanceUsdc: vaultBalanceUsdc,
-        selected: false,
-        pullAmountUsdc: 0,
-      });
+      if (vaultBalanceUsdc > 0) {
+        dynamicPockets.push({
+          id: "stellar",
+          label: "Stellar Confidential Vault",
+          chain: "Shielded Balance",
+          balanceUsdc: vaultBalanceUsdc,
+          selected: false,
+          pullAmountUsdc: 0,
+        });
+      }
       return dynamicPockets;
+    }
+
+    if (session.connected && !session.isSampleWallet && networkMode === "testnet") {
+      return [
+        {
+          id: "stellar",
+          label: "Stellar Confidential Vault",
+          chain: "Shielded Balance",
+          balanceUsdc: vaultBalanceUsdc,
+          selected: false,
+          pullAmountUsdc: 0,
+        },
+      ];
     }
 
     const useSampleOrConnected =
