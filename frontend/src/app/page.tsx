@@ -23,6 +23,7 @@ import {
 } from "@/lib/types";
 import {
   fetchTestnetStatus,
+  CONFIDENTIAL_TOKEN_CONTRACT_ID,
   TestnetStatus,
 } from "@/lib/stellar";
 import {
@@ -304,14 +305,14 @@ export default function HomePage() {
           </div>
 
           <a
-            href="https://stellar.expert/explorer/testnet/contract/CBZAUA6QIWW7LKHBJYV5OFQ5ZVDE6Y2IOHCFQZKB5AZKH2QWRVEUZX3I"
+            href={`https://stellar.expert/explorer/testnet/contract/${CONFIDENTIAL_TOKEN_CONTRACT_ID}`}
             target="_blank"
             rel="noreferrer"
             className="text-[11px] text-slate-500 hover:text-sky-400"
           >
             Contract:{" "}
             <span className="font-mono text-slate-400">
-              CBZAUA6Q…VEUZX3I (Soroban Testnet)
+              {CONFIDENTIAL_TOKEN_CONTRACT_ID.slice(0, 8)}…{CONFIDENTIAL_TOKEN_CONTRACT_ID.slice(-6)} (Confidential USDC)
             </span>
           </a>
         </div>
@@ -329,6 +330,7 @@ export default function HomePage() {
             session={session}
             confidentialRuntime={confidentialRuntime}
             onOpenWalletPicker={() => setPickerOpen(true)}
+            onOpenVault={() => setActiveTab("vault")}
             networkMode={networkMode}
             onRefreshPortfolio={async () => {
               const fresh = await fetchDiscoveredPortfolio(session);

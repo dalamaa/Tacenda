@@ -9,7 +9,8 @@
     "lint": "next lint",
     "test:pay": "node --test scripts/pay-regression.test.mjs",
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
-    "test:cctp": "node --test scripts/cctp-regression.test.mjs"
+    "test:cctp": "node --test scripts/cctp-regression.test.mjs",
+    "test:external": "node --test scripts/external-wallet-regression.test.mjs"
   },
   "dependencies": {
     "@reown/appkit": "^2.0.0",

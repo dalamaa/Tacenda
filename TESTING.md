@@ -185,6 +185,18 @@ The constitution requires at least three independent successful frontend executi
 
 ## CCTP manual verification gate
 
+## External-wallet onboarding gate
+
+**SOURCE PASS / LIVE AUTHORIZATION NOT RUN.** With an OKX or MetaMask-only session, confirm that:
+
+1. Base/Arbitrum USDC discovery remains visible and the connected-assets list contains no Stellar XLM unless an explicit Stellar `G...` address was connected.
+2. The Pay Privately action reads **Set up private payments** and opens Vault; it does not request an EVM signature or pretend that the EVM address unlocks the confidential account.
+3. Vault identifies the external wallet as a funding source and states that the current verified signer boundary is Freighter. No passkey ceremony, account deployment, transaction, CCTP burn, or sponsor-funded principal is performed by this check.
+4. The active contract link resolves to the deployed Confidential USDC token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`.
+5. Dust-Sweep preferences persist after reload. Test a strict 25% ceiling, then enable adaptive mode and confirm any increase is exactly 5 percentage points at a time and never exceeds 100%.
+
+The exact blocker is recorded in `STATUS.md`: the current confidential SDK runtime builds classic G-account transactions, while official Smart Account Kit authorization requires a configured/deployed C-account, WebAuthn verifier flow and (for gasless operation) a relayer. Stop before any manual passkey registration or wallet authorization unless a future task explicitly authorizes it.
+
 No transaction is required to run the automated checks. A future manual route test must use Testnet only and require the user to approve every wallet request. Record source wallet/chain, exact USDC contract, source approval hash, burn hash, Circle attestation, Stellar forwarder/mint hash, confidential deposit hash, withdrawal/burn hash, destination `receiveMessage` hash, ledgers, actual fees and final balances. Stop and recover explicitly after any partial stage; do not show a completed payment after only a burn or only a Stellar arrival. Native gas and USDC must come from free Testnet sources if the user separately authorizes that activity. Never paste wallet seeds, private keys or recovery roots into the app issue log or chat.
 
 ## Manual continuation instructions

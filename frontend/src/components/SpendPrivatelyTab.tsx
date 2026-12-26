@@ -25,12 +25,19 @@ import {
 import { NetworkMode, PocketSource, WalletSession } from "@/lib/types";
 import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
+import {
+  buildAdaptiveDustSweepPlan,
+  DustSweepPreferences,
+  loadDustSweepPreferences,
+  saveDustSweepPreferences,
+} from "@/lib/dustSweep";
 
 interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
   session: WalletSession;
   confidentialRuntime: ConfidentialRuntime | null;
   onOpenWalletPicker: () => void;
+  onOpenVault: () => void;
   networkMode: NetworkMode;
   onRefreshPortfolio?: () => Promise<void>;
 }
@@ -54,13 +61,19 @@ export function SpendPrivatelyTab({
   session,
   confidentialRuntime,
   onOpenWalletPicker,
+  onOpenVault,
   networkMode,
   onRefreshPortfolio,
 }: SpendPrivatelyTabProps) {
   const [destinationChain, setDestinationChain] = useState<DestinationChain>("base");
   const [merchantAddress, setMerchantAddress] = useState("");
   const [checkoutAmount, setCheckoutAmount] = useState("0.10");
-  const [fundingPriority, setFundingPriority] = useState<FundingPriority>("smallest");
+  const [dustPreferences, setDustPreferences] = useState<DustSweepPreferences>({
+    fundingPriority: "smallest",
+    utilizationPercent: 100,
+    adaptiveIncrease: false,
+  });
+  const [dustPreferencesReady, setDustPreferencesReady] = useState(false);
   const [disabledSourceIds, setDisabledSourceIds] = useState<string[]>([]);
   const [quotes, setQuotes] = useState<{ destinationBps: number | null; sourceBps: Record<string, number>; error?: string }>({ destinationBps: null, sourceBps: {} });
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -68,6 +81,15 @@ export function SpendPrivatelyTab({
   const [payStep, setPayStep] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<CctpExecutionReceipt[]>([]);
+
+  useEffect(() => {
+    setDustPreferences(loadDustSweepPreferences());
+    setDustPreferencesReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (dustPreferencesReady) saveDustSweepPreferences(dustPreferences);
+  }, [dustPreferences, dustPreferencesReady]);
 
   const scannedPockets: PocketSource[] = useMemo(() => {
     const sources: PocketSource[] = [];
@@ -126,31 +148,28 @@ export function SpendPrivatelyTab({
     return () => { cancelled = true; };
   }, [destinationChain, networkMode, scannedPockets, targetUnits]);
 
-  const computedSources = useMemo(() => {
-    if (requiredConfidentialUnits === null) return [];
-    const sorted = scannedPockets.filter((source) => !disabledSourceIds.includes(source.id)).sort((left, right) => fundingPriority === "smallest" ? left.balanceUsdc - right.balanceUsdc : right.balanceUsdc - left.balanceUsdc);
-    let remaining = requiredConfidentialUnits;
-    const plan: Array<PocketSource & { amountUsdc: number; netAmountUsdc: number; feeUsdc: number }> = [];
-    for (const source of sorted) {
-      if (remaining <= 0n) break;
-      const sourceBps = source.chainId === "stellar" ? 0 : quotes.sourceBps[String(source.chainId)];
-      if (sourceBps === undefined) continue;
-      const availableUnits = BigInt(Math.floor(source.balanceUsdc * 1_000_000));
-      const sourceNeed = source.chainId === "stellar" ? remaining : grossUpForBps(remaining, sourceBps);
-      const take = sourceNeed < availableUnits ? sourceNeed : availableUnits;
-      if (take <= 0n) continue;
-      const netUnits = source.chainId === "stellar" ? take : take - (take * BigInt(sourceBps)) / 10_000n;
-      const feeUnits = take - netUnits;
-      plan.push({ ...source, amountUsdc: Number(take) / 1_000_000, netAmountUsdc: Number(netUnits) / 1_000_000, feeUsdc: Number(feeUnits) / 1_000_000 });
-      remaining -= netUnits;
-    }
-    return remaining <= 0n ? plan : [];
-  }, [disabledSourceIds, fundingPriority, quotes.sourceBps, requiredConfidentialUnits, scannedPockets]);
+  const dustSweepResult = useMemo(() => {
+    const eligibleSources = scannedPockets
+      .filter((source) => !disabledSourceIds.includes(source.id))
+      .map((source) => ({ ...source, chainId: source.chainId ?? source.id }));
+    return buildAdaptiveDustSweepPlan({
+      sources: eligibleSources,
+      requiredUnits: requiredConfidentialUnits,
+      sourceFeesBps: quotes.sourceBps,
+      priority: dustPreferences.fundingPriority,
+      utilizationPercent: dustPreferences.utilizationPercent,
+      adaptiveIncrease: dustPreferences.adaptiveIncrease,
+    });
+  }, [disabledSourceIds, dustPreferences, quotes.sourceBps, requiredConfidentialUnits, scannedPockets]);
+
+  const computedSources = dustSweepResult.plan;
+  const effectiveUtilizationPercent = dustSweepResult.effectiveUtilizationPercent;
 
   const plannedSourceDebit = computedSources.reduce((sum, source) => sum + source.amountUsdc, 0);
   const plannedSettlementAmount = computedSources.reduce((sum, source) => sum + source.netAmountUsdc, 0);
   const enoughBalance = computedSources.length > 0 && plannedSettlementAmount >= requiredConfidentialUsdc - 0.000001;
   const executable = networkMode === "testnet" && !session.isSampleWallet && Boolean(confidentialRuntime) && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null;
+  const needsVaultSetup = !confidentialRuntime;
 
   const handlePay = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -201,15 +220,30 @@ export function SpendPrivatelyTab({
 
         <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">Amount to merchant (USDC)</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} className="min-h-[46px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-lg font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" /></div>
 
-        <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><select value={fundingPriority} onChange={(event) => setFundingPriority(event.target.value as FundingPriority)} className="rounded-md border border-white/[0.1] bg-[#111318] px-2 py-1.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></div>
+          <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><select value={dustPreferences.fundingPriority} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="rounded-md border border-white/[0.1] bg-[#111318] px-2 py-1.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></div>
           {scannedPockets.length === 0 ? <p className="text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="space-y-2">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); return <button key={source.id} type="button" onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[48px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${source.balanceUsdc.toFixed(6)}{plan ? ` · plan $${plan.amountUsdc.toFixed(6)}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
+          <div className="mt-3 grid gap-2 border-t border-white/[0.06] pt-3 sm:grid-cols-[1fr_auto] sm:items-center">
+            <div>
+              <label htmlFor="dust-utilization" className="text-[11px] font-medium text-slate-300">Dust-Sweep utilization ceiling</label>
+              <p className="mt-0.5 text-[10px] leading-4 text-slate-500">Limits each selected source. Preferences persist in this browser.</p>
+            </div>
+            <select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="rounded-md border border-white/[0.1] bg-[#111318] px-2 py-1.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">
+              {[25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}
+            </select>
+            <label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2">
+              <input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" />
+              <span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount (never above 100%).</span>
+            </label>
+            {effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}
+          </div>
           <div className="mt-3 border-t border-white/[0.06] pt-3 text-xs">{quoteLoading ? <span className="text-slate-500">Loading the current Circle fee quote…</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before execution."}</span> : <div className="flex flex-wrap items-center justify-between gap-2"><span className="text-slate-400">Required from confidential settlement</span><span className="font-mono font-semibold tabular-nums text-white">${requiredConfidentialUsdc.toFixed(6)} USDC <span className="text-[10px] font-normal text-slate-500">after {destinationBps / 100}% max fee</span></span></div>}</div>
         </div>
 
-        <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-semibold text-slate-300"><span className="flex items-center gap-2"><Info className="h-3.5 w-3.5 text-slate-500" />Advanced route details</span><ChevronDown className="h-3.5 w-3.5 text-slate-500 transition group-open:rotate-180" /></summary><div className="mt-3 space-y-1.5 text-[11px] leading-5 text-slate-400"><p>External sources burn native USDC on Base or Arbitrum, wait for Circle attestation, forward to the verified Stellar account, and deposit into the confidential vault before settlement.</p><p>Final settlement burns public Stellar USDC and submits the attested mint on the merchant’s selected EVM chain. Every step is independently observable; timing and amounts can still correlate the graph.</p><p>Solana, BNB, USDT and passkey smart accounts are not executable on this live route.</p></div></details>
+        <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-semibold text-slate-300"><span className="flex items-center gap-2"><Info className="h-3.5 w-3.5 text-slate-500" />Advanced route details</span><ChevronDown className="h-3.5 w-3.5 text-slate-500 transition group-open:rotate-180" /></summary><div className="mt-3 space-y-1.5 text-[11px] leading-5 text-slate-400"><p>External sources burn native USDC on Base or Arbitrum, wait for Circle attestation, forward to the verified Stellar account, and deposit into the confidential vault before settlement.</p><p>Final settlement burns public Stellar USDC and submits the attested mint on the merchant’s selected EVM chain. Every step is independently observable; timing and amounts can still correlate the graph.</p><p>Passkey smart-account authorization is not executable in this checkpoint: the official kit, account deployment, confidential-token allowlist registration, and sponsored relayer are not wired together yet. Solana, BNB and USDT remain unsupported.</p></div></details>
         {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}{payStep && <div role="status" className="rounded-lg border border-sky-500/20 bg-sky-500/[0.06] px-3 py-2 text-xs text-sky-200">{payStep}</div>}
-        <button type="submit" disabled={!executable || paying} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-3 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{paying ? "Waiting for wallet and chain confirmations…" : !confidentialRuntime ? "Unlock Vault to continue" : "Review and pay privately"}<ArrowRight className="h-4 w-4" /></button>
+        {needsVaultSetup && session.connected && (session.evmAddress || session.solanaAddress) && <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-5 text-amber-100/80">Your external wallet is connected for source balances. Set up the Stellar confidential signer before this route can request any payment authorization.</div>}
+        <button type={needsVaultSetup ? "button" : "submit"} onClick={needsVaultSetup ? onOpenVault : undefined} disabled={paying || (!needsVaultSetup && !executable)} className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-3 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{paying ? "Waiting for wallet and chain confirmations…" : needsVaultSetup ? "Set up private payments" : "Review and pay privately"}<ArrowRight className="h-4 w-4" /></button>
       </form>
 
       <aside className="space-y-4 lg:col-span-5"><div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5"><div className="flex items-center gap-2 text-sm font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-400" />What the merchant receives</div><div className="mt-3 space-y-2 text-xs text-slate-400"><div className="flex justify-between gap-3"><span>Amount</span><span className="font-mono tabular-nums text-white">${Number(checkoutAmount || 0).toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Destination</span><span className="text-right text-slate-200">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div><div className="flex justify-between gap-3"><span>Settlement amount</span><span className="font-mono tabular-nums text-white">${plannedSettlementAmount.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Source debit</span><span className="font-mono tabular-nums text-white">${plannedSourceDebit.toFixed(6)} USDC</span></div></div><div className="mt-4 rounded-lg border border-amber-500/20 bg-amber-500/[0.05] p-3 text-[11px] leading-5 text-amber-100/80">Privacy is a graph-reduction property, not a promise of anonymity. Source burns, Stellar deposits/withdrawals, timing, amounts and destination minting remain public and may be correlated.</div></div><div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5"><h2 className="text-sm font-semibold text-white">Payment evidence ({receipts.length})</h2>{receipts.length === 0 ? <p className="mt-3 rounded-lg border border-dashed border-white/[0.08] bg-[#090A0D] p-4 text-xs leading-5 text-slate-500">Confirmed source, Stellar and destination hashes will appear here after the wallet-authorized route completes.</p> : <div className="mt-3 space-y-2">{receipts.map((receipt, index) => <div key={`${receipt.sourceTxHash}-${index}`} className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.04] p-3 text-[11px]"><div className="flex items-center justify-between gap-2"><span className="font-medium text-emerald-200">{receipt.stage === "shielded" ? "Funded and shielded" : "Settled to merchant"}</span><span className="font-mono text-white">{receipt.amountUsdc} USDC</span></div><div className="mt-2 space-y-1 font-mono text-slate-400"><a href={receipt.sourceExplorerUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-white">Source {receipt.sourceTxHash.slice(0, 12)}… <ExternalLink className="h-3 w-3" /></a>{receipt.destinationExplorerUrl && <a href={receipt.destinationExplorerUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 hover:text-white">Destination {receipt.destinationTxHash?.slice(0, 12)}… <ExternalLink className="h-3 w-3" /></a>}</div></div>)}</div>}</div></aside>

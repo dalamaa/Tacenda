@@ -1,6 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { DEPLOYER_SPONSOR_ADDRESS } from "@/lib/stellar";
-
 export const dynamic = "force-dynamic";
 
 export interface DiscoveredTokenBalance {
@@ -939,10 +937,11 @@ export async function GET(req: NextRequest) {
     tasks.push(scanSolanaDevnet(solana));
   }
 
-  const stellarScanAddress =
-    stellar || (evm && evm.startsWith("0x") ? DEPLOYER_SPONSOR_ADDRESS : "");
-  if (stellarScanAddress.startsWith("G") && stellarScanAddress.length >= 50) {
-    tasks.push(scanStellarTestnet(stellarScanAddress));
+  // Never infer a Stellar account from an EVM address. The old fallback scanned
+  // the shared sponsor/deployer account and displayed its XLM as the connected
+  // user's asset. A Stellar scan is valid only for the explicit G-address.
+  if (stellar.startsWith("G") && stellar.length >= 50) {
+    tasks.push(scanStellarTestnet(stellar));
   }
 
   const settled = await Promise.all(tasks);

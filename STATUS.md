@@ -14,6 +14,56 @@ The working tree contains the Milestone 1B frontend integration, the cross-chain
 
 The user authorized a product-scope correction and end-to-end implementation pass. Tacenda is now documented and implemented as a three-pillar cross-chain privacy application: Receive Privately, Pay Privately and Prove When Needed, with Stellar confidential settlement at the core. Base Sepolia and Arbitrum Sepolia are the current CCTP route candidates; Solana is conditional on a verified exact route; BNB, Tron and USDT remain unsupported. Push, deployment, new transactions and identity replacement remain out of scope.
 
+## External-wallet onboarding checkpoint
+
+Status: **BLOCKED AT THE SMART-ACCOUNT AUTHORIZATION BOUNDARY — safety corrections implemented**.
+
+The reported `19995.39 XLM` was not Michael's EVM-wallet balance. `frontend/src/app/api/portfolio/route.ts` was
+falling back to the shared `DEPLOYER_SPONSOR_ADDRESS` whenever an EVM address was present, then returning that
+Stellar account's native XLM in the connected-assets list. The fallback is removed: Stellar discovery now runs only
+when the caller supplies an explicit Stellar `G...` address. An EVM-only session therefore cannot display sponsor or
+unrelated Stellar assets.
+
+The active contract link and local public contract configuration now point to the deployed OpenZeppelin Confidential
+USDC token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`, not the retired custom `private_shield`
+contract. The retired contract remains referenced only by fail-closed historical code and evidence; it is not the
+active Vault or Pay target.
+
+### Compatibility trace
+
+**REAL AND VERIFIED from source plus official documentation:** the deployed Confidential Token accepts a Stellar
+`Address` and the official wallet-integration specification describes raw 32-byte signer roots for a smart-account or
+other contract address. **UNSUPPORTED in this repository:** the actual browser runtime is still the pinned
+`stellar-confidential-token-sdk` `ChainClient`. Its `Signer` contract is a G-address source signer, `ChainClient.invoke`
+loads that G-account as the transaction source, and `confidentialWallet.ts` delegates signing to Freighter. It has no
+adapter for a passkey smart account's C-address authorization entry or `executeAndSubmit` flow.
+
+The official `stellar/smart-account-kit` can create/connect a per-user Soroban smart account and sign contract calls
+with WebAuthn, but this repository does not depend on or configure it. A genuine integration still needs the official
+account WASM and WebAuthn verifier configuration, a per-user C-address deployment, allowlist admission to the current
+Confidential USDC deployment, an account-scoped proof/opening record under that C-address, and a configured relayer if
+fees are to be sponsored. The current legacy relayer endpoints are HTTP 410 and cannot be reused. No passkey ceremony,
+account deployment, allowlist transaction, CCTP transaction or sponsor-funded principal was performed here.
+
+The CCTP direction is not interchangeable with the Vault signer: inbound CCTP can target a Stellar contract recipient
+through Circle's forwarder, but the current runtime still hard-codes the classic signer/account for delivery and the
+separate confidential deposit. Outbound CCTP likewise requires a smart-account-authorized call to the Stellar
+TokenMessengerMinter; it cannot be authorized by an OKX EVM address or the current Freighter-only `ChainClient`.
+
+Passkey smart-account persistence is also a different layer from the current encrypted confidential-root persistence.
+The Smart Account Kit stores a passkey session/credential and derives a deterministic contract address from its
+credential/deployer configuration; the Confidential Token still needs its own root/openings bound to that C-address.
+Neither layer makes the EVM funding wallet unlinkable. The EVM burn, CCTP recipient, Stellar contract activity,
+timing and amount can form direct or deterministic links. The intended long-lived private-payment infrastructure and
+an optional one-time outbound payment account must remain separate: a disposable account does not replace persistent
+vault recovery or prove unlinkability.
+
+The smallest genuine alternative currently available is an explicit Stellar Freighter G-account signer for the
+Confidential Token, while OKX/MetaMask remains an external funding source. The UI now says that distinction plainly,
+routes `Set up private payments` to Vault, and never treats an EVM connection as a passkey unlock. Adaptive
+Dust-Sweep priority/utilization controls were restored with browser persistence and optional five-point increases;
+they are planner-only and remain unverified on a live route.
+
 ## Milestone 1B frontend integration
 
 Status: **PARTIAL — browser sequence verified; deposit, persistence and remaining exit checks remain**.

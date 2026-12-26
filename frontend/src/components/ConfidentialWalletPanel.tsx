@@ -53,6 +53,7 @@ export function ConfidentialWalletPanel({
   const address = session.smartAccountAddress?.startsWith("G")
     ? session.smartAccountAddress
     : "";
+  const externalAddress = session.evmAddress || session.solanaAddress || "";
   const liveFreighter =
     networkMode === "testnet" &&
     session.isRealWallet === true &&
@@ -207,8 +208,30 @@ export function ConfidentialWalletPanel({
       </div>
 
       {!liveFreighter ? (
-        <div className="rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs text-amber-200">
-          Live confidential operations require a connected Freighter wallet in Live Testnet mode. The Demo Simulator is isolated and cannot submit these operations.
+        <div className="space-y-2 rounded-lg border border-amber-500/25 bg-amber-500/[0.06] p-3 text-xs text-amber-100">
+          <div className="font-semibold text-amber-200">
+            Stellar signer setup is required before private payments can be authorized.
+          </div>
+          {externalAddress ? (
+            <>
+              <p className="leading-5">
+                The connected external wallet ({externalAddress.slice(0, 6)}…{externalAddress.slice(-4)}) is a funding source only. It is not a Stellar authorization principal, and its balances are not used to unlock this confidential account.
+              </p>
+              <p className="leading-5 text-amber-100/75">
+                This checkpoint has no configured official Smart Account Kit account, WebAuthn verifier flow, or fee-sponsoring relayer for the deployed Confidential USDC token. The current verified fallback is an explicit Freighter G-account signer; no passkey or sponsor behavior is simulated here.
+              </p>
+            </>
+          ) : (
+            <p className="leading-5">
+              Live confidential operations require a real Stellar G-account signer in Live Testnet mode. The Demo Simulator is isolated and cannot submit these operations.
+            </p>
+          )}
+          <details className="pt-1 text-[11px] text-amber-100/70">
+            <summary className="cursor-pointer font-medium text-amber-200/90">Why this is separate</summary>
+            <p className="mt-1.5 leading-5">
+              The deployed confidential account is bound to a Stellar address and its registered proof keys. The current browser runtime builds classic source-account transactions and asks Freighter to sign them. Connecting an EVM wallet alone cannot authorize registration, deposit, merge, transfer, withdrawal, or the CCTP Stellar leg.
+            </p>
+          </details>
         </div>
       ) : (
         <>
