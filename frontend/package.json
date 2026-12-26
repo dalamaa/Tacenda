@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test:pay": "node --test scripts/pay-regression.test.mjs"
   },
   "dependencies": {
     "@reown/appkit": "^2.0.0",

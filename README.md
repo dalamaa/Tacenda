@@ -59,7 +59,7 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000), connect your wallet (Freighter, OKX Wallet, MetaMask, Phantom, or Passkey), or use **Demo Simulator** mode.
 
-For real checkout transactions, set `STELLAR_SPONSOR_SECRET` in `.env.local`. The API returns an explicit configuration error instead of generating a fake explorer hash when it is missing.
+For real checkout transactions, set `STELLAR_SPONSOR_SECRET` in `.env.local` as the raw 56-character Stellar `S...` secret seed. Do not paste a JSON object, public `G...` address, or transaction XDR. The API validates the sponsor, merchant, bridge, private-shield contract, and USDC SAC encodings before creating a burner, and returns an explicit configuration error instead of generating a fake explorer hash when the secret is missing or malformed.
 
 ### Additional Checks
 ```bash

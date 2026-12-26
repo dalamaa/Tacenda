@@ -43,8 +43,10 @@ import {
   loadSessionDeductions,
   loadPersistedSession,
   recordSessionDeductions,
+  recordSessionSettlement,
   saveSessionDeductions,
 } from "@/lib/walletPersistence";
+import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
 
 const INITIAL_INVOICES: MuxedInvoice[] = [
   {
@@ -167,6 +169,17 @@ export default function HomePage() {
     stellarUsedUsdc: number,
     receipt: BurnerPaymentReceipt
   ) => {
+    if (!isSuccessfulSettlement(receipt)) return;
+    const paymentId = receipt.paymentId || receipt.outboundTxHash;
+    if (!recordSessionSettlement(paymentId)) {
+      setReceipts((previous) =>
+        previous.some((item) => item.paymentId === paymentId)
+          ? previous
+          : [receipt, ...previous]
+      );
+      return;
+    }
+
     const newDeductions = receipt.sources
       .filter(
         (source) =>

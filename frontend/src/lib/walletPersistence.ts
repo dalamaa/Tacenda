@@ -15,6 +15,7 @@ import { DEPLOYER_SPONSOR_ADDRESS } from "./stellar";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 const SESSION_DEDUCTIONS_STORAGE_KEY = "tacenda_session_deductions_v1";
+const SESSION_SETTLEMENTS_STORAGE_KEY = "tacenda_session_settlements_v1";
 export const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
 
 export interface SessionDeduction {
@@ -169,8 +170,31 @@ export function clearSessionDeductions(): void {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(SESSION_DEDUCTIONS_STORAGE_KEY);
+    window.localStorage.removeItem(SESSION_SETTLEMENTS_STORAGE_KEY);
   } catch {
     // Ignore storage errors.
+  }
+}
+
+export function recordSessionSettlement(paymentId: string): boolean {
+  if (typeof window === "undefined" || !paymentId) return true;
+  try {
+    const current = JSON.parse(
+      window.localStorage.getItem(SESSION_SETTLEMENTS_STORAGE_KEY) || "[]"
+    ) as unknown;
+    const settlements = Array.isArray(current)
+      ? current.filter((item): item is string => typeof item === "string")
+      : [];
+    if (settlements.includes(paymentId)) return false;
+    settlements.push(paymentId);
+    window.localStorage.setItem(
+      SESSION_SETTLEMENTS_STORAGE_KEY,
+      JSON.stringify(settlements.slice(-100))
+    );
+    return true;
+  } catch {
+    // If storage is unavailable, the successful receipt still remains the source of truth.
+    return true;
   }
 }
 

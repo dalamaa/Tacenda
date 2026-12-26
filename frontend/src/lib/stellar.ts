@@ -285,7 +285,7 @@ export async function executePrivateCheckout(params: {
 }): Promise<BurnerPaymentReceipt> {
   const memoHash = await sha256Hex(params.memoHashSeed);
   const zkSpendProof = await sha256Hex(
-    `zk_spend:${memoHash}:${params.merchantAddress}:${params.totalUsdc}:${Date.now()}`
+    `zk_spend:${memoHash}:${params.merchantAddress}:${params.totalUsdc}`
   );
   const res = await fetch("/api/pay", {
     method: "POST",
@@ -307,6 +307,8 @@ export async function executePrivateCheckout(params: {
 
   const data = await res.json();
   return {
+    paymentId: data.paymentId || memoHash,
+    idempotentReplay: Boolean(data.idempotentReplay),
     burnerAddress: data.burnerAddress,
     merchantAddress: params.merchantAddress,
     destinationChain: params.destinationChain,

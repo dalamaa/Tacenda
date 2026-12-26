@@ -418,7 +418,14 @@ export function SpendPrivatelyTab({
           amountUsdc: s.amountUsdc,
         })),
         privateMemo: privateMemo.trim() || "Private Payment",
-        memoHashSeed: `${privateMemo.trim() || "Private Payment"}:${receipts.length}:${Date.now()}`,
+        memoHashSeed: JSON.stringify({
+          memo: privateMemo.trim() || "Private Payment",
+          receiptCount: receipts.length,
+          merchant: merchantAddress.trim(),
+          destinationChain,
+          amount: targetAmount,
+          sources: computedSources.map((source) => [source.id, source.amountUsdc]),
+        }),
       });
 
       setPayStepLabel(

@@ -104,6 +104,8 @@ export interface PocketSource {
 }
 
 export interface BurnerPaymentReceipt {
+  paymentId?: string;
+  idempotentReplay?: boolean;
   burnerAddress: string;
   merchantAddress: string;
   destinationChain: SettlementRail;
