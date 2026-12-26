@@ -18,6 +18,22 @@ import {
 
 export const dynamic = "force-dynamic";
 
+/**
+ * Milestone 1B exposes the official browser-controlled confidential-token
+ * wallet instead of this legacy sponsor-funded XLM checkout. Keep the old
+ * implementation in source history for the earlier checkpoint, but fail
+ * closed so a stale client cannot create an apparent USDC settlement.
+ */
+export async function POST(_req: Request) {
+  return NextResponse.json(
+    {
+      error:
+        "Legacy checkout is disabled in Milestone 1B. Use the browser-controlled Confidential USDC Wallet on the Vault tab.",
+    },
+    { status: 410 },
+  );
+}
+
 const FRIEND_BOT_URL = "https://friendbot.stellar.org";
 const STELLAR_TX_URL = "https://stellar.expert/explorer/testnet/tx";
 const ALLOWED_DESTINATIONS = new Set<SettlementRail>([
@@ -140,7 +156,7 @@ function getErrorMessage(error: unknown): string {
   return "Stellar Testnet checkout failed.";
 }
 
-export async function POST(req: Request) {
+async function legacyPost(req: Request) {
   let stage: PaymentStage = "configuration";
   let partialExecution = false;
 

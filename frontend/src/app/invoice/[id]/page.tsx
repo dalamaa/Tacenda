@@ -13,9 +13,6 @@ import {
 } from "lucide-react";
 import {
   chainTxUrl,
-  formatMuxedAddress,
-  randomTxHash,
-  settleInboundRelayer,
 } from "@/lib/stellar";
 import {
   connectInjectedEvm,
@@ -39,7 +36,7 @@ export default function InvoicePaymentPage() {
   const amountUsdc = Number(searchParams.get("amount") || 10);
   const memo = searchParams.get("memo") || `Tacenda Invoice #${muxedId}`;
   const muxedAddress =
-    searchParams.get("addr") || formatMuxedAddress(muxedId);
+    searchParams.get("addr") || "Unavailable in Milestone 1B";
 
   const [selectedChain, setSelectedChain] = useState<SettlementRail>("base");
   const [connectedPayer, setConnectedPayer] = useState<string | null>(null);
@@ -72,29 +69,8 @@ export default function InvoicePaymentPage() {
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
-    try {
-      const inboundTx = clientTxHash.trim() || `sim_${randomTxHash()}`;
-      const res = await settleInboundRelayer({
-        muxedId,
-        muxedAddress,
-        amountUsdc,
-        sourceChain: selectedChain,
-        inboundTxHash: inboundTx,
-        receiptCommitment: muxedAddress.slice(0, 32),
-      });
-      setResult({
-        stellarTxHash: res.stellarTxHash,
-        stellarExplorerUrl: res.stellarExplorerUrl,
-        inboundTxHash: inboundTx,
-        verifiedOnSourceChain: res.verifiedOnSourceChain,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Payment failed");
-    } finally {
-      setSubmitting(false);
-    }
+    setError("Muxed invoices, relayers and cross-chain settlement are not implemented in Milestone 1B. No network request was made.");
   };
 
   return (
@@ -181,7 +157,7 @@ export default function InvoicePaymentPage() {
             <form onSubmit={handlePay} className="space-y-4">
               <div>
                 <label className="mb-2 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                  Pay From Any Chain (Direct Browser Wallet)
+                  Legacy invoice preview (not live in Milestone 1B)
                 </label>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {CLIENT_CHAINS.map((c) => (
@@ -192,6 +168,7 @@ export default function InvoicePaymentPage() {
                         setSelectedChain(c.id);
                         setConnectedPayer(null);
                       }}
+                      disabled
                       className={`flex min-h-[46px] items-center justify-between rounded-lg border px-3 py-2 text-left transition ${
                         selectedChain === c.id
                           ? "border-sky-500/60 bg-sky-500/10 text-white"
@@ -220,6 +197,7 @@ export default function InvoicePaymentPage() {
                   <button
                     type="button"
                     onClick={handleConnectPayerWallet}
+                    disabled
                     className="ml-2 inline-flex shrink-0 items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20"
                   >
                     <Wallet className="h-3 w-3" />
@@ -232,13 +210,14 @@ export default function InvoicePaymentPage() {
                 <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
                   Testnet Payment Tx Hash{" "}
                   <span className="normal-case text-slate-500">
-                    (leave blank to simulate instant Testnet relay)
+                    (not used; no relay is available in this milestone)
                   </span>
                 </label>
                 <input
                   type="text"
                   value={clientTxHash}
                   onChange={(e) => setClientTxHash(e.target.value)}
+                  disabled
                   placeholder="0x... or Solana/Stellar tx hash"
                   className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
                 />
@@ -252,15 +231,13 @@ export default function InvoicePaymentPage() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled
                 className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
               >
                 <Sparkles className="h-4 w-4" />
                 {submitting
                   ? "Verifying & Shielding on Stellar Testnet…"
-                  : `Pay $${amountUsdc.toFixed(2)} USDC via ${
-                      CLIENT_CHAINS.find((c) => c.id === selectedChain)?.label
-                    }`}
+                  : "Unavailable in Milestone 1B"}
               </button>
             </form>
           )}

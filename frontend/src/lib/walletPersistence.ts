@@ -11,7 +11,6 @@ import {
   WalletAssetBalances,
   WalletSession,
 } from "./types";
-import { DEPLOYER_SPONSOR_ADDRESS } from "./stellar";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 const SESSION_DEDUCTIONS_STORAGE_KEY = "tacenda_session_deductions_v1";
@@ -373,7 +372,7 @@ export async function connectWalletWithPersistence(
   provider: AuthProvider,
   options?: { chain?: SettlementRail; label?: string }
 ): Promise<WalletSession> {
-  let smartAccountAddress = "CB7XPASSKEYSMARTACCOUNT2026TACENDAPRIVACY777";
+  let smartAccountAddress = "";
   let resolvedLabel = options?.label || "Passkey Smart Account";
   let detectedEvm: string | null = null;
   let detectedSolana: string | null = null;
@@ -418,9 +417,6 @@ export async function connectWalletWithPersistence(
     } catch {
       // Fallback if OKX Wallet is not installed or user rejects
     }
-    if (!detectedEvm) {
-      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
-    }
     resolvedLabel = options?.label || "OKX Wallet";
   } else if (provider === "metamask") {
     activeChain = "base";
@@ -438,9 +434,6 @@ export async function connectWalletWithPersistence(
       }
     } catch {
       // Fallback if MetaMask is not installed or user rejects
-    }
-    if (!detectedEvm) {
-      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
     }
     resolvedLabel = options?.label || "MetaMask";
   } else if (provider === "reown") {
@@ -460,9 +453,6 @@ export async function connectWalletWithPersistence(
       // Fallback if no injected EVM wallet
     }
 
-    if (!detectedEvm) {
-      detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
-    }
     resolvedLabel = options?.label || "MetaMask / OKX";
   } else if (provider === "phantom") {
     activeChain = "solana";
@@ -482,15 +472,14 @@ export async function connectWalletWithPersistence(
       detectedEvm = evmRes.value;
       isRealWallet = true;
     }
-    if (!detectedSolana) {
-      detectedSolana = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
-    }
     resolvedLabel = options?.label || "Phantom";
   } else {
-    // Passkey Smart Account
+    // Passkey Smart Accounts are not implemented in Milestone 1B.
     activeChain = "stellar";
     resolvedLabel = "Passkey Smart Account";
   }
+
+  if (!isRealWallet) return { ...DISCONNECTED_SESSION };
 
   const session: WalletSession = {
     connected: true,
@@ -530,9 +519,6 @@ export async function fetchDiscoveredPortfolio(
   if (session.solanaAddress) params.set("solana", session.solanaAddress);
   if (session.smartAccountAddress?.startsWith("G")) {
     params.set("stellar", session.smartAccountAddress);
-  } else if (session.evmAddress) {
-    // EVM-only sessions still surface the active project Stellar Testnet vault.
-    params.set("stellar", DEPLOYER_SPONSOR_ADDRESS);
   }
 
   if (!params.toString()) return session;

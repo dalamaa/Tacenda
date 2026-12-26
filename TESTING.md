@@ -1,0 +1,182 @@
+# Tacenda Milestone 1B Testing
+
+Checkpoint date: 2026-12-26
+Network: Stellar Testnet only
+Status: **PARTIAL — browser sequence verified; remaining Milestone 1B exit gates remain**
+
+This file separates the Milestone 1B frontend integration from the previously verified Milestone 1 foundation. The foundation transactions in `README.md` were executed by the isolated SDK flow, not by this Tacenda browser surface, and do not count as Milestone 1B repeatability evidence.
+
+## Automated checks
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Official SDK dependency | PASS | `stellar-confidential-token-sdk` pinned to commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` |
+| TypeScript | PASS | `cd frontend && npx tsc --noEmit` |
+| Existing pay regression suite | PASS | `npm run test:pay`, 5/5 |
+| Confidential regression suite | PASS | `npm run test:confidential`, 10/10; fail-closed routes, encrypted identity material, registered-root derivation matching, staged recovery, actual SDK XDR serialization and isolated balance-read failure coverage |
+| Production build | PASS | `npm run build`; existing `@stellar/freighter-api` deprecation warning only |
+| Browser prover packaging | PASS | Pinned `@aztec/bb.js` browser assets copied to `frontend/public/confidential-bb/`; COOP/COEP headers configured |
+| Diff hygiene | PASS | `git diff --check` |
+| Soroban contract tests | PASS at Milestone 1 checkpoint | `contracts/cargo test --offline`, 4/4; no rebuild performed for 1B |
+
+## 1B implementation matrix
+
+| Capability | Status | Implementation/evidence |
+| --- | --- | --- |
+| Freighter Stellar Testnet connection | BROWSER-VERIFIED for the reported sequence | `walletPersistence.ts`; real Alice and Bob G addresses were used for the live confidential operations |
+| Confidential identity creation | IMPLEMENTED BUT UNVERIFIED | `confidentialWallet.ts`; a browser-generated root is encrypted with AES-GCM/PBKDF2 before storage |
+| Identity recovery | BROWSER-VERIFIED for Alice and Bob | Original identities recovered independently; incorrect passphrase rejected and correct passphrase unlocked the existing identity. Registered-account recovery still stages and verifies before persistence |
+| Allowlist and registration | IMPLEMENTED BUT UNVERIFIED | Reads the deployed allowlist, builds/registers the official proof in-browser, and requires Freighter transaction approval |
+| Public USDC balance | BROWSER-VERIFIED for the reported sequence | Final Horizon reads: Alice `19.5200000`, Bob `0.1000000` |
+| Confidential state recovery | BROWSER-VERIFIED for the reported sequence | StateEngine recovery returned Alice `0.2300000`, Bob `0.1500000`, both receiving balances `0`, and commitment consistency at ledger `6453500`; persistence after reload remains pending |
+| Deposit + merge | PARTIAL | Bob's and Alice's merges are browser-observed and chain-confirmed; the browser deposit path remains pending |
+| Confidential transfer | BROWSER-VERIFIED for two transfers | Alice → Bob `0.1000000` and Bob → Alice `0.0500000`; browser success was reported and both transactions are confirmed on Testnet |
+| Withdrawal | BROWSER-VERIFIED for the reported sequence | Alice withdrew `0.0200000` USDC; browser success was reported and the successful transaction is confirmed on Testnet |
+| Invalid proof rejection | IMPLEMENTED BUT UNVERIFIED in browser | Official prover verifies locally and refuses submission when verification is false; the prior Milestone 1 on-chain control remains separately recorded |
+| Duplicate/partial execution handling | IMPLEMENTED BUT UNVERIFIED | Each SDK invocation is awaited to confirmed status; no local balance is changed until refresh and commitment consistency succeed |
+| Simulator separation | SOURCE-VERIFIED; browser panel pending | Live confidential controls require Freighter + Live Testnet; legacy API routes now return sanitized HTTP 410 and never simulate/fabricate settlement |
+
+## Read-only recovery investigation evidence
+
+At latest verified ledger `6453070`, Horizon and Soroban RPC report:
+
+| Account | Public Circle USDC | Confidential spendable | Receiving | Registered-key/root result | State consistency |
+| --- | ---: | ---: | ---: | --- | --- |
+| Alice | `19.5000000` | `0.3000000` (`3,000,000` units) | `0.0000000` | 32-byte raw root matches registered `Y` and `PVK` | `ok: true` |
+| Bob / recipient2 | `0.1000000` | `0.1000000` (`1,000,000` units) | `0.0000000` | 32-byte raw root matches registered `Y` and `PVK` | `ok: true` |
+
+The exact public asset is `USDC` with issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; the SAC is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`. The confidential token is `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`, and its underlying SAC balance is `0.4000000` USDC (`4,000,000` units). The seven relevant token events were available from ledger `6450000` through the current RPC head, with a resume cursor; no new transaction was submitted during this investigation.
+
+The apparent `15/3` and `1/1` prior balances were documentation errors. The original script labels said 5/2/1 USDC, but the submitted integer amounts were `5,000,000`, `2,000,000` and `1,000,000` in a seven-decimal asset: `0.5000000`, `0.2000000` and `0.1000000`. The current chain therefore correctly shows Alice public `20.0000000 → 19.5000000`, Bob public `0 → 0.1000000`, Alice confidential `0.3000000` and Bob final confidential `0.1000000`.
+
+The import error was caused by derivation, not by missing events or incompatible roots. The original Milestone 1 script used each 32-byte backup directly as the `sk` argument to `deriveKeys`; the browser always used `deriveSk(root, token, account)`. Both direct candidates match the registered on-chain `Y` and `PVK`; both browser-style candidates fail. The browser then attempted event replay with the wrong keys and raised `StateDivergedError`, which was previously collapsed into one ambiguous message.
+
+The targeted correction in `frontend/src/lib/confidentialWallet.ts` selects the candidate matching the registered account before replay, keeps the original identity intact, delays imported-root persistence until the match succeeds, and distinguishes invalid backup format, identity mismatch, contract/network mismatch, event retrieval failure, event recovery failure and local-storage failure. This is source-, read-only-Testnet- and browser-sequence verified; persistence after a reload remains a separate pending check.
+
+## Storage recovery investigation and targeted correction
+
+The browser error `Local storage failure: saved confidential state is unreadable.` had two confirmed causes in the existing implementation:
+
+1. `EncryptedStateStore.save()` serialized bigint openings as decimal strings ending in `n`, while `reviveState()` passed those strings directly to `BigInt()`. For example, `BigInt("3000000n")` throws on the next load. The official SDK's `0x...` encoding and the already-written trailing-`n` records are now both accepted; new encrypted state uses the SDK-compatible `0x...` form.
+2. Import constructed the normal persistent `StateStore` before recovery. `StateEngine.sync()` loads that record before replaying events, so malformed state or a passphrase-mismatched state could stop recovery before the verified backup was saved.
+
+Registered-account import now uses an in-memory staging store, derives and matches the registered on-chain keys, replays and verifies events, then asks for confirmation if an account record already exists. Only after confirmation does it commit the encrypted root and recovered state. A failed replay, cancelled confirmation or failed local commit does not intentionally replace the previous record; local commit failures attempt to restore both prior records. The known SDK `ctd:state:<G-address>` legacy state namespace is read for migration and removed after a successful encrypted save. Incorrect/failed unlock authentication and incompatible storage schemas now have separate actionable error prefixes where the browser can distinguish them.
+
+This correction is covered by `npm run test:confidential` (10/10), TypeScript compilation and the production build. The browser recovery sequence is now recorded below; persistence after reload and the remaining Milestone 1B exit gates are still pending.
+
+## XDR serialization and balance retrieval correction
+
+The original browser error was reproduced at the backing SAC read, not in event recovery or the public Horizon
+query. Tacenda directly loaded `@stellar/stellar-sdk@17.5.0`, while the pinned
+`stellar-confidential-token-sdk` loaded a nested `@stellar/stellar-sdk@14.6.1`. The call path was:
+
+`refreshConfidentialRuntime()` → `readBackingUsdc()` → `ChainClient.simulate()` → SDK `Contract.call()` serialization.
+
+The frontend's SDK 17 `new Address(CONFIDENTIAL_TOKEN_ID).toScVal()` created a valid-looking address object from
+the wrong XDR class instance. The SDK 14 serializer then reported:
+
+`XDR Write Error: AAAAEgAAAAGf5EsaDpIuq8M9H9tfCFNnVoadROURVZGfnAuyBUY6YA== has union name undefined, not ScVal: {"address":"CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW"}`
+
+Using the SDK 14 `Address` with the SDK 14 `Contract` serialized successfully. The direct dependency is now
+pinned to `14.6.1`, the lockfile has no nested confidential-SDK copy, and the regression test constructs the
+real `Address`, `ScVal` and `Contract.call()` objects before serializing them. The official SDK builders for
+register, deposit, merge, confidential transfer and withdrawal were also inspected; they use the SDK's own
+XDR imports, and now share the deduplicated instance.
+
+The old `Promise.all` made this one backing-read failure reject the entire refresh, so the panel displayed dashes
+for public, confidential, receiving, backing and ledger together. The refresh now uses `Promise.allSettled`.
+Public and backing read failures remain nullable and display as `—` with an explicit warning; verified recovered
+confidential and receiving state is not replaced with zero or synthetic data.
+
+Read-only Testnet verification after the correction returned:
+
+| Item | Alice | Bob / recipient2 |
+| --- | ---: | ---: |
+| Public USDC | `19.5000000` | `0.1000000` |
+| Confidential spendable USDC | `0.3000000` | `0.1000000` |
+| Receiving USDC | `0.0000000` | `0.0000000` |
+| Registered | yes | yes |
+| StateEngine synced ledger | `6453070` | `6453070` |
+
+The SAC backing balance was `0.4000000` USDC. This was read through the corrected SDK argument construction;
+no new transaction, registration, deployment or browser storage reset was performed.
+
+## Manual browser evidence — progress checkpoint
+
+The user manually observed Alice and Bob recovering their original identities, rejected an incorrect passphrase,
+accepted the correct passphrase, and completed this live sequence. Horizon confirmed every transaction as a
+successful Soroban `invoke_host_function`; the amounts and labels below come from the browser report and the
+ordering of the two holder histories.
+
+| Operation | Transaction | Ledger | Fee |
+| --- | --- | ---: | ---: |
+| Alice → Bob confidential transfer, `0.1000000` USDC | `7781b7c439c22ede92c9716bc94455b6b8a7da15945f8bb789fa74c29c0e1982` | 6453232 | `0.0105661 XLM` |
+| Bob merge | `0002fba23f11ef0369113e288b8163333762135982c82a6a73bf9881a7c87c1d` | 6453288 | `0.0006237 XLM` |
+| Bob → Alice confidential transfer, `0.0500000` USDC | `13321702a814ff8effb703aec695d9b4e95f06e5c01031a1618f8ceeb93378da` | 6453315 | `0.0105677 XLM` |
+| Alice merge | `b75cee6cb78eee1c2799914907a64ebddace014c872bde262030ddb81b4ff6b8` | 6453327 | `0.0006237 XLM` |
+| Alice withdrawal, `0.0200000` USDC | `c4398e2c8e27e9d273af24c9350f340aca310eee2928a340658ec8af1cccb6b5` | 6453342 | `0.0103382 XLM` |
+
+Read-only Horizon/Soroban reconciliation at ledger `6453500` returned:
+
+| Account | Public USDC | Confidential spendable | Receiving | Registered |
+| --- | ---: | ---: | ---: | ---: |
+| Alice | `19.5200000` | `0.2300000` | `0.0000000` | yes |
+| Bob / recipient2 | `0.1000000` | `0.1500000` | `0.0000000` | yes |
+
+The shared confidential-token backing SAC balance was `0.3800000` USDC. This sequence is one chained browser
+execution, not three independent workflow executions, so the repeatability requirement remains open.
+
+## Pending UX improvements — recorded only
+
+- Move merge above deposit and withdrawal.
+- Clearly distinguish spendable confidential funds, pending incoming funds and total confidential holdings.
+- Separate amount inputs for transfer and deposit/withdrawal.
+- Connect the actual Spend Money Privately customer workflow to the verified confidential payment engine.
+- Move unnecessary protocol details into expandable advanced information.
+
+## Required manual evidence matrix
+
+No row below is marked passed until it has a browser-observed result with a real transaction hash, ledger, proof result and post-operation chain refresh.
+
+| Scenario | Required observation | Status |
+| --- | --- | --- |
+| 1. Fresh identity registration | Freighter approval, local register proof verified, registration hash/ledger, reload recovery | NOT RUN — existing identities were recovered instead |
+| 2. Public USDC deposit | Exact Horizon public balance decrease, deposit + merge hashes/ledgers, confidential balance increase | PENDING — browser deposit not yet verified |
+| 3. Confidential transfer | Browser proof verified, transfer hash/ledger, sender refresh, recipient receiving refresh | PASS for the reported Alice → Bob and Bob → Alice sequence; repeatability remains pending |
+| 4. Receiving merge | Recipient Freighter approval, merge hash/ledger, receiving → spendable transition | PASS for Bob and Alice in the reported sequence |
+| 5. Public withdrawal | Browser proof verified, withdrawal hash/ledger, public balance increase, confidential decrease | PASS for the reported Alice withdrawal |
+| 6. Reload/event recovery | Clear runtime state, unlock encrypted identity, replay events, commitment consistency = true | PENDING — correct unlock was observed, persistence after reload remains to be recorded |
+| 7. Invalid amount/address | No transaction and sanitized validation error | NOT RUN in browser; source validation is implemented |
+| 8. Insufficient public/confidential funds | No transaction and no UI balance mutation | NOT RUN in browser; preflight checks are implemented |
+| 9. Unauthorized/disallowed account | No transaction and allowlist error | NOT RUN in browser; allowlist preflight is implemented |
+| 10. Duplicate retry | Same confirmed result is not replayed as a new UI settlement | NOT RUN in browser; 1B wallet refresh is confirmation-based |
+| 11. Simulator separation | No request to `/api/pay` or relayer endpoints | SOURCE PASS; browser network-panel confirmation remains outstanding |
+
+The constitution requires at least three independent successful frontend executions (four preferred), varying amounts and conditions. The current evidence is one chained browser execution and does not satisfy that repeatability gate.
+
+## Manual continuation instructions
+
+1. Install/open Freighter and switch it to Stellar Testnet.
+2. Run `cd frontend && npm run dev`, then open the local app. Keep the header in **Live Testnet** mode.
+3. Connect Freighter. Only a real G address is accepted; EVM, Solana, passkey and sample-wallet sessions cannot execute this surface.
+4. Open **Vault**. For an already-registered account, use **Unlock identity** if its encrypted backup is valid, or use **Import backup** with a private backup entered directly into the browser. If a record already exists, confirm the replacement only after the import has completed verification. Never paste a root or seed into chat.
+5. Use a small amount such as `0.1000000` USDC. Capture the operation hashes and ledger numbers shown by the panel and the before/after Horizon balance.
+6. Repeat the operation matrix with separate executions. Refresh the page between at least two sequences and confirm that event recovery reports a verified commitment before spending again.
+
+The current Alice and recipient2 balances are tied to the original roots created by the earlier isolated SDK flow. Those roots are not committed to the repository and are intentionally not exposed by this integration. The roots were verified privately against their registered on-chain keys and can now be imported without generating replacement identities. The browser import passphrase is a new local password used to encrypt the imported root and recovered state in that browser; it is not a passphrase embedded in the raw root backup.
+
+## Exact next manual recovery steps
+
+No transaction is required for this verification.
+
+1. Keep the app at `http://localhost:3002` in **Live Testnet** mode. Do not choose Create & register.
+2. In Brave, connect Alice and confirm the header address is `GBKRLVL45T73RYFW3NX4LVXSDQDVDICU5HRW3PLVTLXAP5UV5YI5RCYC`.
+3. Open Vault → **Import backup**. Set a new private browser recovery passphrase, then paste the contents of `/private/tmp/tacenda-milestone1/alice-root.hex` directly into the field from a trusted local editor. Do not print, save, or send the root. Click **Import, verify & unlock**.
+4. If the replacement confirmation appears, accept it only after the recovery action has reached the confirmation step. Expected result: `Confidential identity recovered and event state verified against the on-chain commitment.` The panel should show public `19.5000000`, confidential `0.3000000`, receiving `0.0000000`, the deployed token, `Events: verified`, and no Freighter approval request.
+5. Refresh Alice's tab, choose **Unlock identity**, and use the new browser passphrase. Confirm the same balances and verified event state; this proves the recovered encrypted root and state persist. Do not clear local storage.
+6. In Vivaldi, connect Bob and confirm `GBAN6WPUFATGXVZZXMSTA3DYEP52YM3BL2RR57EQTB3LAOSKJT72J6TG`. Repeat with `/private/tmp/tacenda-milestone1/recipient2-root.hex` and a separate local browser passphrase. Accept the replacement confirmation only after verification. Expected values are public `0.1000000`, confidential `0.1000000`, receiving `0.0000000`, and `Events: verified`.
+7. Refresh Bob's tab, choose **Unlock identity**, and confirm the same balances and verified event state. Do not use Create & register.
+8. Before any financial operation, test one wrong unlock passphrase and one malformed or unrelated backup. Expected errors should identify unlock failure or identity/backup mismatch, and the existing verified record must remain available. Cancel one replacement confirmation and confirm the prior record is still unlockable.
+9. Record the exact UI result or sanitized error text for persistence, malformed backup, cancelled replacement and simulator network-panel checks. Do not create additional transactions for this checkpoint.
+
+No new financial transaction was submitted by this checkpointing pass. The local checkpoint records the partial browser evidence; Milestone 1B remains open until the remaining gates above are complete.

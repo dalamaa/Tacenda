@@ -2,17 +2,141 @@
 
 Checkpoint date: 2026-12-26
 Branch: `main`
-Base HEAD: `f440f8d fix: validate sponsor config and make Stellar checkout idempotent`
+Base HEAD: `f3104e6 docs: record verified confidential USDC milestone 1 flow`
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
 ## Working tree
 
-The checkpoint updates are in `README.md` and this file. Existing uncommitted changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved and excluded from this checkpoint commit. No application or contract source was modified. The existing official foundation was used without rebuilding or redeploying; six missing verifier VK registrations and the authorized holder-flow transactions were submitted on Testnet.
+The working tree contains the Milestone 1B frontend integration, its browser proving assets, `TESTING.md`, and these status updates. Existing changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved. The deployed official foundation was reused without rebuilding or redeploying. The browser evidence below is user-observed and independently checked with read-only Testnet queries.
 
 ## Current authorized task
 
-Milestones 0 and 1 are authorized: repair the local contract-development environment and establish the official OpenZeppelin Stellar Confidential Tokens foundation. CCTP, muxed invoices, passkeys, UI redesign, frontend deployment, commit and push remain out of scope.
+Milestone 1B frontend integration is authorized. CCTP, muxed invoices, adaptive execution, passkeys, UI redesign, frontend deployment and push remain out of scope. This local progress checkpoint is explicitly authorized; push and milestone advancement remain out of scope.
+
+## Milestone 1B frontend integration
+
+Status: **PARTIAL — browser sequence verified; deposit, persistence and remaining exit checks remain**.
+
+The Vault tab now integrates the pinned OpenZeppelin v0.8.0 SDK through `frontend/src/lib/confidentialWallet.ts` and `frontend/src/components/ConfidentialWalletPanel.tsx`. It keeps confidential roots and state openings encrypted in browser local storage, generates and verifies proofs in the browser, requests public transaction signatures from Freighter, replays StateEngine events, reads the exact Circle USDC issuer and SAC backing balance, and exposes confirmed hashes/ledgers with explorer links.
+
+The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks, passkey placeholders and local live-mode deductions were removed. The legacy `/api/pay` and both relayer endpoints return sanitized HTTP 410 responses, so stale checkout clients cannot create sponsor-funded XLM, fabricated hashes or simulated settlement. The browser prover assets are served with COOP/COEP headers.
+
+Alice and Bob independently recovered their original confidential identities in the browser. An incorrect passphrase was rejected and the correct passphrase unlocked the existing identity. The browser then completed an Alice → Bob confidential transfer, Bob's merge, Bob → Alice confidential transfer, Alice's merge and Alice's withdrawal. The transaction sequence and final balances were independently confirmed with read-only Horizon and Soroban RPC queries below. `TESTING.md` records the remaining manual evidence matrix: browser deposit, persistence/reload proof, targeted negative checks, repeatability and a browser network-panel check confirming simulator separation.
+
+## Milestone 1B targeted recovery investigation
+
+Status: **TARGETED FIX IMPLEMENTED — manual browser verification remains outstanding**.
+
+Read-only Stellar Testnet verification at latest ledger `6453070` established the following current state:
+
+| Item | Alice | Bob / recipient2 |
+| --- | ---: | ---: |
+| Public Circle USDC | `19.5000000` | `0.1000000` |
+| Confidential spendable balance | `0.3000000` (`3,000,000` units) | `0.1000000` (`1,000,000` units) |
+| Confidential receiving balance | `0.0000000` | `0.0000000` |
+| Registered key match | raw 32-byte root matches spending key and public viewing key | raw 32-byte root matches spending key and public viewing key |
+| Allowlist / registration | yes / yes | yes / yes |
+| StateEngine consistency | `ok: true` | `ok: true` |
+
+The exact public asset is `USDC` issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; its Stellar Asset Contract is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`. The confidential token is `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`, and its underlying SAC balance is `0.4000000` USDC (`4,000,000` units).
+
+The balance discrepancy was a documentation/unit-label error, not stale UI data or wrong-asset selection. USDC uses seven decimal places, so the original script's `5_000_000`, `2_000_000` and `1_000_000` values were `0.5000000`, `0.2000000` and `0.1000000` USDC. The chain and the evidence JSON therefore correctly show Alice `20.0000000 → 19.5000000`, Bob `0 → 0.1000000`, Alice confidential `0.3000000` and Bob confidential `0.1000000`. The prior prose claiming 5/2/1 whole USDC and public 15/1 was incorrect.
+
+The recovery failure was a derivation mismatch. The original script used `deriveKeys(rawRootScalar, addressToField(token))`; the browser used `deriveSk(root, token, account)` and then derived keys. For both accounts, only the raw-scalar candidates match the registered on-chain public keys. The browser then reached `StateEngine.sync()` with incompatible keys and surfaced a generic `StateDivergedError` message.
+
+The fix in `frontend/src/lib/confidentialWallet.ts` compares supported derivation candidates with the registered on-chain spending/viewing keys before event replay, preserves the matched legacy identity, postpones imported-root persistence until the match succeeds, and maps identity, contract/network, event-retrieval, event-recovery and local-storage failures to sanitized actionable errors. No transaction, registration or deployment was performed for this investigation.
+
+The subsequent storage investigation found the exact local error. The frontend writer encoded bigint openings as strings ending in `n`, but its reader called `BigInt()` without removing that suffix; `BigInt("3000000n")` fails and was wrapped as `Local storage failure: saved confidential state is unreadable.` The encrypted state reader now accepts both that already-written format and the official SDK `0x...` format, while new writes use the SDK-compatible encoding. The known SDK legacy `ctd:state:<G-address>` namespace is migrated into encrypted storage after a successful save.
+
+Import previously used the persistent state store during `StateEngine.sync()`, so an unreadable or passphrase-mismatched existing state could block event replay. Registered-account import now uses an in-memory staging store, performs the registered-key match and commitment-checked event recovery there, asks for explicit replacement confirmation only after recovery succeeds, and then commits the encrypted root/state pair. A failed recovery or cancelled confirmation does not intentionally overwrite the previous records; a local commit failure attempts to restore both records. This is covered by the confidential regression suite (10/10), but no browser session has been observed.
+
+## Milestone 1B XDR serialization and balance retrieval fix
+
+Status: **IMPLEMENTED — read-only Testnet verified; manual browser verification remains outstanding**.
+
+The failing operation was the read-only backing SAC call in `readBackingUsdc()`:
+`ChainClient.simulate(CONFIDENTIAL_USDC_SAC, "balance", [new Address(CONFIDENTIAL_TOKEN_ID).toScVal()])`.
+The frontend directly depended on `@stellar/stellar-sdk@17.5.0`, while the pinned
+`stellar-confidential-token-sdk` commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` resolved its own nested
+`@stellar/stellar-sdk@14.6.1`. The frontend `Address.toScVal()` therefore returned a `ScValAddress` instance
+from SDK 17, and the SDK 14 `Contract.call()` serializer received an object from a different XDR class graph.
+Reproducing that boundary produced the exact failure:
+`XDR Write Error: AAAAEgAAAAGf5EsaDpIuq8M9H9tfCFNnVoadROURVZGfnAuyBUY6YA== has union name undefined, not ScVal`.
+The address itself was valid; the incompatible constructor identity was the defect. Constructing the same
+argument with the SDK 14 `Address` serialized successfully.
+
+The smallest correction pins Tacenda's direct `@stellar/stellar-sdk` dependency to `14.6.1`, the official
+SDK's resolved version, and regenerates the lockfile so both imports share one XDR class instance. The direct
+balance call no longer suppresses the type with `as never`. The official SDK's `submitRegister`, `submitDeposit`,
+`submitMerge`, `submitTransfer` and `submitWithdraw` builders were inspected: they construct address, amount and
+payload arguments from their own SDK import, so dependency deduplication fixes the same class-boundary risk for
+those operations without changing their transaction behavior. No transaction was built, signed or submitted for
+this correction.
+
+Previously, `refreshConfidentialRuntime()` awaited public Horizon and backing SAC reads with `Promise.all`.
+The backing serialization rejection therefore rejected the whole refresh, leaving the panel snapshot unset and
+making every metric display a dash even though StateEngine recovery had already produced verified confidential
+balances. It now uses `Promise.allSettled`: public and backing fields are nullable, failed fields remain `—`, and
+an actionable read-error message is shown. Verified spendable, receiving and ledger state are retained; no failed
+read is converted to zero or a fabricated value.
+
+Read-only Testnet verification after the correction, using the recovered Alice and Bob roots, returned:
+
+| Item | Alice | Bob / recipient2 |
+| --- | ---: | ---: |
+| Public USDC | `19.5000000` | `0.1000000` |
+| Confidential spendable USDC | `0.3000000` | `0.1000000` |
+| Receiving USDC | `0.0000000` | `0.0000000` |
+| Registered | yes | yes |
+| StateEngine synced ledger | `6453070` | `6453070` |
+
+The SAC backing balance read returned `0.4000000` USDC. Regression coverage now performs actual SDK
+`Address` → `ScVal` → `Contract.call().toXDR()` serialization and checks that optional public/backing failures
+do not discard verified recovered state. The later browser progress checkpoint records the remaining exit gates;
+no milestone advancement is claimed.
+
+## Milestone 1B browser progress checkpoint
+
+Status: **PARTIAL — the reported browser sequence is verified on Testnet; Milestone 1B remains open**.
+
+The following browser-observed operations were confirmed read-only through Horizon as successful Soroban
+`invoke_host_function` transactions. The user-reported operation labels and amounts match the ordering of the
+two holder histories; no transaction was generated by this checkpointing pass.
+
+| Browser operation | Transaction | Ledger | Horizon fee |
+| --- | --- | ---: | ---: |
+| Alice confidential transfer to Bob, `0.1000000` USDC | `7781b7c439c22ede92c9716bc94455b6b8a7da15945f8bb789fa74c29c0e1982` | 6453232 | `0.0105661 XLM` |
+| Bob merge of incoming balance | `0002fba23f11ef0369113e288b8163333762135982c82a6a73bf9881a7c87c1d` | 6453288 | `0.0006237 XLM` |
+| Bob confidential transfer to Alice, `0.0500000` USDC | `13321702a814ff8effb703aec695d9b4e95f06e5c01031a1618f8ceeb93378da` | 6453315 | `0.0105677 XLM` |
+| Alice merge of incoming balance | `b75cee6cb78eee1c2799914907a64ebddace014c872bde262030ddb81b4ff6b8` | 6453327 | `0.0006237 XLM` |
+| Alice withdrawal to public balance, `0.0200000` USDC | `c4398e2c8e27e9d273af24c9350f340aca310eee2928a340658ec8af1cccb6b5` | 6453342 | `0.0103382 XLM` |
+
+Post-sequence read-only reconciliation at ledger `6453500` returned:
+
+| Item | Alice | Bob / recipient2 |
+| --- | ---: | ---: |
+| Public USDC | `19.5200000` | `0.1000000` |
+| Confidential spendable USDC | `0.2300000` | `0.1500000` |
+| Receiving USDC | `0.0000000` | `0.0000000` |
+| Registered | yes | yes |
+| Shared backing SAC | `0.3800000` | — |
+| StateEngine synced ledger | `6453500` | `6453500` |
+
+The browser recovery and incorrect-passphrase checks are **REAL AND VERIFIED** from the user's manual report;
+the transaction success, fees, ordering and final balances are **REAL AND VERIFIED** from read-only Testnet
+queries. Milestone 1B is not complete: browser deposit, persistence after reload/unlock, remaining targeted
+negative checks, repeatability and simulator network-panel evidence remain pending.
+
+Pending UX improvements, recorded without implementation in this checkpoint:
+
+- Move merge above deposit and withdrawal.
+- Distinguish spendable confidential funds, pending incoming funds and total confidential holdings.
+- Use separate amount inputs for transfer and deposit/withdrawal.
+- Connect Spend Money Privately to the verified confidential payment engine.
+- Move protocol details into expandable advanced information.
+
+The seven relevant confidential events were independently read from Testnet: register Alice (`12a6d7d04afb80e0b880b131b9058b7eeae98f38bd0b7656251e03c1df75b7d8`, ledger `6451181`), register recipient2 (`dc401b27f062b538bddb99cd1cae45914791c969b03fb7032805071951a6b214`, `6451183`), deposit (`4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0`, `6451185`, `5,000,000` units), Alice merge (`90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201`, `6451186`), transfer (`d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab`, `6451188`, `2,000,000` units), recipient2 merge (`6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88`, `6451189`) and withdrawal (`0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501`, `6451191`, `1,000,000` units). The faucet transaction remains `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`.
 
 ## Last completed milestone
 
@@ -25,12 +149,15 @@ The reported failure occurred at `Keypair.fromSecret(sponsorSecret)` before tran
 ### REAL AND VERIFIED
 
 - `npm run test:pay` passed 5/5.
+- `npm run test:confidential` passed 10/10, including bigint serialization compatibility, unreadable-state import staging, replacement confirmation, commit rollback, error classification, account isolation, actual SDK XDR serialization and isolated balance-read failure handling.
+- `cd frontend && npx tsc --noEmit` passed after the storage recovery correction.
 - `npm run build` passed. Next.js emitted the existing `@stellar/freighter-api` deprecation warning.
 - `git diff --check` passed after the documentation edits.
+- The reported browser sequence was confirmed read-only: five successful Soroban transactions at ledgers `6453232`, `6453288`, `6453315`, `6453327` and `6453342`; final StateEngine/Horizon/SAC reconciliation synced at ledger `6453500`.
 - Milestone 0 environment repair: Homebrew `libgit2` 1.9.7_2 referenced missing `libllhttp.9.4.dylib`; reinstalling only `libgit2` upgraded that package to 1.9.8 and restored Cargo execution. No incompatible symlink was created.
 - After the repair, `contracts/cargo test --offline` passed 4/4 custom contract tests and 0/0 doc tests.
 - `frontend/src/app/api/pay/config.mjs` validates public keys, contract IDs, secret-seed format and sponsor-key matching without printing secret contents.
-- The current `/api/pay` route can submit native XLM Horizon transactions when configured. Its code uses `Asset.native()` for sponsor → burner and burner → destination.
+- The current `/api/pay` route is fail-closed in Milestone 1B and returns HTTP 410. The historical sponsor-funded XLM implementation remains unreachable for context only.
 - Pre-existing Testnet smoke evidence, verified in the prior milestone as XLM only:
   - shield leg `8622ee853d3bf6274b03934d3c107478c60ff72940b63bfbdb14a281fba41f28`, ledger `6449629`;
   - burner leg `4ee550aaa962dee9d07776d95a043e64bf0a6f0f6d5d341a0b0289826574aa49`, ledger `6449630`.
@@ -54,26 +181,26 @@ The reported failure occurred at `Keypair.fromSecret(sponsorSecret)` before tran
 - Invoice creation is browser state, not a call to `create_muxed_invoice`.
 - `verifyAuditorViewKey()` is a local SHA-256 equality check, not official auditor-key or selective-disclosure verification.
 - `executePrivateCheckout()` sends source metadata and hashes to `/api/pay`; it does not transfer source-chain funds.
-- `walletPersistence.ts` stores session deductions and applies them to displayed balances.
+- `walletPersistence.ts` keeps sample balances simulator-only and rejects fake live-wallet fallbacks; confidential balances come from the browser SDK/Horizon refresh.
 - The sample fragmented wallet uses fictional balances.
 - `invokePrivateShieldSponsored()` has a ledger-anchored simulated-hash fallback after missing/failed sponsor execution.
 - `/api/relayer/outbound` derives a fake external-chain hash for non-Stellar destinations.
 
 ### UNSUPPORTED
 
-- OpenZeppelin/Stellar official Confidential Tokens integration into Tacenda, browser proof generation, commitment openings and event recovery.
-- Real user-funded Stellar USDC receive and spend.
+- A completed, browser-verified Milestone 1B evidence set. The wallet integration is implemented but awaits manual Freighter sequences.
+- Muxed invoice receive, CCTP funding, merchant checkout and cross-chain user-funded settlement.
 - Base Sepolia or Arbitrum Sepolia USDC source authorization, transfers or CCTP burns.
 - Circle Iris attestation retrieval and Stellar `CctpForwarder` delivery.
-- Passkey/WebAuthn smart accounts. The passkey connector stores a placeholder address.
+- Passkey/WebAuthn smart accounts.
 - A real passkey-controlled one-time burner and merchant USDC settlement.
 - Post-settlement chain balance refresh and source-transfer reconciliation.
-- An isolated Demo Simulator. The UI defaults to simulator mode, but checkout still calls the live `/api/pay` route because mode is not passed to the API.
+- Adaptive dust-sweep execution, source-chain reconciliation and cross-chain partial-failure recovery.
 
 ### UNKNOWN
 
 - Independent current deployment state and source verification of the reported `private_shield` contract.
-- Browser proof performance and cross-origin-isolation requirements in this app.
+- Browser proof performance under a real Freighter session and the final manual UX evidence.
 - The exact final UX and recovery policy for a multi-source partial failure.
 - Whether a future CCTP delivery can be composed with a confidential deposit without a separate user-authorized transaction; official docs indicate separate operations unless a reviewed adapter is built.
 
@@ -95,9 +222,9 @@ Circle’s current docs list Base Sepolia (domain 6), Arbitrum Sepolia (domain 3
 
 ### Payment execution and accounting
 
-`/api/pay` validates a merchant only when the destination is Stellar, sends native XLM from the configured sponsor, and sends non-Stellar requests to the configured Stellar bridge address. It labels that leg but does not execute an external bridge. The `sources` values are not authorization and not proof of movement.
+The legacy `/api/pay` implementation validated a merchant and sent native XLM from the configured sponsor, but Milestone 1B no longer exports that path: the route returns HTTP 410 before reading a request body or constructing a transaction. The `sources` values in the old UI were never authorization or proof of movement.
 
-`handleBurnerPaid()` applies LocalStorage deductions only after a receipt passes the current hash-shape guard and duplicate ID check. This is a useful UI safety guard but not financial reconciliation. The current route has no source-chain balance refresh and no real USDC receipt verification.
+The old `handleBurnerPaid()` LocalStorage deduction path is restricted to the explicit sample simulator. Live confidential operations update only after a confirmed SDK receipt and a fresh chain/state recovery; no source-chain transfer or merchant settlement is implied.
 
 ### Recovery environment
 
@@ -114,34 +241,35 @@ Circle’s current docs list Base Sepolia (domain 6), Arbitrum Sepolia (domain 3
 - Confidential USDC token: `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`; factory transaction `701f708dd700699738b6625023a3f38331011b09122b138de33f2486ba463a76`.
 - Circle Testnet USDC SAC: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`.
 - Alice and recipient2 have real USDC trustlines. Alice’s trustline transaction is `2e15c218c5a1cbd569581fd5ec25ce9cc83a0693b672118d2ecb0929dccf6052` in ledger `6450782`; recipient2’s trustline was accepted in ledger `6450885`.
-- Alice’s Circle faucet payment is confirmed as `20.0000000 USDC`, transaction `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`, with the exact verified issuer. The faucet-funded amount was preserved except for the authorized 5 USDC deposit and subsequent 1 USDC public withdrawal.
+- Alice’s Circle faucet payment is confirmed as `20.0000000 USDC`, transaction `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`, with the exact verified issuer. The original script moved `0.5000000` USDC into the confidential token and later withdrew `0.1000000` USDC from recipient2; the raw unit values, not the prose labels, are authoritative.
 - The six verifier VK registrations succeeded on the existing verifier: register `2a849f6ab42bb7bb8a48878237df30e0ca9ff0d5712de64f9e3ebc94941b9118` (ledger `6451171`), withdraw `d8a178446c32a0142dd015f6fe84d1bba735490c6cdbf7176c2f0a0fe9d6b535` (`6451172`), transfer `9580ed83aac0747b8cb7403d6afef1e48a4a4c33ef5ffef6d25ee77c5dfa09e5` (`6451173`), spender transfer `d8dc3f8f0e7353d3d613b1074532869613f798eaf9edcf53416b5d1201608036` (`6451174`), set spender `74082fbaf6b4451b50d87aea4167f74ea4529d429d9f7ddbd090c63e795cb3d5` (`6451175`), and clawback `0a88a6bd1574dc3da52f3985daf65b95f2d23a1f2dae72896833afed4d7b44ef` (`6451176`).
 
 ### Live holder-flow evidence
 
 - Alice registration: `12a6d7d04afb80e0b880b131b9058b7eeae98f38bd0b7656251e03c1df75b7d8` · ledger `6451181`.
 - Recipient2 registration: `dc401b27f062b538bddb99cd1cae45914791c969b03fb7032805071951a6b214` · ledger `6451183`.
-- Alice deposited 5 USDC: `4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0` · ledger `6451185`; Alice merge: `90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201` · ledger `6451186`.
-- Alice transferred 2 confidential USDC to recipient2: `d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab` · ledger `6451188`; Alice’s recovered spendable balance was 3 USDC.
-- Recipient2 merge: `6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88` · ledger `6451189`; recipient2’s recovered spendable balance was 2 USDC.
-- Recipient2 withdrew 1 USDC publicly: `0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501` · ledger `6451191`; recipient2’s final confidential balance was 1 USDC.
-- Public/backing accounting conserved 20 USDC: Alice public `20 → 15`, recipient2 public `0 → 1`, and the confidential token’s underlying SAC balance `0 → 4`. Both `StateEngine` event-recovery consistency checks passed. Register, transfer and withdrawal proofs were locally verified before submission. A one-byte-corrupted proof was rejected in simulation with error `3506`; no transaction was submitted for that rejection.
+- Alice deposited `0.5000000` USDC: `4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0` · ledger `6451185`; Alice merge: `90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201` · ledger `6451186`.
+- Alice transferred `0.2000000` confidential USDC to recipient2: `d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab` · ledger `6451188`; Alice’s recovered spendable balance was `0.3000000` USDC.
+- Recipient2 merge: `6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88` · ledger `6451189`; recipient2’s recovered spendable balance was `0.2000000` USDC before withdrawal.
+- Recipient2 withdrew `0.1000000` USDC publicly: `0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501` · ledger `6451191`; recipient2’s final confidential balance was `0.1000000` USDC.
+- Public/backing accounting conserved 20 USDC: Alice public `20.0000000 → 19.5000000`, recipient2 public `0 → 0.1000000`, and the confidential token’s underlying SAC balance `0 → 0.4000000`. Both `StateEngine` event-recovery consistency checks passed. Register, transfer and withdrawal proofs were locally verified before submission. A one-byte-corrupted proof was rejected in simulation with error `3506`; no transaction was submitted for that rejection.
 
 ## Current blockers
 
-1. The official Milestone 1 foundation is complete, but the receive and spend paths are not connected to the Tacenda frontend. The app must not claim this live flow until a future authorized integration milestone wires the SDK and state recovery into the UI.
-2. CCTP, passkey smart accounts and simulator isolation remain future milestones.
+1. Milestone 1B still requires a browser deposit, persistence/reload evidence, remaining targeted negative cases, at least three independent successful live executions with varied conditions, and browser network-panel confirmation.
+2. CCTP, muxed invoices, adaptive dust-sweep execution, passkey smart accounts and merchant checkout remain future milestones.
 
 ## Recommended next milestone
 
 ## Milestone status
 
 - **Milestone 0 — Development Environment: COMPLETE.** The narrow `libgit2` repair restored Cargo and the existing contract suite passes.
-- **Milestone 1 — Official Confidential Tokens Foundation: COMPLETE.** The official v0.8.0 architecture, SDK, artifacts, WASM build, verifier-key registry, Testnet deployment, user-funded 5 USDC deposit, 2 USDC proof-backed confidential transfer, 1 USDC withdrawal, event recovery, invalid-proof rejection and backing-asset conservation are verified. Tacenda frontend integration remains out of scope.
+- **Milestone 1 — Official Confidential Tokens Foundation: COMPLETE.** The official v0.8.0 architecture, SDK, artifacts, WASM build, verifier-key registry, Testnet deployment, user-funded `0.5000000` USDC deposit, `0.2000000` USDC proof-backed confidential transfer, `0.1000000` USDC withdrawal, event recovery, invalid-proof rejection and backing-asset conservation are verified. Tacenda frontend integration remains out of scope.
+- **Milestone 1B — Frontend wallet integration: PARTIAL.** Browser identity recovery, passphrase rejection/unlock, two confidential transfers, two merges and one withdrawal are evidenced on Testnet. Browser deposit, persistence/reload, remaining negative checks, repeatability and simulator network-panel evidence remain outstanding.
 
 ## Recommended next milestone
 
-Do not connect this verified foundation to the Tacenda UI until a separately authorized integration milestone implements client-side key persistence, proof generation, event recovery and public/backing balance reconciliation.
+Complete the manual Milestone 1B evidence matrix in `TESTING.md` before claiming frontend readiness. Do not advance to CCTP, muxed invoices, adaptive execution, passkeys or merchant checkout in this checkpoint.
 
 ## Official references
 

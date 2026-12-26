@@ -425,23 +425,17 @@ export function VaultHeader({
 
                   <button
                     type="button"
-                    onClick={() =>
-                      chooseWallet(
-                        "passkey",
-                        "stellar",
-                        "Passkey Smart Account"
-                      )
-                    }
-                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left transition hover:border-white/20"
+                    disabled
+                    className="flex min-h-[46px] w-full cursor-not-allowed items-center justify-between rounded-lg border border-white/[0.08] bg-[#090A0D] px-3.5 py-2.5 text-left opacity-50"
                   >
                     <div className="flex items-center gap-2.5">
                       <Fingerprint className="h-4 w-4 text-emerald-400" />
                       <div>
                         <div className="text-xs font-semibold text-white">
-                          Passkey Smart Account
+                          Passkey Smart Account (later milestone)
                         </div>
                         <div className="text-[11px] text-slate-400">
-                          Gas-sponsored biometric smart account
+                          WebAuthn smart accounts are not implemented in 1B
                         </div>
                       </div>
                     </div>

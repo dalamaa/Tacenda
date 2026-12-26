@@ -4,7 +4,17 @@ import { invokePrivateShieldSponsored } from "@/lib/sorobanServer";
 import { chainTxUrl } from "@/lib/stellar";
 import { SettlementRail } from "@/lib/types";
 
-export async function POST(req: Request) {
+export async function POST(_req: Request) {
+  return NextResponse.json(
+    {
+      error:
+        "Legacy burner settlement is disabled in Milestone 1B. Use the browser-controlled Confidential USDC Wallet on the Vault tab.",
+    },
+    { status: 410 },
+  );
+}
+
+async function legacyPost(req: Request) {
   try {
     const body = await req.json();
     const {

@@ -4,15 +4,13 @@ import React, { useEffect, useState } from "react";
 import {
   ArrowDownLeft,
   ArrowUpRight,
-  Eye,
-  EyeOff,
   Lock,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import { VaultHeader } from "@/components/VaultHeader";
 import { ReceivePrivatelyTab } from "@/components/ReceivePrivatelyTab";
 import { SpendPrivatelyTab } from "@/components/SpendPrivatelyTab";
+import { ConfidentialWalletPanel } from "@/components/ConfidentialWalletPanel";
 import {
   AuthProvider,
   BurnerPaymentReceipt,
@@ -23,9 +21,6 @@ import {
 } from "@/lib/types";
 import {
   fetchTestnetStatus,
-  formatMuxedAddress,
-  INIT_TX_HASH,
-  stellarTxUrl,
   TestnetStatus,
 } from "@/lib/stellar";
 import {
@@ -48,30 +43,13 @@ import {
 } from "@/lib/walletPersistence";
 import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
 
-const INITIAL_INVOICES: MuxedInvoice[] = [
-  {
-    muxedId: 1,
-    muxedAddress: formatMuxedAddress(1),
-    amountUsdc: 250.0,
-    memo: "Q4 Security Audit Retainer",
-    paid: true,
-    paidVia: "stellar",
-    stellarTxHash: INIT_TX_HASH,
-    stellarExplorerUrl: stellarTxUrl(INIT_TX_HASH),
-    receiptCommitment:
-      "8f4e2a1b9c0d7e6f5a4b3c2d1e0f9a8b7c6d5e4f3a2b1c0d9e8f7a6b5c4d3e2f",
-    viewKey: "vk_tacenda_1_demo99a",
-    viewKeyHash:
-      "0000000000000000000000000000000000000000000000000000000000000000",
-    createdAt: "2026-12-25T10:00:00.000Z",
-  },
-];
+const INITIAL_INVOICES: MuxedInvoice[] = [];
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"receive" | "spend" | "vault">(
     "receive"
   );
-  const [networkMode, setNetworkMode] = useState<NetworkMode>("simulator");
+  const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
   const [demoVaultBalanceUsdc, setDemoVaultBalanceUsdc] =
     useState<number>(250.0);
   const [liveVaultBalanceUsdc, setLiveVaultBalanceUsdc] = useState<number>(0.0);
@@ -91,11 +69,16 @@ export default function HomePage() {
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
 
+  const handleNetworkModeChange = (mode: NetworkMode) => {
+    if (mode === "testnet" && session.isSampleWallet) return;
+    setNetworkMode(mode);
+  };
+
   useEffect(() => {
     fetchTestnetStatus().then(setTestnetStatus);
     const saved = loadPersistedSession();
     if (saved) {
-      const deductions = loadSessionDeductions();
+      const deductions = saved.isSampleWallet ? loadSessionDeductions() : [];
       setHasSessionDeductions(deductions.length > 0);
       setSession(applySessionDeductions(saved, deductions));
       if (saved.isRealWallet) {
@@ -103,7 +86,7 @@ export default function HomePage() {
       }
       if (!saved.isSampleWallet) {
         fetchDiscoveredPortfolio(saved).then((enriched) =>
-          setSession(applySessionDeductions(enriched, loadSessionDeductions()))
+          setSession(enriched)
         );
       }
     }
@@ -115,6 +98,7 @@ export default function HomePage() {
   ) => {
     if (provider === "sample") {
       const next = connectSampleFragmentedWallet();
+      setNetworkMode("simulator");
       setSession(applySessionDeductions(next, loadSessionDeductions()));
       return;
     }
@@ -124,7 +108,7 @@ export default function HomePage() {
       setNetworkMode("testnet");
     }
     const enriched = await fetchDiscoveredPortfolio(next);
-    setSession(applySessionDeductions(enriched, loadSessionDeductions()));
+    setSession(enriched);
   };
 
   const handleDisconnect = () => {
@@ -143,6 +127,7 @@ export default function HomePage() {
     stellarTxHash: string,
     stellarExplorerUrl: string
   ) => {
+    if (networkMode !== "simulator") return;
     setInvoices((prev) =>
       prev.map((inv) => {
         if (inv.muxedId === muxedId && !inv.paid) {
@@ -169,6 +154,7 @@ export default function HomePage() {
     stellarUsedUsdc: number,
     receipt: BurnerPaymentReceipt
   ) => {
+    if (networkMode !== "simulator") return;
     if (!isSuccessfulSettlement(receipt)) return;
     const paymentId = receipt.paymentId || receipt.outboundTxHash;
     if (!recordSessionSettlement(paymentId)) {
@@ -250,7 +236,7 @@ export default function HomePage() {
         onDisconnect={handleDisconnect}
         vaultBalanceUsdc={vaultBalanceUsdc}
         networkMode={networkMode}
-        onToggleNetworkMode={setNetworkMode}
+        onToggleNetworkMode={handleNetworkModeChange}
         testnetStatus={testnetStatus}
         vaultDecrypted={vaultDecrypted}
         onToggleVaultDecrypted={() => setVaultDecrypted((prev) => !prev)}
@@ -331,82 +317,19 @@ export default function HomePage() {
             networkMode={networkMode}
             onRefreshPortfolio={async () => {
               const fresh = await fetchDiscoveredPortfolio(session);
-              setSession(applySessionDeductions(fresh, loadSessionDeductions()));
+              setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
             }}
           />
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
-            {/* Tacenda Shielded Vault Balance */}
-            <div className="rounded-xl border border-emerald-500/25 bg-[#111318] p-5 lg:col-span-6">
-              <div className="mb-4 flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-                    <ShieldCheck className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">
-                      Tacenda Shielded Vault
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Isolated <code className="text-emerald-300">private_shield</code>{" "}
-                      ZK commitment balance
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setVaultDecrypted((prev) => !prev)}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 text-xs font-medium text-slate-200 transition hover:border-emerald-500/40"
-                >
-                  {vaultDecrypted ? (
-                    <>
-                      <EyeOff className="h-3.5 w-3.5 text-slate-400" />
-                      Hide
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="h-3.5 w-3.5 text-emerald-400" />
-                      Decrypt
-                    </>
-                  )}
-                </button>
-              </div>
-
-              <div className="mb-4 rounded-xl border border-white/[0.08] bg-[#090A0D] p-4">
-                <div className="text-[11px] uppercase tracking-wider text-slate-400">
-                  Shielded Balance (USDC)
-                </div>
-                <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
-                  {vaultDecrypted ? `$${vaultBalanceUsdc.toFixed(2)}` : "••••••"}
-                </div>
-                <p className="mt-2 text-[11px] text-slate-400">
-                  Unlinkable from your public Stellar, EVM, and Solana wallet
-                  addresses. Only decrypts locally in your browser.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("receive")}
-                  className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/20"
-                >
-                  <ArrowDownLeft className="h-3.5 w-3.5" />
-                  Get Paid Privately
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("spend")}
-                  className="flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-xs font-semibold text-sky-300 transition hover:bg-sky-500/20"
-                >
-                  <ArrowUpRight className="h-3.5 w-3.5" />
-                  Spend Privately
-                </button>
-              </div>
-            </div>
+            <ConfidentialWalletPanel
+              session={session}
+              networkMode={networkMode}
+              onBalanceChange={setLiveVaultBalanceUsdc}
+            />
 
             {/* Connected Wallet Assets Breakdown */}
-            <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-6">
+            <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-5">
               <div className="mb-4 flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-sky-500/30 bg-sky-500/10 text-sky-400">

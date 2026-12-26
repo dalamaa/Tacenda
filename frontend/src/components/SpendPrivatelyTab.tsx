@@ -24,7 +24,6 @@ import {
 } from "@/lib/types";
 import {
   DEPLOYER_SPONSOR_ADDRESS,
-  executePrivateCheckout,
 } from "@/lib/stellar";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
@@ -344,11 +343,9 @@ export function SpendPrivatelyTab({
     [scannedPockets]
   );
 
-  const canSettle =
-    computedSources.length > 0 &&
-    targetAmount > 0 &&
-    merchantAddress.trim().length > 0 &&
-    (session.connected || networkMode === "simulator");
+  // Milestone 1B deliberately exposes only the official confidential-token
+  // wallet. This legacy checkout must not call /api/pay or simulate settlement.
+  const canSettle = false;
 
   const activeDestConfig =
     DESTINATION_CHAINS.find((c) => c.id === destinationChain) ??
@@ -400,49 +397,9 @@ export function SpendPrivatelyTab({
 
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canSettle) return;
-
-    setPaying(true);
-    setPayError(null);
-    try {
-      setPayStepLabel("Step 1/2: Submitting real Stellar Testnet shield tx…");
-      const receipt = await executePrivateCheckout({
-        merchantAddress: merchantAddress.trim(),
-        destinationChain,
-        totalUsdc: targetAmount,
-        sources: computedSources.map((s) => ({
-          id: s.id,
-          chainId: s.chainId,
-          symbol: s.symbol,
-          label: s.label,
-          amountUsdc: s.amountUsdc,
-        })),
-        privateMemo: privateMemo.trim() || "Private Payment",
-        memoHashSeed: JSON.stringify({
-          memo: privateMemo.trim() || "Private Payment",
-          receiptCount: receipts.length,
-          merchant: merchantAddress.trim(),
-          destinationChain,
-          amount: targetAmount,
-          sources: computedSources.map((source) => [source.id, source.amountUsdc]),
-        }),
-      });
-
-      setPayStepLabel(
-        `Step 2/2: Submitting real Ephemeral Burner tx → ${activeDestConfig.label}…`
-      );
-
-      const stellarUsed = computedSources
-        .filter((s) => s.label.toLowerCase().includes("confidential vault"))
-        .reduce((sum, s) => sum + s.amountUsdc, 0);
-
-      onBurnerPaid(stellarUsed, receipt);
-    } catch (err) {
-      setPayError(err instanceof Error ? err.message : "Burner checkout failed");
-    } finally {
-      setPaying(false);
-      setPayStepLabel(null);
-    }
+    setPayError(
+      "Checkout, CCTP and burner settlement are not implemented in Milestone 1B. No network request was made. Use the official Confidential USDC Wallet in the Vault tab."
+    );
   };
 
   return (
@@ -456,12 +413,11 @@ export function SpendPrivatelyTab({
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-sm font-semibold text-white">
-                Shop &amp; Online Checkout (Identity Separation)
+                Legacy Checkout (not live in Milestone 1B)
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
-                Your wallet stays untouched until checkout. The relayer anchors
-                the exact amount on Stellar Testnet with hash-only memos, then
-                exits from a single-use Ephemeral Burner.
+                CCTP, passkey burners and merchant settlement are not part of
+                this milestone. No checkout request is sent from this surface.
               </p>
             </div>
             {!session.connected && (
@@ -784,7 +740,7 @@ export function SpendPrivatelyTab({
               ? payStepLabel || "Processing 2-Step Shielded Checkout…"
               : !session.connected && networkMode === "testnet"
               ? "Connect Wallet to Pay on Live Testnet"
-              : `Shield & Pay $${targetAmount.toFixed(2)} via Ephemeral Burner`}
+              : "Unavailable — use Confidential Wallet in Vault"}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </form>

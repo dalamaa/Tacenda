@@ -4,11 +4,11 @@
 
 ## Audit status
 
-This repository is a Testnet-only prototype. The official OpenZeppelin Confidential Tokens Milestone 1 foundation has now been exercised with a genuine user-funded Testnet USDC flow, but the current Tacenda application source is **not yet wired to that foundation** and does not itself implement a genuine user-funded USDC receive/spend flow.
+This repository is a Testnet-only prototype. The official OpenZeppelin Confidential Tokens Milestone 1 foundation has been exercised with a genuine user-funded Testnet USDC flow. The Milestone 1B frontend wallet integration is now implemented, but remains **unverified until manual Freighter sequences are completed**; no browser transaction is claimed by this checkpoint.
 
-The current `/api/pay` route submits sponsor-funded native XLM payments through Horizon. It does not move Base Sepolia or Arbitrum Sepolia funds, does not call the `private_shield` Soroban contract, and does not settle USDC. The UI route label is therefore design intent, not evidence of a completed confidential USDC payment.
+The legacy `/api/pay` and relayer routes now fail closed with HTTP 410. The current application does not submit sponsor-funded XLM, move Base Sepolia or Arbitrum Sepolia funds, call the custom `private_shield` contract, or settle a merchant checkout. The live 1B surface is the browser-controlled official confidential wallet on the Vault tab; its proofs and transaction signing stay in the browser.
 
-Audit date: 2026-12-26 · Base HEAD: `f440f8d` · Milestone 0: complete · Milestone 1 foundation: complete · Hackathon: Stellar Hacks — Full Orbit · Budget: $0 · Network: Testnet only.
+Audit date: 2026-12-26 · Base HEAD: `f3104e6` · Milestone 0: complete · Milestone 1 foundation: complete · Milestone 1B: implemented, manual verification pending · Hackathon: Stellar Hacks — Full Orbit · Budget: $0 · Network: Testnet only.
 
 ## Product vision
 
@@ -29,22 +29,23 @@ These are product goals. The implementation status below is the authoritative di
 | Custom Soroban `private_shield` source | IMPLEMENTED BUT UNVERIFIED | `contracts/src/lib.rs` exposes invoice, vault, `burner_pay` and `verify_view_key` entry points; tests use `env.mock_all_auths()`. The contract stores a plaintext `shielded_amount` and a single commitment; it is not the official Confidential Tokens implementation. |
 | Custom contract unit tests | REAL AND VERIFIED | The narrow Homebrew `libgit2` repair restored Cargo; `cargo test --offline` passes 4/4 custom tests. This does not validate the official Confidential Tokens stack. |
 | Official OpenZeppelin Confidential Tokens v0.8.0 SDK | REAL AND VERIFIED locally | SDK commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` builds; its fast suite passes; real local UltraHonk proving and verification passes for 5 operation circuits. The SDK is unaudited and Testnet-only. |
-| Official v0.8.0 Soroban contracts | REAL AND VERIFIED ON TESTNET | The official verifier, auditor, factory, allowlist and confidential-token WASMs built with rustup `1.101.0` are deployed against the verified Circle USDC SAC. All six verifier VKs were registered, and a genuine 20 USDC faucet-funded holder flow completed: 5 USDC deposit, 2 USDC confidential transfer, 1 USDC withdrawal, event recovery and backing-asset conservation. |
+| Official v0.8.0 Soroban contracts | REAL AND VERIFIED ON TESTNET | The official verifier, auditor, factory, allowlist and confidential-token WASMs built with rustup `1.101.0` are deployed against the verified Circle USDC SAC. All six verifier VKs were registered, and the faucet-funded holder flow completed with `0.5000000` USDC deposited, `0.2000000` USDC transferred confidentially, `0.1000000` USDC withdrawn, event recovery and backing-asset conservation. The original script labels used whole-USDC wording for seven-decimal unit values. |
+| Official Confidential Tokens frontend wallet | PARTIAL — browser sequence verified | `frontend/src/lib/confidentialWallet.ts` and `ConfidentialWalletPanel.tsx` use the pinned SDK, browser UltraHonk assets, Freighter signing, encrypted local openings, StateEngine recovery, exact public/backing reads and proof verification. Identity recovery, two confidential transfers, two merges and one withdrawal are browser-evidenced; deposit, persistence/reload, repeatability and remaining negative checks remain open. |
 | Portfolio discovery | IMPLEMENTED BUT UNVERIFIED | `/api/portfolio` performs read-only RPC/explorer scans and caches results for 30 seconds. It recognizes broad stablecoin symbols and does not prove that each asset has a supported CCTP or settlement route. |
 | Pay configuration validation | REAL AND VERIFIED | `frontend/src/app/api/pay/config.mjs` validates Stellar public keys, contract IDs, raw secret seeds and sponsor-key matching. The pay regression suite passes 5/5. |
 | Pay retry/deduction guards | REAL AND VERIFIED | Deterministic burner derivation, Horizon memo lookup, idempotent replay handling and failed-settlement deduction guards are covered by `npm run test:pay`. These controls protect the current XLM path; they do not create cross-chain or USDC execution. |
-| Current `/api/pay` execution | REAL AND VERIFIED as XLM only | `frontend/src/app/api/pay/route.ts` creates a classic burner account and uses `Operation.payment` with `Asset.native()` for both legs. The sponsor funds the principal. `TESTNET_USDC_SAC` is validated but not used. |
+| Current `/api/pay` execution | FAIL-CLOSED | The legacy route returns sanitized HTTP 410 and cannot create sponsor-funded XLM or simulated settlement. The old implementation remains unreachable for historical context only. |
 | Previous 79-character sponsor failure | REAL AND VERIFIED from the reported failure path | The invalid value reached `Keypair.fromSecret`; validation now rejects it before transaction construction. The prior failure occurred before submission, and no transaction was associated with that failed attempt. |
 | Stellar Muxed invoice UI | SIMULATED | `formatMuxedAddress()` creates unchecked synthetic text; the SDK reports the generated `M...` value is invalid. Invoice creation is local state and does not call `create_muxed_invoice`. |
 | Soroban invoice deposit | IMPLEMENTED BUT UNVERIFIED / not used by normal UI | `/api/relayer/inbound` can call `deposit_invoice` only through `invokePrivateShieldSponsored`; source validation checks transaction success but not the asset, amount, destination or invoice. Blank hashes become `sim_...`. |
 | Auditor view key | SIMULATED | `verifyAuditorViewKey()` compares a browser SHA-256 hash. It does not generate or verify an official confidential-token auditor key or selective-disclosure proof. |
-| Passkey smart account | UNSUPPORTED | The passkey UI stores a hardcoded placeholder address in `connectWalletWithPersistence`. No WebAuthn ceremony or `stellar/smart-account-kit` integration exists. |
+| Passkey smart account | UNSUPPORTED | No WebAuthn ceremony or `stellar/smart-account-kit` integration exists; the passkey option is disabled for this milestone and does not supply an address fallback. |
 | Ephemeral burner smart account | UNSUPPORTED in the live product path | The current burner is a deterministic Ed25519 classic account derived from the sponsor seed. It is not a Soroban smart account, and the current pay route never calls `burner_pay`. |
 | External source authorization/transfers | UNSUPPORTED | EVM/Solana connectors request accounts and scan balances; no source-chain USDC approval, burn, transfer, CCTP attestation or user-signed source transaction is executed. |
 | CCTP | UNSUPPORTED | No Circle CCTP contracts, Iris attestation handling or destination mint/forward call exists in the repository. The outbound relayer returns a SHA-256-derived external hash for non-Stellar destinations. |
-| Real Stellar USDC receive/spend | UNSUPPORTED | Testnet USDC identity is verified, but no official Tacenda wrapper is deployed and no user-funded deposit or confidential transfer was submitted. The current live pay route still transfers XLM from the sponsor. |
+| Real Stellar USDC wallet operations | PARTIAL — browser sequence verified | The Vault surface has browser evidence for identity recovery, confidential transfer, merge, withdrawal, event recovery and public/backing reconciliation with real allowlisted Freighter accounts. Browser deposit, persistence/reload, repeatability and remaining negative checks remain open. Invoice, CCTP and merchant checkout remain unsupported. |
 | LocalStorage balance deductions | SIMULATED | `walletPersistence.ts` applies session deductions to displayed portfolio values. This is acceptable only for an isolated simulator; it is not chain reconciliation. |
-| Demo Simulator isolation | UNSUPPORTED / misleading today | The UI defaults to `simulator`, but `SpendPrivatelyTab` still calls `/api/pay`; the mode is not sent to the API and does not prevent live network calls. The sample wallet values are fictional, but the checkout path is not isolated. |
+| Demo Simulator isolation | IMPLEMENTED BUT UNVERIFIED IN BROWSER | Live confidential operations require Live Testnet mode and a real Freighter G address. The sample wallet is explicitly simulator-only; legacy settlement APIs fail closed. Browser network-panel confirmation remains part of the manual gate. |
 | Live XLM smoke evidence | REAL AND VERIFIED as XLM only | See the transaction table below. These transactions are not evidence of USDC, CCTP, confidential-token or Base Sepolia movement. |
 
 ### Actual source map
@@ -55,11 +56,14 @@ These are product goals. The implementation status below is the authoritative di
 | `contracts/src/confidential_vault.rs` | Stores `shielded_amount` as readable contract state, transfers the configured token, and hashes a view-key string. |
 | `contracts/src/burner_spend.rs` | Debits the custom numeric balance and transfers the underlying token to a burner and merchant; requires both addresses to authorize. |
 | `frontend/src/lib/stellar.ts` | Generates synthetic invoice/burner strings, local SHA-256 “proofs”, and calls the relayer/pay APIs. |
-| `frontend/src/app/api/pay/route.ts` | Validates input, creates a classic burner, sends sponsor XLM to it, then sends XLM to the merchant or configured bridge address. |
+| `frontend/src/app/api/pay/route.ts` | Legacy sponsor-funded XLM checkout retained for history but exported as a sanitized HTTP 410 fail-closed route in Milestone 1B. |
+| `frontend/src/lib/confidentialWallet.ts` | Browser-only official SDK runtime: encrypted identity/openings, Freighter signatures, browser proof generation/verification, StateEngine recovery and exact Horizon/SAC balance checks. |
+| `frontend/src/components/ConfidentialWalletPanel.tsx` | Live Vault controls for registration, deposit/merge, confidential transfer, withdrawal, recovery status and explorer links. |
+| `frontend/public/confidential-bb/` | Pinned browser Barretenberg assets required for local UltraHonk proving; no keys or openings are stored there. |
 | `frontend/src/app/api/relayer/inbound/route.ts` | Accepts a claimed source transaction, weakly checks success, creates a new local commitment, and invokes the custom contract or its simulation fallback. |
 | `frontend/src/app/api/relayer/outbound/route.ts` | Invokes the custom contract or simulation fallback; for non-Stellar destinations it hashes metadata into a fabricated external-chain hash. |
 | `frontend/src/app/api/portfolio/route.ts` | Performs keyless read-only discovery. Discovery is not authorization and does not make an asset executable. |
-| `frontend/src/lib/walletPersistence.ts` | Connects injected wallets, stores session data, applies local deductions and uses a placeholder for passkeys. |
+| `frontend/src/lib/walletPersistence.ts` | Connects supported wallets for session identity; rejects fake passkey/EVM/Solana fallbacks for the live confidential surface and keeps sample balances simulator-only. |
 | `frontend/src/components/ReceivePrivatelyTab.tsx` | Creates local invoice objects; permits blank source hashes and labels the resulting flow as relayed/shielded. |
 | `frontend/src/components/SpendPrivatelyTab.tsx` | Computes a smallest-fragment-first display allocation, but sends only source metadata to `/api/pay`; it does not transfer those sources. |
 | `frontend/src/app/page.tsx` | Defaults to simulator mode and mutates local demo/live display balances after receipt callbacks. |
@@ -141,7 +145,7 @@ For external funding, run CCTP first, verify the Stellar arrival, then perform t
 
 ### Passkey smart accounts and burners
 
-The official [Stellar Smart Account Kit](https://github.com/stellar/smart-account-kit) provides WebAuthn passkey authentication, OpenZeppelin Stellar smart accounts, policy controls and optional fee sponsorship. Its repository warns that the SDK, relayer proxy and indexer integration are unaudited even when underlying contracts have a separate audit. The current Tacenda code does not use it: the passkey option stores a hardcoded placeholder address and never runs WebAuthn.
+The official [Stellar Smart Account Kit](https://github.com/stellar/smart-account-kit) provides WebAuthn passkey authentication, OpenZeppelin Stellar smart accounts, policy controls and optional fee sponsorship. Its repository warns that the SDK, relayer proxy and indexer integration are unaudited even when underlying contracts have a separate audit. The current Tacenda code does not use it: the passkey option is disabled and never runs WebAuthn.
 
 A random or deterministic Ed25519 burner keypair is not a passkey-controlled smart account. A one-time burner can be evaluated as a real smart-account/spender policy with an exact amount, expiry and replay protection, but the contract authorization, proof, fee sponsorship and merchant transfer must be tested on Testnet. Atomicity across independent EVM/Solana/Stellar chains cannot be assumed.
 
@@ -160,7 +164,7 @@ The credible implementation must first restrict the spendable set to exact suppo
 
 ## Local setup
 
-Portfolio discovery and the UI can be inspected locally. The current live `/api/pay` smoke path requires a server-side `STELLAR_SPONSOR_SECRET` containing a raw 56-character Stellar `S...` seed; never place it in browser code, JSON, XDR or source control. It authorizes sponsor-funded XLM smoke payments only and is not a user-funding implementation.
+Portfolio discovery and the UI can be inspected locally. Live Milestone 1B wallet operations require Freighter on Stellar Testnet and a real allowlisted G address. No sponsor secret is required by the browser confidential wallet, and no signing seed or confidential root is sent to the backend.
 
 ```bash
 git clone https://github.com/dalamaa/Tacenda.git
@@ -170,13 +174,13 @@ npm install
 npm run dev
 ```
 
-Use the explicit Demo Simulator only for UX inspection. Until simulator isolation is fixed in an authorized implementation milestone, do not treat its checkout as a dry run or as financial evidence.
+Use the explicit Demo Simulator only for UX inspection. It has fictional balances and cannot execute the live confidential wallet; the legacy checkout and relayer endpoints fail closed rather than acting as a dry run.
 
 ## Milestones 0–1 verification
 
 Milestone 0 is **COMPLETE**: the exact Cargo failure was a Homebrew `libgit2` → `libllhttp.9.4.dylib` linkage mismatch. Reinstalling only `libgit2` restored Cargo; `cargo test --offline` passes 4/4 custom contract tests.
 
-Milestone 1 is **COMPLETE FOR THE OFFICIAL TESTNET FOUNDATION**. OpenZeppelin `stellar-contracts` v0.8.0 was inspected at commit `ddc327eb92d63709436da3a8455f641c2d5476c5`, and the pinned SDK at commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` generated and locally verified the required proofs. The official foundation is deployed and all six verifier keys are registered. Alice’s 20 USDC faucet payment is confirmed in ledger `6451047`; the live flow deposited 5 USDC, transferred 2 confidential USDC to recipient2, withdrew 1 USDC, recovered both states from events and conserved the backing asset. Tacenda’s frontend remains intentionally unconnected to this Milestone 1 foundation; that is future product integration work, not evidence of a failed foundation test.
+Milestone 1 is **COMPLETE FOR THE OFFICIAL TESTNET FOUNDATION**. OpenZeppelin `stellar-contracts` v0.8.0 was inspected at commit `ddc327eb92d63709436da3a8455f641c2d5476c5`, and the pinned SDK at commit `aad17069714713bcb36fa376d0f2a87743e8e2a7` generated and locally verified the required proofs. The official foundation is deployed and all six verifier keys are registered. Alice’s 20 USDC faucet payment is confirmed in ledger `6451047`; the isolated foundation flow deposited `0.5000000` USDC, transferred `0.2000000` confidential USDC to recipient2, withdrew `0.1000000` USDC, recovered both states from events and conserved the backing asset. The separate 1B frontend now has partial browser evidence, but its full exit gate remains open.
 
 ### Milestone 1 recovery evidence
 
@@ -191,7 +195,7 @@ Milestone 1 is **COMPLETE FOR THE OFFICIAL TESTNET FOUNDATION**. OpenZeppelin `s
 | Holder setup | Alice allowlist tx `33064fc7a8a7409e096b41fd6c52a2b963720c9226bf5fb7ec2bc4f0d4009eeb`; Alice USDC trustline tx `2e15c218c5a1cbd569581fd5ec25ce9cc83a0693b672118d2ecb0929dccf6052` · ledger `6450782`; recipient2 allowlist tx `a66a3e8fc07fae0102506d20cd921ac770488621ce4301ec1d3baf405b158135`; recipient2 trustline tx `6383b0b72ef85b21092f13389f3991a8611ee5201bce952c6b560b98072f58b3` · ledger `6450885` |
 | Verifier VK registrations | Register `2a849f6ab42bb7bb8a48878237df30e0ca9ff0d5712de64f9e3ebc94941b9118` · ledger `6451171`; Withdraw `d8a178446c32a0142dd015f6fe84d1bba735490c6cdbf7176c2f0a0fe9d6b535` · `6451172`; Transfer `9580ed83aac0747b8cb7403d6afef1e48a4a4c33ef5ffef6d25ee77c5dfa09e5` · `6451173`; Spender transfer `d8dc3f8f0e7353d3d613b1074532869613f798eaf9edcf53416b5d1201608036` · `6451174`; Set spender `74082fbaf6b4451b50d87aea4167f74ea4529d429d9f7ddbd090c63e795cb3d5` · `6451175`; Clawback `0a88a6bd1574dc3da52f3985daf65b95f2d23a1f2dae72896833afed4d7b44ef` · `6451176` |
 
-Alice’s faucet funding is confirmed: `20.0000000 USDC` from issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, transaction `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`. The live Milestone 1 flow used only 5 USDC for deposit, 2 USDC for confidential transfer and 1 USDC for public withdrawal.
+Alice’s faucet funding is confirmed: `20.0000000 USDC` from issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, transaction `28d30898af246f443fa2355c3391c9f573c1ea6345879d722b79de56bf639a43`, ledger `6451047`. The original script’s seven-decimal unit values moved `0.5000000` USDC into the confidential balance, transferred `0.2000000` confidential USDC and withdrew `0.1000000` USDC publicly.
 
 ### Live Milestone 1 holder-flow evidence
 
@@ -199,15 +203,40 @@ Alice’s faucet funding is confirmed: `20.0000000 USDC` from issuer `GBBD47IF6L
 | --- | --- | ---: | --- |
 | Register Alice | `12a6d7d04afb80e0b880b131b9058b7eeae98f38bd0b7656251e03c1df75b7d8` | 6451181 | Register proof locally verified and accepted on-chain |
 | Register recipient2 | `dc401b27f062b538bddb99cd1cae45914791c969b03fb7032805071951a6b214` | 6451183 | Register proof locally verified and accepted on-chain |
-| Deposit Alice → confidential balance | `4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0` | 6451185 | 5.0000000 USDC moved from Alice’s public balance |
-| Merge Alice | `90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201` | 6451186 | Alice spendable confidential opening = 5.0000000 USDC |
-| Confidential transfer Alice → recipient2 | `d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab` | 6451188 | 2.0000000 USDC transferred; Alice = 3.0000000, recipient2 receiving = 2.0000000 |
-| Merge recipient2 | `6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88` | 6451189 | Recipient2 spendable confidential opening = 2.0000000 USDC |
-| Withdraw recipient2 → public | `0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501` | 6451191 | 1.0000000 USDC withdrawn; recipient2 confidential balance = 1.0000000 USDC |
+| Deposit Alice → confidential balance | `4b7b235fd68928b6f4cecd0b156429067e9314af54a2baee5df030f1b07163a0` | 6451185 | `0.5000000` USDC moved from Alice’s public balance |
+| Merge Alice | `90ca5413c825a6f0b09215abcaacced2ac8125b505f5fef9952ef050d0bd9201` | 6451186 | Alice spendable confidential opening = `0.5000000` USDC before the later transfer |
+| Confidential transfer Alice → recipient2 | `d2e62620bb050b2fd967a2fcc669e806fd2612a128e4ac3f0ced7f335f8783ab` | 6451188 | `0.2000000` USDC transferred; Alice = `0.3000000`, recipient2 receiving = `0.2000000` |
+| Merge recipient2 | `6ce71004b3ed9eb77975dfca2205ccbda46399ae96d9676aade1662b27afab88` | 6451189 | Recipient2 spendable confidential opening = `0.2000000` USDC |
+| Withdraw recipient2 → public | `0d75df7ed9978b05dddef1c6c3f4c1246b62907439ada452dc9fcd6ed3f6c501` | 6451191 | `0.1000000` USDC withdrawn; recipient2 confidential balance = `0.1000000` USDC |
 
-Public/backing accounting was conserved in 7-decimal USDC units: Alice public `20.0000000 → 15.0000000`, recipient2 public `0 → 1.0000000`, and the confidential token’s underlying SAC balance `0 → 4.0000000`. The sum remained `20.0000000 USDC`. Event recovery returned Alice spendable `3.0000000` and recipient2 spendable `1.0000000`; both SDK consistency checks passed against on-chain commitments. A proof with one corrupted byte was rejected before submission with contract error `3506` (`Zero-knowledge proof verification failed`); it has no transaction hash.
+Public/backing accounting was conserved in 7-decimal USDC units: Alice public `20.0000000 → 19.5000000`, recipient2 public `0 → 0.1000000`, and the confidential token’s underlying SAC balance `0 → 0.4000000`. The sum remained `20.0000000 USDC`. Event recovery returned Alice spendable `0.3000000` and recipient2 spendable `0.1000000`; both SDK consistency checks passed against on-chain commitments. A proof with one corrupted byte was rejected before submission with contract error `3506` (`Zero-knowledge proof verification failed`); it has no transaction hash.
 
-The verified Testnet USDC identity is classic `USDC` issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; its SAC is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`. The user-funded USDC and confidential-token operations are now visible on-chain and recorded above. The official foundation flow is complete; the Tacenda application is still not integrated with it.
+The verified Testnet USDC identity is classic `USDC` issued by `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; its SAC is `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`. The user-funded USDC and confidential-token operations are visible on-chain and recorded above. The official foundation flow is complete; the 1B browser integration has partial live evidence and remains open for its remaining gates.
+
+### Milestone 1B browser progress checkpoint
+
+Alice and Bob independently recovered their original confidential identities in the browser. An incorrect
+passphrase was rejected and the correct passphrase unlocked the existing identity. The following browser-observed
+sequence was confirmed read-only through Horizon as successful Soroban `invoke_host_function` transactions:
+
+| Operation | Transaction | Ledger | Fee |
+| --- | --- | ---: | ---: |
+| Alice → Bob confidential transfer, `0.1000000` USDC | `7781b7c439c22ede92c9716bc94455b6b8a7da15945f8bb789fa74c29c0e1982` | 6453232 | `0.0105661 XLM` |
+| Bob merge | `0002fba23f11ef0369113e288b8163333762135982c82a6a73bf9881a7c87c1d` | 6453288 | `0.0006237 XLM` |
+| Bob → Alice confidential transfer, `0.0500000` USDC | `13321702a814ff8effb703aec695d9b4e95f06e5c01031a1618f8ceeb93378da` | 6453315 | `0.0105677 XLM` |
+| Alice merge | `b75cee6cb78eee1c2799914907a64ebddace014c872bde262030ddb81b4ff6b8` | 6453327 | `0.0006237 XLM` |
+| Alice withdrawal, `0.0200000` USDC | `c4398e2c8e27e9d273af24c9350f340aca310eee2928a340658ec8af1cccb6b5` | 6453342 | `0.0103382 XLM` |
+
+Read-only StateEngine, Horizon and SAC reconciliation at ledger `6453500` returned Alice public `19.5200000`,
+confidential `0.2300000`, receiving `0`; Bob public `0.1000000`, confidential `0.1500000`, receiving `0`;
+and shared backing `0.3800000` USDC. This is one chained browser execution, not the three independent
+executions required for full Milestone 1B completion. Browser deposit, persistence/reload, remaining negative
+checks and simulator network-panel evidence remain open.
+
+Pending UX improvements are recorded but intentionally not implemented in this checkpoint: move merge above
+deposit and withdrawal; distinguish spendable, pending incoming and total confidential holdings; separate transfer
+and deposit/withdrawal amount inputs; connect Spend Money Privately to the verified confidential payment engine;
+and move protocol details into expandable advanced information.
 
 The official privacy boundary remains: addresses, operation types, timing and deposits/withdrawals are public; confidential-token balances and private transfer amounts are commitment-backed and verified by client-generated proofs. Auditor access is account-scoped, while selective disclosure is a separate event-bound off-chain proof mechanism. This is confidentiality, not total anonymity or guaranteed unlinkability.
 
@@ -215,14 +244,22 @@ The official privacy boundary remains: addresses, operation types, timing and de
 
 ```bash
 cd frontend
+npx tsc --noEmit
 npm run test:pay
+npm run test:confidential
 npm run build
 
 cd ../contracts
 cargo test --offline
 ```
 
-Audit checkpoint results: `npm run test:pay` passed 5/5; `npm run build` passed with the existing Freighter deprecation warning; `cargo test --offline` passed 4/4 after the `libgit2` repair; the official SDK build and local proof tests passed. The five official v0.8.0 WASMs built successfully, all six verifier VKs were registered, and the foundation executed the genuine user-funded Testnet flow recorded above. No frontend or Milestone 2 implementation was performed.
+The Milestone 1B source checkpoint has passed TypeScript compilation, the existing pay regression suite (5/5), the confidential fail-closed/encryption/source-separation/registered-root regression suite (10/10), production build and `git diff --check`. The build retains the existing Freighter deprecation warning. The browser sequence is partially evidenced; deposit, persistence/reload, repeatability, remaining negative checks and browser network-panel evidence remain open.
+
+## Milestone 1B frontend integration checkpoint
+
+Milestone 1B is **PARTIAL**. The Vault tab uses the pinned OpenZeppelin v0.8.0 SDK with browser-side UltraHonk proving, Freighter transaction signing, encrypted passphrase-protected identity/opening storage, event-based StateEngine recovery, exact issuer-checked public USDC reads, confidential balance reads and SAC backing checks. The browser UI reports proof verification, confirmed transaction hashes, ledgers and Stellar Expert links.
+
+The implementation supports the original Alice/recipient2 confidential roots without replacing them: those private roots remain outside the repository, and the browser selects the registered on-chain key derivation before replaying events. The latest read-only Testnet reconciliation confirmed Alice at public `19.5200000` / confidential `0.2300000` and Bob at public `0.1000000` / confidential `0.1500000`, with `0.3800000` USDC backing. One chained browser sequence is recorded above; at least three independent successful browser executions, reload persistence, remaining failure cases and simulator network isolation remain required before Milestone 1B can be marked complete. See [`TESTING.md`](TESTING.md) for the evidence matrix and continuation steps.
 
 ## Recommended milestones
 

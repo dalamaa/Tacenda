@@ -21,8 +21,6 @@ import {
 } from "@/lib/types";
 import {
   createMuxedInvoice,
-  randomTxHash,
-  settleInboundRelayer,
   verifyAuditorViewKey,
 } from "@/lib/stellar";
 
@@ -143,35 +141,12 @@ export function ReceivePrivatelyTab({
 
   const handleSettle = async () => {
     if (!checkoutInvoice) return;
-    setSettling(true);
-    setSettleError(null);
-    try {
-      const inboundTx = clientTxHash.trim() || `sim_${randomTxHash()}`;
-      const res = await settleInboundRelayer({
-        muxedId: checkoutInvoice.muxedId,
-        muxedAddress: checkoutInvoice.muxedAddress,
-        amountUsdc: checkoutInvoice.amountUsdc,
-        sourceChain: checkoutRail,
-        inboundTxHash: inboundTx,
-        receiptCommitment: checkoutInvoice.receiptCommitment,
-      });
-
-      onInvoicePaid(
-        checkoutInvoice.muxedId,
-        checkoutRail,
-        inboundTx,
-        res.stellarTxHash,
-        res.stellarExplorerUrl
-      );
-      setClientTxHash("");
-      setCheckoutInvoice(null);
-    } catch (err) {
-      setSettleError(
-        err instanceof Error ? err.message : "Failed to settle invoice"
-      );
-    } finally {
-      setSettling(false);
-    }
+    setSettleError(
+      networkMode === "simulator"
+        ? "The legacy invoice preview is isolated and cannot submit network requests. Use the Confidential USDC Wallet in Live Testnet mode for real operations."
+        : "Muxed invoices and relayed deposits are not implemented in Milestone 1B. Use the Confidential USDC Wallet in the Vault tab."
+    );
+    return;
   };
 
   const handleExportViewKey = async (inv: MuxedInvoice) => {
@@ -186,11 +161,11 @@ export function ReceivePrivatelyTab({
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-white">
-              Universal Muxed Invoice
+              Legacy Invoice Preview (not live in 1B)
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              Enter only the amount and memo. Payers settle from any chain; your
-              Stellar vault receives shielded USDC with zero address exposure.
+              Muxed invoices, relayers and cross-chain receive are outside this
+              milestone. The live path is the official confidential-token wallet.
             </p>
           </div>
 
@@ -227,20 +202,17 @@ export function ReceivePrivatelyTab({
 
             <button
               type="submit"
-              disabled={creating}
+              disabled
               className="min-h-[44px] w-full rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
             >
               {creating
-                ? "Generating Muxed Address…"
-                : "Generate Universal Invoice (M…)"}
+                ? "Generating preview…"
+                : "Unavailable in Milestone 1B"}
             </button>
           </form>
 
           <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            <span className="font-medium text-slate-300">Relayer:</span>{" "}
-            {networkMode === "simulator"
-              ? "Testnet Relayer + Ledger-Anchored Simulation"
-              : "Live Stellar Testnet Soroban RPC"}
+            Live receive status: <span className="font-medium text-slate-300">not implemented in Milestone 1B</span>. No hash or balance is created by this preview.
           </div>
         </div>
       </div>
