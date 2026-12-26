@@ -35,9 +35,15 @@ import {
   DISCONNECTED_SESSION,
   disconnectWallet,
   fetchDiscoveredPortfolio,
+  applySessionDeductions,
+  clearSessionDeductions,
+  getDiscoveredAssetUsdValue,
   getSessionAssetBalances,
   linkSolanaToSession,
+  loadSessionDeductions,
   loadPersistedSession,
+  recordSessionDeductions,
+  saveSessionDeductions,
 } from "@/lib/walletPersistence";
 
 const INITIAL_INVOICES: MuxedInvoice[] = [
@@ -78,6 +84,7 @@ export default function HomePage() {
     latestLedger: null,
     networkPassphrase: "Test SDF Network ; September 2015",
   });
+  const [hasSessionDeductions, setHasSessionDeductions] = useState(false);
 
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
@@ -86,12 +93,16 @@ export default function HomePage() {
     fetchTestnetStatus().then(setTestnetStatus);
     const saved = loadPersistedSession();
     if (saved) {
-      setSession(saved);
+      const deductions = loadSessionDeductions();
+      setHasSessionDeductions(deductions.length > 0);
+      setSession(applySessionDeductions(saved, deductions));
       if (saved.isRealWallet) {
         setNetworkMode("testnet");
       }
       if (!saved.isSampleWallet) {
-        fetchDiscoveredPortfolio(saved).then(setSession);
+        fetchDiscoveredPortfolio(saved).then((enriched) =>
+          setSession(applySessionDeductions(enriched, loadSessionDeductions()))
+        );
       }
     }
   }, []);
@@ -102,7 +113,7 @@ export default function HomePage() {
   ) => {
     if (provider === "sample") {
       const next = connectSampleFragmentedWallet();
-      setSession(next);
+      setSession(applySessionDeductions(next, loadSessionDeductions()));
       return;
     }
     const next = await connectWalletWithPersistence(provider, options);
@@ -111,7 +122,7 @@ export default function HomePage() {
       setNetworkMode("testnet");
     }
     const enriched = await fetchDiscoveredPortfolio(next);
-    setSession(enriched);
+    setSession(applySessionDeductions(enriched, loadSessionDeductions()));
   };
 
   const handleDisconnect = () => {
@@ -156,19 +167,55 @@ export default function HomePage() {
     stellarUsedUsdc: number,
     receipt: BurnerPaymentReceipt
   ) => {
+    const newDeductions = receipt.sources
+      .filter(
+        (source) =>
+          source.chainId !== undefined &&
+          source.symbol &&
+          !source.label.toLowerCase().includes("confidential vault")
+      )
+      .map((source) => ({
+        chainId: String(source.chainId),
+        symbol: source.symbol as string,
+        amountUsdc: source.amountUsdc,
+      }));
+    if (newDeductions.length > 0) {
+      saveSessionDeductions(
+        recordSessionDeductions(loadSessionDeductions(), newDeductions)
+      );
+      setHasSessionDeductions(true);
+    }
+
     if (networkMode === "simulator") {
       setDemoVaultBalanceUsdc((bal) => Math.max(0, bal - stellarUsedUsdc));
     } else {
       setLiveVaultBalanceUsdc((bal) => Math.max(0, bal - stellarUsedUsdc));
     }
+    setSession((current) => applySessionDeductions(current, newDeductions));
     setReceipts((prev) => [receipt, ...prev]);
+  };
+
+  const handleResetDemoDeductions = async () => {
+    clearSessionDeductions();
+    setHasSessionDeductions(false);
+    if (session.isSampleWallet) {
+      setSession(connectSampleFragmentedWallet());
+      return;
+    }
+    if (session.connected) {
+      const fresh = await fetchDiscoveredPortfolio(session);
+      setSession(fresh);
+    }
   };
 
   const assetBalances = getSessionAssetBalances(session);
   const discoveredAssets = session.discoveredAssets ?? [];
   const totalConnectedAssetsUsdc =
     discoveredAssets.length > 0
-      ? discoveredAssets.reduce((sum, a) => sum + a.balance, 0)
+      ? discoveredAssets.reduce(
+          (sum, a) => sum + getDiscoveredAssetUsdValue(a),
+          0
+        )
       : CHAIN_ASSET_METADATA.reduce(
           (sum, c) => sum + (assetBalances[c.id] ?? 0),
           0
@@ -269,6 +316,10 @@ export default function HomePage() {
             onBurnerPaid={handleBurnerPaid}
             receipts={receipts}
             networkMode={networkMode}
+            onRefreshPortfolio={async () => {
+              const fresh = await fetchDiscoveredPortfolio(session);
+              setSession(applySessionDeductions(fresh, loadSessionDeductions()));
+            }}
           />
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
@@ -402,10 +453,9 @@ export default function HomePage() {
                               </div>
                             </div>
                             <div className="font-mono text-xs font-semibold tabular-nums text-white">
-                              ${asset.balance.toFixed(2)}{" "}
-                              <span className="text-[10px] font-normal text-slate-400">
-                                {asset.symbol}
-                              </span>
+                              {asset.symbol.toUpperCase() === "XLM"
+                                ? `${asset.balance.toFixed(2)} XLM`
+                                : `$${getDiscoveredAssetUsdValue(asset).toFixed(2)} ${asset.symbol}`}
                             </div>
                           </div>
                         ))
@@ -433,6 +483,15 @@ export default function HomePage() {
                   </div>
 
                   <div className="mt-4 flex items-center justify-end gap-2">
+                    {hasSessionDeductions && (
+                      <button
+                        type="button"
+                        onClick={handleResetDemoDeductions}
+                        className="rounded-lg border border-amber-500/20 bg-amber-500/[0.05] px-3 py-1.5 text-xs font-medium text-amber-300 transition hover:border-amber-500/40 hover:bg-amber-500/10"
+                      >
+                        Reset Demo Deductions
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => setPickerOpen(true)}

@@ -22,6 +22,7 @@ import {
 import { TestnetStatus } from "@/lib/stellar";
 import {
   CHAIN_ASSET_METADATA,
+  getDiscoveredAssetUsdValue,
   getSessionAssetBalances,
 } from "@/lib/walletPersistence";
 
@@ -83,7 +84,10 @@ export function VaultHeader({
   const discoveredAssets = session.discoveredAssets ?? [];
   const totalConnectedUsdc =
     discoveredAssets.length > 0
-      ? discoveredAssets.reduce((sum, a) => sum + a.balance, 0)
+      ? discoveredAssets.reduce(
+          (sum, a) => sum + getDiscoveredAssetUsdValue(a),
+          0
+        )
       : CHAIN_ASSET_METADATA.reduce(
           (sum, c) => sum + (assetBalances[c.id] ?? 0),
           0
@@ -320,10 +324,9 @@ export function VaultHeader({
                                   </div>
                                 </div>
                                 <span className="font-mono text-xs font-semibold tabular-nums text-white">
-                                  ${asset.balance.toFixed(2)}{" "}
-                                  <span className="text-[10px] font-normal text-slate-400">
-                                    {asset.symbol}
-                                  </span>
+                                  {asset.symbol.toUpperCase() === "XLM"
+                                    ? `${asset.balance.toFixed(2)} XLM`
+                                    : `$${getDiscoveredAssetUsdValue(asset).toFixed(2)} ${asset.symbol}`}
                                 </span>
                               </div>
                             ))

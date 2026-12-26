@@ -6,13 +6,22 @@ import {
 } from "@stellar/freighter-api";
 import {
   AuthProvider,
+  DiscoveredAsset,
   SettlementRail,
   WalletAssetBalances,
   WalletSession,
 } from "./types";
+import { DEPLOYER_SPONSOR_ADDRESS } from "./stellar";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
+const SESSION_DEDUCTIONS_STORAGE_KEY = "tacenda_session_deductions_v1";
 export const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+
+export interface SessionDeduction {
+  chainId: string;
+  symbol: string;
+  amountUsdc: number;
+}
 
 export const SAMPLE_FRAGMENTED_BALANCES: WalletAssetBalances = {
   stellar: 0.0,
@@ -114,8 +123,129 @@ export function clearPersistedSession(): void {
   }
 }
 
+function normalizeAssetSymbol(symbol?: string): string {
+  return (symbol || "").normalize("NFKC").replace(/₮/g, "T").toUpperCase();
+}
+
+export function getDiscoveredAssetUsdValue(asset: DiscoveredAsset): number {
+  if (typeof asset.usdValue === "number") return Math.max(0, asset.usdValue);
+  return normalizeAssetSymbol(asset.symbol) === "XLM" ? 0 : Math.max(0, asset.balance);
+}
+
+export function loadSessionDeductions(): SessionDeduction[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const parsed = JSON.parse(
+      window.localStorage.getItem(SESSION_DEDUCTIONS_STORAGE_KEY) || "[]"
+    ) as SessionDeduction[];
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (item) =>
+            item &&
+            typeof item.chainId === "string" &&
+            typeof item.symbol === "string" &&
+            Number.isFinite(item.amountUsdc) &&
+            item.amountUsdc > 0
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveSessionDeductions(deductions: SessionDeduction[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      SESSION_DEDUCTIONS_STORAGE_KEY,
+      JSON.stringify(deductions.filter((item) => item.amountUsdc > 0))
+    );
+  } catch {
+    // Ignore quota/private-mode storage errors.
+  }
+}
+
+export function clearSessionDeductions(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(SESSION_DEDUCTIONS_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
+export function recordSessionDeductions(
+  current: SessionDeduction[],
+  next: SessionDeduction[]
+): SessionDeduction[] {
+  const merged = current.map((item) => ({ ...item }));
+  for (const deduction of next) {
+    const match = merged.find(
+      (item) =>
+        item.chainId === deduction.chainId &&
+        normalizeAssetSymbol(item.symbol) === normalizeAssetSymbol(deduction.symbol)
+    );
+    if (match) match.amountUsdc += deduction.amountUsdc;
+    else merged.push({ ...deduction });
+  }
+  return merged;
+}
+
+/** Applies session deductions to a fresh portfolio snapshot without mutating it. */
+export function applySessionDeductions(
+  session: WalletSession,
+  deductions: SessionDeduction[]
+): WalletSession {
+  if (deductions.length === 0) return session;
+
+  const remaining = deductions.map((item) => ({ ...item }));
+  const balances = { ...getSessionAssetBalances(session) };
+  const balanceKeyByChain: Record<string, keyof WalletAssetBalances | undefined> = {
+    stellar: "stellar",
+    base: "base",
+    arbitrum: "arbitrum",
+    bnb: "bnb",
+    solana: "solana",
+    "eth-sepolia": "ethSepolia",
+    xlayer: "xlayer",
+  };
+
+  const updatedAssets = (session.discoveredAssets || []).map((asset) => {
+    const match = remaining.find(
+      (item) =>
+        item.chainId === asset.chainId &&
+        normalizeAssetSymbol(item.symbol) === normalizeAssetSymbol(asset.symbol) &&
+        item.amountUsdc > 0
+    );
+    if (!match || normalizeAssetSymbol(asset.symbol) === "XLM") return asset;
+
+    const deduction = Math.min(match.amountUsdc, getDiscoveredAssetUsdValue(asset));
+    match.amountUsdc -= deduction;
+    return {
+      ...asset,
+      balance: Math.max(0, asset.balance - deduction),
+      usdValue:
+        typeof asset.usdValue === "number"
+          ? Math.max(0, asset.usdValue - deduction)
+          : Math.max(0, asset.balance - deduction),
+    };
+  });
+
+  for (const deduction of deductions) {
+    const key = balanceKeyByChain[deduction.chainId];
+    if (key) balances[key] = Math.max(0, (balances[key] || 0) - deduction.amountUsdc);
+  }
+
+  return {
+    ...session,
+    balances,
+    discoveredAssets: updatedAssets,
+  };
+}
+
 export function disconnectWallet(): WalletSession {
   clearPersistedSession();
+  clearSessionDeductions();
   return {
     ...DISCONNECTED_SESSION,
     discoveredAssets: [],
@@ -374,11 +504,11 @@ export async function fetchDiscoveredPortfolio(
   const params = new URLSearchParams();
   if (session.evmAddress) params.set("evm", session.evmAddress);
   if (session.solanaAddress) params.set("solana", session.solanaAddress);
-  if (
-    session.smartAccountAddress &&
-    session.smartAccountAddress.startsWith("G")
-  ) {
+  if (session.smartAccountAddress?.startsWith("G")) {
     params.set("stellar", session.smartAccountAddress);
+  } else if (session.evmAddress) {
+    // EVM-only sessions still surface the active project Stellar Testnet vault.
+    params.set("stellar", DEPLOYER_SPONSOR_ADDRESS);
   }
 
   if (!params.toString()) return session;

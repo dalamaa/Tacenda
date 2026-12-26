@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { DEPLOYER_SPONSOR_ADDRESS } from "@/lib/stellar";
 
 export const dynamic = "force-dynamic";
 
@@ -19,6 +20,7 @@ export interface DiscoveredTokenBalance {
   contractAddress: string;
   balance: number;
   decimals: number;
+  usdValue?: number;
 }
 
 const PORTFOLIO_CACHE_TTL_MS = 30_000;
@@ -59,6 +61,11 @@ const ROUTESCAN_CHAIN_MAP: Record<
     chainId: "polygon-amoy",
     chainLabel: "Polygon Amoy",
     rpcUrl: "https://rpc-amoy.polygon.technology",
+  },
+  97: {
+    chainId: "bnb",
+    chainLabel: "BNB Smart Chain Testnet",
+    rpcUrl: "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
   },
 };
 
@@ -140,7 +147,7 @@ const XLAYER_KNOWN_TOKENS: {
 ];
 
 interface RpcTokenTarget {
-  chainId: "eth-sepolia" | "base" | "arbitrum";
+  chainId: "eth-sepolia" | "base" | "arbitrum" | "bnb";
   chainLabel: string;
   rpcUrl: string;
   symbol: string;
@@ -167,6 +174,15 @@ const EVM_RPC_FALLBACK_TOKENS: RpcTokenTarget[] = [
     name: "USD Coin (Base Sepolia)",
     address: "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     decimals: 6,
+  },
+  {
+    chainId: "bnb",
+    chainLabel: "BNB Smart Chain Testnet",
+    rpcUrl: "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
+    symbol: "USDC",
+    name: "USD Coin (BNB Smart Chain Testnet)",
+    address: "0x64544969ed7EBf5f083679233325356EbE738930",
+    decimals: 18,
   },
 ];
 
@@ -703,7 +719,19 @@ async function scanStellarTestnet(
 
   const results: DiscoveredTokenBalance[] = [];
   for (const b of data.balances) {
-    if (b.asset_type === "native") continue;
+    if (b.asset_type === "native") {
+      results.push({
+        chainId: "stellar",
+        chainLabel: "Stellar Testnet",
+        symbol: "XLM",
+        name: "Stellar Testnet XLM",
+        contractAddress: "native",
+        balance: Number(parseFloat(b.balance || "0").toFixed(7)),
+        decimals: 7,
+        usdValue: 0,
+      });
+      continue;
+    }
     const code = b.asset_code || "";
     if (!isStablecoinSymbol(code)) continue;
     const bal = parseFloat(b.balance || "0");
@@ -716,6 +744,7 @@ async function scanStellarTestnet(
         contractAddress: b.asset_issuer || "",
         balance: Number(bal.toFixed(4)),
         decimals: 7,
+        usdValue: Number(bal.toFixed(4)),
       });
     }
   }
@@ -731,7 +760,7 @@ async function scanRoutescanMultichain(
 
   // 1. Keyless Routescan multichain holdings endpoint (4s timeout)
   const cdnPromise = fetchJsonWithTimeout(
-    `https://cdn.routescan.io/api/evm/all/address/${evmAddress}/erc20-holdings?includedChainIds=11155111,421614,84532,11155420,80002`,
+    `https://cdn.routescan.io/api/evm/all/address/${evmAddress}/erc20-holdings?includedChainIds=11155111,421614,84532,11155420,80002,97`,
     undefined,
     4000
   );
@@ -910,8 +939,10 @@ export async function GET(req: NextRequest) {
     tasks.push(scanSolanaDevnet(solana));
   }
 
-  if (stellar && stellar.startsWith("G") && stellar.length >= 50) {
-    tasks.push(scanStellarTestnet(stellar));
+  const stellarScanAddress =
+    stellar || (evm && evm.startsWith("0x") ? DEPLOYER_SPONSOR_ADDRESS : "");
+  if (stellarScanAddress.startsWith("G") && stellarScanAddress.length >= 50) {
+    tasks.push(scanStellarTestnet(stellarScanAddress));
   }
 
   const settled = await Promise.all(tasks);
@@ -950,13 +981,14 @@ export async function GET(req: NextRequest) {
   };
 
   for (const a of assets) {
-    if (a.chainId === "stellar") summary.stellar += a.balance;
-    else if (a.chainId === "base") summary.base += a.balance;
-    else if (a.chainId === "arbitrum") summary.arbitrum += a.balance;
-    else if (a.chainId === "bnb") summary.bnb += a.balance;
-    else if (a.chainId === "solana") summary.solana += a.balance;
-    else if (a.chainId === "eth-sepolia") summary.ethSepolia += a.balance;
-    else if (a.chainId === "xlayer") summary.xlayer += a.balance;
+    const value = a.usdValue ?? a.balance;
+    if (a.chainId === "stellar") summary.stellar += value;
+    else if (a.chainId === "base") summary.base += value;
+    else if (a.chainId === "arbitrum") summary.arbitrum += value;
+    else if (a.chainId === "bnb") summary.bnb += value;
+    else if (a.chainId === "solana") summary.solana += value;
+    else if (a.chainId === "eth-sepolia") summary.ethSepolia += value;
+    else if (a.chainId === "xlayer") summary.xlayer += value;
   }
 
   const payload = {

@@ -264,3 +264,66 @@ export async function executeBurnerPay(params: {
     timestamp: new Date().toISOString(),
   };
 }
+
+/**
+ * Executes the checkout's live Stellar Testnet path. The plaintext memo never
+ * leaves the browser; only a SHA-256 commitment is sent to the relayer.
+ */
+export async function executePrivateCheckout(params: {
+  merchantAddress: string;
+  destinationChain: SettlementRail;
+  totalUsdc: number;
+  sources: {
+    id?: string;
+    chainId?: string | number;
+    symbol?: string;
+    label: string;
+    amountUsdc: number;
+  }[];
+  privateMemo: string;
+  memoHashSeed: string;
+}): Promise<BurnerPaymentReceipt> {
+  const memoHash = await sha256Hex(params.memoHashSeed);
+  const zkSpendProof = await sha256Hex(
+    `zk_spend:${memoHash}:${params.merchantAddress}:${params.totalUsdc}:${Date.now()}`
+  );
+  const res = await fetch("/api/pay", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      merchantAddress: params.merchantAddress,
+      destinationChain: params.destinationChain,
+      totalUsdc: params.totalUsdc,
+      sources: params.sources,
+      auditMemoHash: memoHash,
+      zkSpendProof,
+    }),
+  });
+
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: "Stellar checkout failed" }));
+    throw new Error(err.error || "Stellar checkout failed");
+  }
+
+  const data = await res.json();
+  return {
+    burnerAddress: data.burnerAddress,
+    merchantAddress: params.merchantAddress,
+    destinationChain: params.destinationChain,
+    totalUsdc: params.totalUsdc,
+    sources: params.sources,
+    inboundShieldTxHash: data.shieldTxHash,
+    inboundShieldExplorerUrl: data.shieldExplorerUrl,
+    stellarTxHash: data.burnerTxHash,
+    stellarExplorerUrl: data.burnerExplorerUrl,
+    outboundTxHash: data.outboundTxHash,
+    outboundExplorerUrl: data.outboundExplorerUrl,
+    zkSpendProof,
+    privateMemo: params.privateMemo,
+    timestamp: new Date().toISOString(),
+    settlementAsset: data.settlementAsset,
+    ledger: data.ledger,
+    shieldLedger: data.shieldLedger,
+    outboundLabel: data.outboundLabel,
+  };
+}

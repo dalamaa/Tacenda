@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowRight,
+  Check,
   ClipboardPaste,
   ExternalLink,
   Eye,
@@ -22,12 +23,11 @@ import {
   WalletSession,
 } from "@/lib/types";
 import {
-  formatMuxedAddress,
-  randomTxHash,
-  settleInboundRelayer,
-  executeBurnerPay,
+  DEPLOYER_SPONSOR_ADDRESS,
+  executePrivateCheckout,
 } from "@/lib/stellar";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
+import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
 
 interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
@@ -36,6 +36,7 @@ interface SpendPrivatelyTabProps {
   onBurnerPaid: (stellarUsedUsdc: number, receipt: BurnerPaymentReceipt) => void;
   receipts: BurnerPaymentReceipt[];
   networkMode: NetworkMode;
+  onRefreshPortfolio?: () => Promise<void>;
 }
 
 const DESTINATION_CHAINS: {
@@ -48,7 +49,7 @@ const DESTINATION_CHAINS: {
     id: "stellar",
     label: "Stellar Testnet",
     placeholder: "Enter Stellar address (G...)",
-    defaultAddress: "GDMERCHANT7X4K2P9Q8R5T6V3W2Y1Z4A5B6C7D8E9F0STELLAR",
+    defaultAddress: DEPLOYER_SPONSOR_ADDRESS,
   },
   {
     id: "solana",
@@ -83,11 +84,12 @@ export function SpendPrivatelyTab({
   onBurnerPaid,
   receipts,
   networkMode,
+  onRefreshPortfolio,
 }: SpendPrivatelyTabProps) {
   const [destinationChain, setDestinationChain] =
-    useState<SettlementRail>("base");
+    useState<SettlementRail>("stellar");
   const [merchantAddress, setMerchantAddress] = useState(
-    DESTINATION_CHAINS[2].defaultAddress
+    DESTINATION_CHAINS[0].defaultAddress
   );
   const [checkoutAmount, setCheckoutAmount] = useState("5.00");
 
@@ -97,13 +99,16 @@ export function SpendPrivatelyTab({
   >("auto-combine");
   const [singleChainSource, setSingleChainSource] =
     useState<PocketSource["id"]>("solana");
+  const [disabledSourceIds, setDisabledSourceIds] = useState<string[]>([]);
 
   // Private Memo for Audit (never shared on-chain with the merchant)
-  const [privateMemo, setPrivateMemo] = useState("Design contractor payout");
+  const [privateMemo, setPrivateMemo] = useState("");
 
   const [paying, setPaying] = useState(false);
   const [payStepLabel, setPayStepLabel] = useState<string | null>(null);
   const [payError, setPayError] = useState<string | null>(null);
+  const [fundingXlm, setFundingXlm] = useState(false);
+  const [friendbotMessage, setFriendbotMessage] = useState<string | null>(null);
 
   // Read-only Fragmented Balance Scanner (wallet untouched until checkout)
   const scannedPockets: PocketSource[] = useMemo(() => {
@@ -141,19 +146,21 @@ export function SpendPrivatelyTab({
           symbol: asset.symbol,
           label: `${asset.chainLabel} ${asset.symbol}`,
           chain: asset.chainLabel,
-          balanceUsdc: asset.balance,
+          balanceUsdc: getDiscoveredAssetUsdValue(asset),
+          assetBalance: asset.balance,
           selected: false,
           pullAmountUsdc: 0,
         })
       );
       if (vaultBalanceUsdc > 0) {
         dynamicPockets.push({
-          id: "stellar",
+          id: "stellar-vault",
           chainId: "stellar",
           symbol: "USDC",
           label: "Stellar Confidential Vault",
           chain: "Shielded Balance",
           balanceUsdc: vaultBalanceUsdc,
+          assetBalance: vaultBalanceUsdc,
           selected: false,
           pullAmountUsdc: 0,
         });
@@ -162,16 +169,33 @@ export function SpendPrivatelyTab({
     }
 
     if (session.connected && !session.isSampleWallet && networkMode === "testnet") {
-      return [
+      const pockets: PocketSource[] = [
         {
-          id: "stellar",
+          id: "stellar-vault",
+          chainId: "stellar",
+          symbol: "USDC",
           label: "Stellar Confidential Vault",
           chain: "Shielded Balance",
           balanceUsdc: vaultBalanceUsdc,
+          assetBalance: vaultBalanceUsdc,
           selected: false,
           pullAmountUsdc: 0,
         },
       ];
+      if (session.smartAccountAddress?.startsWith("G")) {
+        pockets.push({
+          id: "stellar-xlm",
+          chainId: "stellar",
+          symbol: "XLM",
+          label: "Stellar Testnet XLM",
+          chain: "Stellar Testnet",
+          balanceUsdc: 0,
+          assetBalance: 0,
+          selected: false,
+          pullAmountUsdc: 0,
+        });
+      }
+      return pockets;
     }
 
     const useSampleOrConnected =
@@ -181,41 +205,56 @@ export function SpendPrivatelyTab({
     return [
       {
         id: "solana",
+        chainId: "solana",
+        symbol: "USDC",
         label: "Solana Devnet USDC",
         chain: "Phantom / Devnet",
         balanceUsdc: bal ? bal.solana : 3.0,
+        assetBalance: bal ? bal.solana : 3.0,
         selected: false,
         pullAmountUsdc: 0,
       },
       {
         id: "base",
+        chainId: "base",
+        symbol: "USDC",
         label: "Base Sepolia USDC",
         chain: "Circle CCTP",
         balanceUsdc: bal ? bal.base : 18.5,
+        assetBalance: bal ? bal.base : 18.5,
         selected: false,
         pullAmountUsdc: 0,
       },
       {
         id: "arbitrum",
+        chainId: "arbitrum",
+        symbol: "USDC",
         label: "Arbitrum Sepolia USDC",
         chain: "Circle CCTP",
         balanceUsdc: bal ? bal.arbitrum : 24.0,
+        assetBalance: bal ? bal.arbitrum : 24.0,
         selected: false,
         pullAmountUsdc: 0,
       },
       {
         id: "bnb",
+        chainId: "bnb",
+        symbol: "USDC",
         label: "BNB Testnet USDC",
         chain: "BNB Chain",
         balanceUsdc: bal ? bal.bnb : 8.0,
+        assetBalance: bal ? bal.bnb : 8.0,
         selected: false,
         pullAmountUsdc: 0,
       },
       {
-        id: "stellar",
+        id: "stellar-vault",
+        chainId: "stellar",
+        symbol: "USDC",
         label: "Stellar Confidential Vault",
         chain: "Shielded Balance",
         balanceUsdc: vaultBalanceUsdc,
+        assetBalance: vaultBalanceUsdc,
         selected: false,
         pullAmountUsdc: 0,
       },
@@ -234,37 +273,63 @@ export function SpendPrivatelyTab({
     return isNaN(v) || v < 0 ? 0 : v;
   }, [checkoutAmount]);
 
+  const spendablePockets = useMemo(
+    () =>
+      scannedPockets.filter(
+        (p) => (p.symbol || "USDC").toUpperCase() !== "XLM" && p.balanceUsdc > 0
+      ),
+    [scannedPockets]
+  );
+
+  useEffect(() => {
+    if (!spendablePockets.some((p) => p.id === singleChainSource)) {
+      setSingleChainSource(spendablePockets[0]?.id || "");
+    }
+  }, [singleChainSource, spendablePockets]);
+
   // Compute exact split automatically based on routing mode
   const computedSources = useMemo(() => {
     if (targetAmount <= 0) return [];
 
     if (routingMode === "single-chain") {
-      const chosen = scannedPockets.find((p) => p.id === singleChainSource);
+      const chosen = spendablePockets.find(
+        (p) => p.id === singleChainSource && !disabledSourceIds.includes(p.id)
+      );
       if (!chosen || chosen.balanceUsdc < targetAmount) return [];
       return [
         {
           id: chosen.id,
+          chainId: chosen.chainId,
+          symbol: chosen.symbol,
           label: chosen.label,
           amountUsdc: Number(targetAmount.toFixed(2)),
         },
       ];
     }
 
-    // Auto-Combine Fragmented Balances (e.g. $3.00 Solana + $2.00 Base = $5.00)
+    // Dust-sweep: smallest fragments first, while honoring source toggles.
     let remaining = targetAmount;
     const plan: {
       id: PocketSource["id"];
+      chainId?: string | number;
+      symbol?: string;
       label: string;
       amountUsdc: number;
     }[] = [];
 
-    for (const pocket of scannedPockets) {
+    const sortedSources = spendablePockets
+      .filter((p) => !disabledSourceIds.includes(p.id))
+      .sort((a, b) => a.balanceUsdc - b.balanceUsdc);
+
+    for (const pocket of sortedSources) {
       if (remaining <= 0) break;
       if (pocket.balanceUsdc <= 0) continue;
       const take = Math.min(pocket.balanceUsdc, remaining);
       if (take > 0) {
         plan.push({
           id: pocket.id,
+          chainId: pocket.chainId,
+          symbol: pocket.symbol,
           label: pocket.label,
           amountUsdc: Number(take.toFixed(2)),
         });
@@ -272,7 +337,7 @@ export function SpendPrivatelyTab({
       }
     }
     return remaining <= 0.001 ? plan : [];
-  }, [routingMode, scannedPockets, singleChainSource, targetAmount]);
+  }, [disabledSourceIds, routingMode, scannedPockets, singleChainSource, spendablePockets, targetAmount]);
 
   const totalUnifiedBalance = useMemo(
     () => scannedPockets.reduce((sum, p) => sum + p.balanceUsdc, 0),
@@ -304,6 +369,35 @@ export function SpendPrivatelyTab({
     }
   };
 
+  const connectedStellarAddress = session.smartAccountAddress?.startsWith("G")
+    ? session.smartAccountAddress
+    : null;
+  const xlmPocket = scannedPockets.find(
+    (p) => (p.symbol || "").toUpperCase() === "XLM"
+  );
+  const canRequestXlm = Boolean(connectedStellarAddress && (xlmPocket?.assetBalance ?? 0) <= 0);
+
+  const handleGetFreeXlm = async () => {
+    if (!connectedStellarAddress) return;
+    setFundingXlm(true);
+    setFriendbotMessage(null);
+    try {
+      const res = await fetch(
+        `https://friendbot.stellar.org?addr=${encodeURIComponent(connectedStellarAddress)}`
+      );
+      if (!res.ok) throw new Error("Friendbot could not fund this Stellar address.");
+      setFriendbotMessage("Funded with Testnet XLM. Refreshing the scanner…");
+      await onRefreshPortfolio?.();
+      setFriendbotMessage("Testnet XLM added to the connected Stellar address.");
+    } catch (err) {
+      setFriendbotMessage(
+        err instanceof Error ? err.message : "Friendbot request failed."
+      );
+    } finally {
+      setFundingXlm(false);
+    }
+  };
+
   const handlePay = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canSettle) return;
@@ -311,48 +405,29 @@ export function SpendPrivatelyTab({
     setPaying(true);
     setPayError(null);
     try {
-      // Step 1: Pull & shield only the exact checkout amount into private_shield via /api/relayer/inbound
-      setPayStepLabel("Step 1/2: Shielding exact amount into private_shield…");
-      const rawSource = computedSources[0]?.id || "base";
-      const primarySource: SettlementRail = rawSource.startsWith("solana")
-        ? "solana"
-        : rawSource.startsWith("arbitrum")
-        ? "arbitrum"
-        : rawSource.startsWith("bnb")
-        ? "bnb"
-        : rawSource.startsWith("stellar")
-        ? "stellar"
-        : "base";
-      const inboundRes = await settleInboundRelayer({
-        muxedId: receipts.length + 500,
-        muxedAddress: formatMuxedAddress(receipts.length + 500),
-        amountUsdc: targetAmount,
-        sourceChain: primarySource,
-        inboundTxHash: `sim_${randomTxHash()}`,
-        receiptCommitment: randomTxHash(),
-      });
-
-      // Step 2: Settle to recipient from a fresh gas-sponsored Ephemeral Burner (G...) via /api/relayer/outbound
-      setPayStepLabel(
-        `Step 2/2: Settling via Ephemeral Burner → ${activeDestConfig.label}…`
-      );
-      const stellarUsed =
-        computedSources.find((s) => s.id === "stellar")?.amountUsdc ?? 0;
-
-      const receipt = await executeBurnerPay({
+      setPayStepLabel("Step 1/2: Submitting real Stellar Testnet shield tx…");
+      const receipt = await executePrivateCheckout({
         merchantAddress: merchantAddress.trim(),
         destinationChain,
         totalUsdc: targetAmount,
         sources: computedSources.map((s) => ({
+          id: s.id,
+          chainId: s.chainId,
+          symbol: s.symbol,
           label: s.label,
           amountUsdc: s.amountUsdc,
         })),
         privateMemo: privateMemo.trim() || "Private Payment",
-        nonce: receipts.length + 101,
+        memoHashSeed: `${privateMemo.trim() || "Private Payment"}:${receipts.length}:${Date.now()}`,
       });
 
-      receipt.inboundShieldTxHash = inboundRes.stellarTxHash;
-      receipt.inboundShieldExplorerUrl = inboundRes.stellarExplorerUrl;
+      setPayStepLabel(
+        `Step 2/2: Submitting real Ephemeral Burner tx → ${activeDestConfig.label}…`
+      );
+
+      const stellarUsed = computedSources
+        .filter((s) => s.label.toLowerCase().includes("confidential vault"))
+        .reduce((sum, s) => sum + s.amountUsdc, 0);
 
       onBurnerPaid(stellarUsed, receipt);
     } catch (err) {
@@ -377,9 +452,9 @@ export function SpendPrivatelyTab({
                 Shop &amp; Online Checkout (Identity Separation)
               </h2>
               <p className="mt-0.5 text-xs text-slate-400">
-                Your wallet stays untouched until checkout. Funds shield into{" "}
-                <code className="text-emerald-300">private_shield</code> and
-                exit from a single-use Ephemeral Burner.
+                Your wallet stays untouched until checkout. The relayer anchors
+                the exact amount on Stellar Testnet with hash-only memos, then
+                exits from a single-use Ephemeral Burner.
               </p>
             </div>
             {!session.connected && (
@@ -397,9 +472,16 @@ export function SpendPrivatelyTab({
           {/* Read-Only Fragmented Balance Scanner */}
           <div className="mb-5 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3.5">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Fragmented Balance Scanner (Read-Only)
-              </span>
+              <div>
+                <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Fragmented Balance Scanner (Read-Only)
+                </span>
+                {routingMode === "auto-combine" && (
+                  <span className="ml-2 text-[10px] text-sky-300">
+                    Dust-sweep · smallest first
+                  </span>
+                )}
+              </div>
               <span className="font-mono text-xs font-semibold tabular-nums text-emerald-400">
                 Total: ${totalUnifiedBalance.toFixed(2)} USD
               </span>
@@ -407,9 +489,26 @@ export function SpendPrivatelyTab({
             {session.connected || networkMode === "simulator" ? (
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {scannedPockets.map((p) => (
-                  <div
+                  <button
                     key={p.id}
-                    className="flex items-center gap-2.5 rounded-md border border-white/[0.06] bg-[#111318] px-2.5 py-2"
+                    type="button"
+                    disabled={!spendablePockets.some((source) => source.id === p.id)}
+                    aria-pressed={!disabledSourceIds.includes(p.id)}
+                    onClick={() => {
+                      if (!spendablePockets.some((source) => source.id === p.id)) return;
+                      setDisabledSourceIds((current) =>
+                        current.includes(p.id)
+                          ? current.filter((id) => id !== p.id)
+                          : [...current, p.id]
+                      );
+                    }}
+                    className={`flex items-center gap-2.5 rounded-md border px-2.5 py-2 text-left transition active:scale-[0.98] ${
+                      (p.symbol || "USDC").toUpperCase() === "XLM"
+                        ? "cursor-default border-white/[0.06] bg-[#111318]"
+                        : disabledSourceIds.includes(p.id)
+                        ? "border-white/[0.05] bg-[#0d0f13] opacity-55"
+                        : "border-sky-500/30 bg-sky-500/[0.06] hover:border-sky-500/55"
+                    }`}
                   >
                     <ChainTokenBadge
                       chainId={p.chainId ?? p.id}
@@ -421,10 +520,23 @@ export function SpendPrivatelyTab({
                         {p.label.replace(" Confidential", "")}
                       </div>
                       <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
-                        ${p.balanceUsdc.toFixed(2)}
+                        {(p.symbol || "USDC").toUpperCase() === "XLM"
+                          ? `${(p.assetBalance ?? 0).toFixed(2)} XLM`
+                          : `$${p.balanceUsdc.toFixed(2)}`}
                       </div>
                     </div>
-                  </div>
+                    {(p.symbol || "USDC").toUpperCase() === "XLM" ? (
+                      <span className="text-[10px] text-slate-500">Native</span>
+                    ) : (
+                      <Check
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          disabledSourceIds.includes(p.id)
+                            ? "text-slate-600"
+                            : "text-sky-300"
+                        }`}
+                      />
+                    )}
+                  </button>
                 ))}
               </div>
             ) : (
@@ -432,6 +544,26 @@ export function SpendPrivatelyTab({
                 Connect a wallet or switch to Demo Simulator to scan multi-chain
                 USDC balances.
               </div>
+            )}
+            {canRequestXlm && (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-amber-500/20 bg-amber-500/[0.05] px-3 py-2">
+                <div className="text-[11px] text-amber-200/80">
+                  This Stellar address has no XLM for Testnet fees.
+                </div>
+                <button
+                  type="button"
+                  onClick={handleGetFreeXlm}
+                  disabled={fundingXlm}
+                  className="rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 py-1.5 text-[11px] font-semibold text-amber-200 transition hover:bg-amber-400/20 disabled:cursor-wait disabled:opacity-60"
+                >
+                  {fundingXlm ? "Requesting…" : "Get Free Testnet XLM"}
+                </button>
+              </div>
+            )}
+            {friendbotMessage && (
+              <p className="mt-2 text-[11px] text-slate-400" role="status">
+                {friendbotMessage}
+              </p>
             )}
           </div>
 
@@ -582,7 +714,7 @@ export function SpendPrivatelyTab({
                   Select Source Chain (100% of ${targetAmount.toFixed(2)} USDC)
                 </label>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-                  {scannedPockets.map((p) => (
+                  {spendablePockets.map((p) => (
                     <button
                       key={p.id}
                       type="button"
@@ -610,11 +742,11 @@ export function SpendPrivatelyTab({
               {computedSources.length > 0 ? (
                 <div className="flex flex-wrap items-center gap-2 text-emerald-400">
                   <span className="text-[11px] text-slate-400">
-                    2-Step Route:
+                    Exact 2-Step Route:
                   </span>
                   <span className="font-mono text-[11px]">
                     {computedSources
-                      .map((s) => `$${s.amountUsdc.toFixed(2)} ${s.label.split(" ")[0]}`)
+                      .map((s) => `$${s.amountUsdc.toFixed(2)} ${s.label}`)
                       .join(" + ")}{" "}
                     → private_shield → Burner → {activeDestConfig.label}
                   </span>
@@ -690,7 +822,9 @@ export function SpendPrivatelyTab({
                       <div className="truncate">
                         Sender: {r.burnerAddress} (1-time burner)
                       </div>
-                      <div>Remaining Burner Balance: $0.00 USDC</div>
+                      <div>
+                        Remaining Burner Balance: $0.00 {r.settlementAsset || "USDC"}
+                      </div>
                       <div>Prior Tx History: 0 transactions</div>
                       <div className="text-slate-400">
                         Reason / Identity On-Chain: None (Private)
@@ -746,9 +880,16 @@ export function SpendPrivatelyTab({
                       rel="noreferrer"
                       className="inline-flex items-center gap-1 text-slate-300 hover:underline"
                     >
-                      {r.destinationChain.toUpperCase()} Receipt
+                      {r.outboundLabel || `${r.destinationChain.toUpperCase()} Receipt`}
                       <ExternalLink className="h-3 w-3" />
                     </a>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-2 text-[10px] text-slate-500">
+                    {r.ledger ? <span>Ledger #{r.ledger.toLocaleString()}</span> : null}
+                    {r.settlementAsset ? <span>• Settled in {r.settlementAsset}</span> : null}
+                    {r.destinationChain !== "stellar" && (
+                      <span>• Bridge leg is verified on Stellar Testnet</span>
+                    )}
                   </div>
                 </div>
               ))}

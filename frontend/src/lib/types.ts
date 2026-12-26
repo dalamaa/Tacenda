@@ -37,6 +37,8 @@ export interface DiscoveredAsset {
   contractAddress: string;
   balance: number;
   decimals: number;
+  /** USD value used for Available / checkout totals. Native XLM is 0 here. */
+  usdValue?: number;
 }
 
 export type SettlementRail =
@@ -96,6 +98,7 @@ export interface PocketSource {
   label: string;
   chain: string;
   balanceUsdc: number;
+  assetBalance?: number;
   selected: boolean;
   pullAmountUsdc: number;
 }
@@ -105,7 +108,13 @@ export interface BurnerPaymentReceipt {
   merchantAddress: string;
   destinationChain: SettlementRail;
   totalUsdc: number;
-  sources: { label: string; amountUsdc: number }[];
+  sources: {
+    id?: string;
+    chainId?: string | number;
+    symbol?: string;
+    label: string;
+    amountUsdc: number;
+  }[];
   inboundShieldTxHash?: string;
   inboundShieldExplorerUrl?: string;
   stellarTxHash: string;
@@ -115,4 +124,8 @@ export interface BurnerPaymentReceipt {
   zkSpendProof: string;
   privateMemo: string;
   timestamp: string;
+  settlementAsset?: "USDC" | "XLM";
+  ledger?: number;
+  shieldLedger?: number;
+  outboundLabel?: string;
 }
