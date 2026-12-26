@@ -36,6 +36,7 @@ import {
   DISCONNECTED_SESSION,
   fetchDiscoveredPortfolio,
   getSessionAssetBalances,
+  linkSolanaToSession,
   loadPersistedSession,
 } from "@/lib/walletPersistence";
 
@@ -183,6 +184,7 @@ export default function HomePage() {
         onToggleVaultDecrypted={() => setVaultDecrypted((prev) => !prev)}
         pickerOpen={pickerOpen}
         onSetPickerOpen={setPickerOpen}
+        onLinkSolana={() => linkSolanaToSession(session).then(setSession)}
       />
 
       <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">

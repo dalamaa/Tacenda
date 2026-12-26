@@ -222,17 +222,14 @@ export async function connectWalletWithPersistence(
       typeof window !== "undefined"
         ? (window as unknown as InjectedWindow)
         : {};
-    const [evmRes, solRes] = await Promise.allSettled([
-      connectEvmProvider(win.okxwallet || win.ethereum),
-      connectSolanaProvider(win.okxwallet?.solana || win.solana),
-    ]);
-    if (evmRes.status === "fulfilled" && evmRes.value) {
-      detectedEvm = evmRes.value;
-      isRealWallet = true;
-    }
-    if (solRes.status === "fulfilled" && solRes.value) {
-      detectedSolana = solRes.value;
-      isRealWallet = true;
+    try {
+      const evm = await connectEvmProvider(win.okxwallet || win.ethereum);
+      if (evm) {
+        detectedEvm = evm;
+        isRealWallet = true;
+      }
+    } catch {
+      // Fallback if OKX Wallet is not installed or user rejects
     }
     if (!detectedEvm) {
       detectedEvm = "0x71C7656EC7ab88b098defB751B7401B5f6d8976F";
@@ -380,6 +377,30 @@ export async function fetchDiscoveredPortfolio(
     };
     savePersistedSession(updated);
     return updated;
+  } catch {
+    return session;
+  }
+}
+
+/**
+ * Optionally links a Solana wallet (`window.phantom?.solana || window.solana`)
+ * to an existing connected session and refreshes `/api/portfolio`.
+ */
+export async function linkSolanaToSession(
+  session: WalletSession
+): Promise<WalletSession> {
+  if (typeof window === "undefined" || !session.connected) return session;
+  const win = window as unknown as InjectedWindow;
+  try {
+    const sol = await connectSolanaProvider(win.phantom?.solana || win.solana);
+    if (!sol) return session;
+    const updated: WalletSession = {
+      ...session,
+      solanaAddress: sol,
+      isRealWallet: true,
+    };
+    savePersistedSession(updated);
+    return await fetchDiscoveredPortfolio(updated);
   } catch {
     return session;
   }

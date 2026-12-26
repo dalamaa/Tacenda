@@ -40,6 +40,7 @@ interface VaultHeaderProps {
   onToggleVaultDecrypted?: () => void;
   pickerOpen?: boolean;
   onSetPickerOpen?: (open: boolean) => void;
+  onLinkSolana?: () => void;
 }
 
 export function VaultHeader({
@@ -54,6 +55,7 @@ export function VaultHeader({
   onToggleVaultDecrypted,
   pickerOpen,
   onSetPickerOpen,
+  onLinkSolana,
 }: VaultHeaderProps) {
   const [localDecrypted, setLocalDecrypted] = useState(false);
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
@@ -265,11 +267,21 @@ export function VaultHeader({
                               {shortAddr(session.evmAddress)}
                             </div>
                           )}
-                          {session.solanaAddress && (
+                          {session.solanaAddress ? (
                             <div className="truncate">
                               <span className="text-slate-500">Solana: </span>
                               {shortAddr(session.solanaAddress)}
                             </div>
+                          ) : (
+                            onLinkSolana && (
+                              <button
+                                type="button"
+                                onClick={onLinkSolana}
+                                className="mt-1 inline-flex items-center gap-1 rounded border border-purple-500/30 bg-purple-500/10 px-2 py-0.5 text-[10px] font-medium text-purple-300 transition hover:bg-purple-500/20"
+                              >
+                                + Connect Solana
+                              </button>
+                            )
                           )}
                         </div>
                       )}
