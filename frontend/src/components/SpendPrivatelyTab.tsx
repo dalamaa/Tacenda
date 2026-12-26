@@ -113,7 +113,27 @@ export function SpendPrivatelyTab({
       session.discoveredAssets.length > 0;
 
     if (hasDiscovered && session.discoveredAssets) {
-      const dynamicPockets: PocketSource[] = session.discoveredAssets.map(
+      const seenContracts = new Set<string>();
+      const seenAmounts = new Set<string>();
+      const dedupedAssets = session.discoveredAssets.filter((asset) => {
+        const contractKey = asset.contractAddress
+          ? `${asset.chainId}-${asset.contractAddress.toLowerCase()}`
+          : null;
+        const amountKey = `${asset.chainId}-${asset.symbol.toUpperCase()}-${Number(
+          asset.balance
+        ).toFixed(2)}`;
+        if (
+          (contractKey && seenContracts.has(contractKey)) ||
+          seenAmounts.has(amountKey)
+        ) {
+          return false;
+        }
+        if (contractKey) seenContracts.add(contractKey);
+        seenAmounts.add(amountKey);
+        return true;
+      });
+
+      const dynamicPockets: PocketSource[] = dedupedAssets.map(
         (asset, idx) => ({
           id: `${asset.chainId}-${asset.symbol}-${idx}`,
           label: `${asset.chainLabel} ${asset.symbol}`,

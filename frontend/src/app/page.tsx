@@ -69,7 +69,7 @@ export default function HomePage() {
   const [liveVaultBalanceUsdc, setLiveVaultBalanceUsdc] = useState<number>(0.0);
   const vaultBalanceUsdc =
     networkMode === "simulator" ? demoVaultBalanceUsdc : liveVaultBalanceUsdc;
-  const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
+  const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(true);
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
   const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
   const [receipts, setReceipts] = useState<BurnerPaymentReceipt[]>([]);

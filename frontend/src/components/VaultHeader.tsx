@@ -57,7 +57,7 @@ export function VaultHeader({
   onSetPickerOpen,
   onLinkSolana,
 }: VaultHeaderProps) {
-  const [localDecrypted, setLocalDecrypted] = useState(false);
+  const [localDecrypted, setLocalDecrypted] = useState(true);
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
   const [assetsOpen, setAssetsOpen] = useState(false);
 
@@ -88,6 +88,7 @@ export function VaultHeader({
           (sum, c) => sum + (assetBalances[c.id] ?? 0),
           0
         );
+  const availableBalanceUsdc = totalConnectedUsdc + vaultBalanceUsdc;
 
   const chooseWallet = (
     provider: AuthProvider,
@@ -172,12 +173,12 @@ export function VaultHeader({
             <button
               type="button"
               onClick={toggleDecrypted}
-              className="flex min-h-[36px] items-center gap-2 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.12] sm:px-3"
-              title="Click to locally decrypt your isolated Confidential Vault balance"
+              className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.07] px-2.5 py-1.5 text-xs transition hover:border-emerald-500/40 hover:bg-emerald-500/[0.12] sm:px-3"
+              title="Click to toggle local masking of your Confidential Vault & Available balances"
             >
               <Lock className="h-3.5 w-3.5 text-emerald-400" strokeWidth={1.75} />
-              <span className="hidden text-[11px] font-medium text-emerald-300/90 sm:inline">
-                Vault
+              <span className="text-[11px] font-medium text-emerald-300/90">
+                Vault:
               </span>
               <span className="font-mono font-semibold tabular-nums text-white">
                 {decrypted ? `$${vaultBalanceUsdc.toFixed(2)}` : "••••••"}
@@ -188,6 +189,23 @@ export function VaultHeader({
                 <Eye className="h-3.5 w-3.5 text-slate-400" />
               )}
             </button>
+
+            {/* Connected Wallet + Vault Available Balance Pill */}
+            {session.connected && (
+              <button
+                type="button"
+                onClick={() => setAssetsOpen((prev) => !prev)}
+                className="flex min-h-[36px] items-center gap-1.5 rounded-lg border border-sky-500/25 bg-sky-500/[0.08] px-2.5 py-1.5 text-xs transition hover:border-sky-500/40 hover:bg-sky-500/[0.14] sm:px-3"
+                title="Total Available Balance (Connected Wallet Assets + Confidential Vault)"
+              >
+                <span className="text-[11px] font-medium text-sky-300/90">
+                  Available:
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-white">
+                  {decrypted ? `$${availableBalanceUsdc.toFixed(2)}` : "••••••"}
+                </span>
+              </button>
+            )}
 
             {/* Disconnected-First Unified Wallet Picker */}
             {session.connected && activeAddress ? (
