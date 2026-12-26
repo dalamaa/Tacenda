@@ -28,7 +28,9 @@ export interface DiscoveredAsset {
     | "xlayer"
     | "bnb"
     | "solana"
-    | "stellar";
+    | "stellar"
+    | "op-sepolia"
+    | "polygon-amoy";
   chainLabel: string;
   symbol: string;
   name: string;
@@ -89,6 +91,8 @@ export interface AuditorProof {
 
 export interface PocketSource {
   id: string;
+  chainId?: string | number;
+  symbol?: string;
   label: string;
   chain: string;
   balanceUsdc: number;

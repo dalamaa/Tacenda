@@ -27,6 +27,7 @@ import {
   settleInboundRelayer,
   executeBurnerPay,
 } from "@/lib/stellar";
+import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 
 interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
@@ -136,6 +137,8 @@ export function SpendPrivatelyTab({
       const dynamicPockets: PocketSource[] = dedupedAssets.map(
         (asset, idx) => ({
           id: `${asset.chainId}-${asset.symbol}-${idx}`,
+          chainId: asset.chainId,
+          symbol: asset.symbol,
           label: `${asset.chainLabel} ${asset.symbol}`,
           chain: asset.chainLabel,
           balanceUsdc: asset.balance,
@@ -146,6 +149,8 @@ export function SpendPrivatelyTab({
       if (vaultBalanceUsdc > 0) {
         dynamicPockets.push({
           id: "stellar",
+          chainId: "stellar",
+          symbol: "USDC",
           label: "Stellar Confidential Vault",
           chain: "Shielded Balance",
           balanceUsdc: vaultBalanceUsdc,
@@ -404,13 +409,20 @@ export function SpendPrivatelyTab({
                 {scannedPockets.map((p) => (
                   <div
                     key={p.id}
-                    className="rounded-md border border-white/[0.06] bg-[#111318] px-2.5 py-2"
+                    className="flex items-center gap-2.5 rounded-md border border-white/[0.06] bg-[#111318] px-2.5 py-2"
                   >
-                    <div className="truncate text-[10px] text-slate-400">
-                      {p.label.replace(" Confidential", "")}
-                    </div>
-                    <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
-                      ${p.balanceUsdc.toFixed(2)}
+                    <ChainTokenBadge
+                      chainId={p.chainId ?? p.id}
+                      chainName={p.chain || p.label}
+                      symbol={p.symbol ?? "USDC"}
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[10px] text-slate-400">
+                        {p.label.replace(" Confidential", "")}
+                      </div>
+                      <div className="mt-0.5 font-mono text-xs font-semibold tabular-nums text-white">
+                        ${p.balanceUsdc.toFixed(2)}
+                      </div>
                     </div>
                   </div>
                 ))}

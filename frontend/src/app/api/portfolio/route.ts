@@ -10,13 +10,66 @@ export interface DiscoveredTokenBalance {
     | "xlayer"
     | "bnb"
     | "solana"
-    | "stellar";
+    | "stellar"
+    | "op-sepolia"
+    | "polygon-amoy";
   chainLabel: string;
   symbol: string;
   name: string;
   contractAddress: string;
   balance: number;
   decimals: number;
+}
+
+const PORTFOLIO_CACHE_TTL_MS = 30_000;
+const portfolioCache = new Map<
+  string,
+  { expiresAt: number; payload: unknown }
+>();
+
+const ROUTESCAN_CHAIN_MAP: Record<
+  number,
+  {
+    chainId: DiscoveredTokenBalance["chainId"];
+    chainLabel: string;
+    rpcUrl: string;
+  }
+> = {
+  11155111: {
+    chainId: "eth-sepolia",
+    chainLabel: "Ethereum Sepolia",
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+  },
+  421614: {
+    chainId: "arbitrum",
+    chainLabel: "Arbitrum Sepolia",
+    rpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
+  },
+  84532: {
+    chainId: "base",
+    chainLabel: "Base Sepolia",
+    rpcUrl: "https://sepolia.base.org",
+  },
+  11155420: {
+    chainId: "op-sepolia",
+    chainLabel: "OP Sepolia",
+    rpcUrl: "https://sepolia.optimism.io",
+  },
+  80002: {
+    chainId: "polygon-amoy",
+    chainLabel: "Polygon Amoy",
+    rpcUrl: "https://rpc-amoy.polygon.technology",
+  },
+};
+
+function normalizeSymbol(symbol?: string): string {
+  if (!symbol) return "";
+  return symbol
+    .normalize("NFKC")
+    .replace(/₮/g, "T")
+    .replace(/€/g, "E")
+    .trim()
+    .toUpperCase();
 }
 
 const STABLECOIN_SYMBOLS = new Set([
@@ -117,17 +170,30 @@ const EVM_RPC_FALLBACK_TOKENS: RpcTokenTarget[] = [
   },
 ];
 
-function isStablecoinSymbol(symbol?: string): boolean {
-  if (!symbol) return false;
-  const normalized = symbol.trim().toUpperCase().replace(/₮/g, "T");
-  return (
-    STABLECOIN_SYMBOLS.has(normalized) ||
-    normalized.includes("USDC") ||
-    normalized.includes("USDT") ||
-    normalized.includes("DAI") ||
-    normalized.includes("PYUSD") ||
-    normalized.includes("USDE")
-  );
+function isStablecoinSymbol(symbol?: string, name?: string): boolean {
+  const normalized = normalizeSymbol(symbol);
+  if (normalized) {
+    if (/^(A|C|V|S)(USD|USDC|USDT)/.test(normalized)) return false;
+    if (
+      /^(USD|USDT|USDC|DAI|PYUSD|USDE|FDUSD|TUSD|FRAX|GHO|LUSD|CRVUSD)/.test(
+        normalized
+      ) ||
+      /(USD|USDT|USDC)$/.test(normalized)
+    ) {
+      return true;
+    }
+  }
+  if (name) {
+    const lowerName = name.toLowerCase();
+    if (
+      lowerName.includes("usd coin") ||
+      lowerName.includes("tether") ||
+      lowerName.includes("stablecoin")
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 async function fetchJsonWithTimeout(
@@ -656,11 +722,160 @@ async function scanStellarTestnet(
   return results;
 }
 
+async function scanRoutescanMultichain(
+  evmAddress: string
+): Promise<DiscoveredTokenBalance[]> {
+  const results: DiscoveredTokenBalance[] = [];
+  const padded = padEvmAddress(evmAddress);
+  const balanceOfData = `0x70a08231${padded.slice(2)}`;
+
+  // 1. Keyless Routescan multichain holdings endpoint (4s timeout)
+  const cdnPromise = fetchJsonWithTimeout(
+    `https://cdn.routescan.io/api/evm/all/address/${evmAddress}/erc20-holdings?includedChainIds=11155111,421614,84532,11155420,80002`,
+    undefined,
+    4000
+  );
+
+  // 2. Keyless Routescan testnet Etherscan-compatible tokentx discovery across 5 testnets (4s timeout)
+  const numericChainIds = Object.keys(ROUTESCAN_CHAIN_MAP).map(Number);
+  const tokentxPromises = numericChainIds.map((cid) =>
+    fetchJsonWithTimeout(
+      `https://api.routescan.io/v2/network/testnet/evm/${cid}/etherscan/api?module=account&action=tokentx&address=${evmAddress}&page=1&offset=50&sort=desc`,
+      undefined,
+      4000
+    ).then((data) => ({ cid, data }))
+  );
+
+  const [cdnSettled, ...txSettled] = await Promise.allSettled([
+    cdnPromise,
+    ...tokentxPromises,
+  ]);
+
+  if (cdnSettled.status === "fulfilled" && cdnSettled.value) {
+    const cdnData = cdnSettled.value as {
+      items?: Array<{
+        chainId?: string | number;
+        tokenAddress?: string;
+        tokenSymbol?: string;
+        tokenName?: string;
+        tokenDecimals?: number | string;
+        amount?: string;
+        balance?: string | number;
+      }>;
+    };
+    for (const item of cdnData.items || []) {
+      const meta = ROUTESCAN_CHAIN_MAP[Number(item.chainId)];
+      if (!meta) continue;
+      if (!isStablecoinSymbol(item.tokenSymbol, item.tokenName)) continue;
+      const decimals = Number(item.tokenDecimals ?? 6);
+      const rawAmount = item.amount
+        ? Number(item.amount) / Math.pow(10, decimals)
+        : Number(item.balance ?? 0);
+      if (rawAmount > 0 && item.tokenAddress) {
+        results.push({
+          chainId: meta.chainId,
+          chainLabel: meta.chainLabel,
+          symbol: normalizeSymbol(item.tokenSymbol) || "USD",
+          name: item.tokenName || item.tokenSymbol || "USD Stablecoin",
+          contractAddress: item.tokenAddress.toLowerCase(),
+          balance: Number(rawAmount.toFixed(4)),
+          decimals,
+        });
+      }
+    }
+  }
+
+  const contractInspectTasks: Promise<DiscoveredTokenBalance | null>[] = [];
+  for (const s of txSettled) {
+    if (s.status !== "fulfilled") continue;
+    const { cid, data } = s.value as {
+      cid: number;
+      data: {
+        result?: Array<{
+          contractAddress?: string;
+          tokenSymbol?: string;
+          tokenName?: string;
+          tokenDecimal?: string;
+        }>;
+      } | null;
+    };
+    const meta = ROUTESCAN_CHAIN_MAP[cid];
+    if (!meta || !Array.isArray(data?.result)) continue;
+
+    const unique = new Map<
+      string,
+      { symbol?: string; name?: string; decimals?: number }
+    >();
+    for (const tx of data.result) {
+      const addr = tx.contractAddress?.toLowerCase();
+      if (!addr || unique.has(addr)) continue;
+      if (!isStablecoinSymbol(tx.tokenSymbol, tx.tokenName)) continue;
+      unique.set(addr, {
+        symbol: tx.tokenSymbol,
+        name: tx.tokenName,
+        decimals: tx.tokenDecimal ? Number(tx.tokenDecimal) : undefined,
+      });
+    }
+
+    for (const [contractAddr, info] of Array.from(unique.entries()).slice(
+      0,
+      10
+    )) {
+      contractInspectTasks.push(
+        (async () => {
+          const balHex = (await rpcCall(meta.rpcUrl, "eth_call", [
+            { to: contractAddr, data: balanceOfData },
+            "latest",
+          ])) as string | null;
+          if (!balHex || balHex === "0x") return null;
+          try {
+            const raw = BigInt(balHex);
+            if (raw <= BigInt(0)) return null;
+            const decimals = info.decimals ?? 6;
+            const balance = Number(raw) / Math.pow(10, decimals);
+            if (balance <= 0) return null;
+            const sym = normalizeSymbol(info.symbol) || "USD";
+            return {
+              chainId: meta.chainId,
+              chainLabel: meta.chainLabel,
+              symbol: sym,
+              name: info.name || `${sym} (${meta.chainLabel})`,
+              contractAddress: contractAddr,
+              balance: Number(balance.toFixed(4)),
+              decimals,
+            } satisfies DiscoveredTokenBalance;
+          } catch {
+            return null;
+          }
+        })()
+      );
+    }
+  }
+
+  const inspected = await Promise.allSettled(contractInspectTasks);
+  for (const r of inspected) {
+    if (r.status === "fulfilled" && r.value) {
+      results.push(r.value);
+    }
+  }
+
+  return results;
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const evm = searchParams.get("evm")?.trim() || "";
   const solana = searchParams.get("solana")?.trim() || "";
   const stellar = searchParams.get("stellar")?.trim() || "";
+  const refresh = searchParams.get("refresh") === "1";
+
+  const cacheKey = `${evm.toLowerCase()}|${solana}|${stellar}`;
+  if (!refresh && evm) {
+    const cached = portfolioCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return NextResponse.json(cached.payload);
+    }
+  }
 
   const tasks: Promise<DiscoveredTokenBalance[]>[] = [];
 
@@ -684,6 +899,7 @@ export async function GET(req: NextRequest) {
         "https://arbitrum-sepolia.blockscout.com",
         evm
       ),
+      scanRoutescanMultichain(evm),
       scanEvmRpcFallbacks(evm),
       scanSepoliaStablecoins(evm),
       scanXLayerTestnet(evm)
@@ -701,7 +917,7 @@ export async function GET(req: NextRequest) {
   const settled = await Promise.all(tasks);
   const rawAssets = settled.flat();
 
-  // Deduplicate by both contract address and `${chainId}-${symbol}-${amount}`
+  // Deduplicate by both contract address and `${chainId}-${normalizedSymbol}-${amount}`
   const seenContracts = new Set<string>();
   const seenAmounts = new Set<string>();
   const assets: DiscoveredTokenBalance[] = [];
@@ -709,9 +925,9 @@ export async function GET(req: NextRequest) {
     const contractKey = asset.contractAddress
       ? `${asset.chainId}-${asset.contractAddress.toLowerCase()}`
       : null;
-    const amountKey = `${asset.chainId}-${asset.symbol.toUpperCase()}-${Number(
-      asset.balance
-    ).toFixed(2)}`;
+    const amountKey = `${asset.chainId}-${normalizeSymbol(
+      asset.symbol
+    )}-${Number(asset.balance).toFixed(2)}`;
     if (
       (contractKey && seenContracts.has(contractKey)) ||
       seenAmounts.has(amountKey)
@@ -743,10 +959,19 @@ export async function GET(req: NextRequest) {
     else if (a.chainId === "xlayer") summary.xlayer += a.balance;
   }
 
-  return NextResponse.json({
+  const payload = {
     ok: true,
     assets,
     summary,
     scannedAt: new Date().toISOString(),
-  });
+  };
+
+  if (evm && assets.length > 0) {
+    portfolioCache.set(cacheKey, {
+      expiresAt: Date.now() + PORTFOLIO_CACHE_TTL_MS,
+      payload,
+    });
+  }
+
+  return NextResponse.json(payload);
 }
