@@ -3,14 +3,20 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import {
   CCTP_EVM_TESTNET_ROUTES,
+  CCTP_ATTESTATION_ESTIMATES,
+  CCTP_FAST_FINALITY,
+  CCTP_STANDARD_ATTESTATION_TIMEOUT_MS,
+  CCTP_STANDARD_FINALITY,
   CCTP_STELLAR_TESTNET,
   buildCctpApproveData,
   buildEvmDepositForBurnWithHook,
   buildEvmReceiveMessage,
   buildStellarForwarderHook,
   evmAddressToBytes32,
+  feeUnitsForBps,
   grossUpForBps,
   parseAttestedAmount,
+  selectCctpFeeQuote,
 } from "../src/lib/cctp.mjs";
 
 test("CCTP route metadata uses the official Testnet domains and native USDC contracts", () => {
@@ -19,6 +25,18 @@ test("CCTP route metadata uses the official Testnet domains and native USDC cont
   assert.equal(CCTP_STELLAR_TESTNET.domain, 27);
   assert.equal(CCTP_EVM_TESTNET_ROUTES.base.usdc, "0x036CbD53842c5426634e7929541eC2318f3dCF7e");
   assert.equal(CCTP_EVM_TESTNET_ROUTES.arbitrum.usdc, "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d");
+});
+
+test("CCTP route finality and resumable polling remain explicit", async () => {
+  assert.equal(CCTP_FAST_FINALITY, 1000);
+  assert.equal(CCTP_STANDARD_FINALITY, 2000);
+  assert.equal(CCTP_STANDARD_ATTESTATION_TIMEOUT_MS, 30 * 60 * 1000);
+  assert.equal(CCTP_ATTESTATION_ESTIMATES.base.fast, "about 8 seconds");
+  assert.equal(CCTP_ATTESTATION_ESTIMATES.base.standard, "about 15–19 minutes");
+  assert.equal(CCTP_ATTESTATION_ESTIMATES.stellar.fast, null);
+  const runtime = await readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /resumeSourceTxHash/);
+  assert.match(runtime, /onSourceBurn/);
 });
 
 test("actual EVM ABI data encodes approve and CCTP V2 depositForBurnWithHook", () => {
@@ -55,12 +73,32 @@ test("Stellar recipient and EVM destination arguments are validated and encoded"
 });
 
 test("fee gross-up and attested amount parsing preserve exact integer accounting", () => {
-  assert.equal(grossUpForBps(1_000_000n, 1), 1_000_101n);
+  assert.equal(grossUpForBps(1_000_000n, 1), 1_000_100n);
+  assert.equal(grossUpForBps(100_000n, "1.3"), 100_013n);
+  assert.equal(feeUnitsForBps(100_013n, "1.3"), 13n);
   assert.deepEqual(
     parseAttestedAmount({ decodedMessageBody: { amount: "1000101", feeExecuted: "101" } }),
     { grossUnits6: 1_000_101n, feeUnits6: 101n, netUnits6: 1_000_000n },
   );
+  assert.deepEqual(
+    parseAttestedAmount({ decodedMessage: { decodedMessageBody: { amount: "100000", feeExecuted: "0" } } }),
+    { grossUnits6: 100_000n, feeUnits6: 0n, netUnits6: 100_000n },
+  );
   assert.throws(() => parseAttestedAmount({ decodedMessageBody: { amount: "10", feeExecuted: "11" } }));
+});
+
+test("new external inbound routes prefer Fast only when Circle quotes it", () => {
+  assert.equal(
+    selectCctpFeeQuote([
+      { finalityThreshold: CCTP_STANDARD_FINALITY, minimumFeeBps: 0 },
+      { finalityThreshold: CCTP_FAST_FINALITY, minimumFeeBps: 13 },
+    ], true).finalityThreshold,
+    CCTP_FAST_FINALITY,
+  );
+  assert.equal(
+    selectCctpFeeQuote([{ finalityThreshold: CCTP_STANDARD_FINALITY, minimumFeeBps: 0 }], true).finalityThreshold,
+    CCTP_STANDARD_FINALITY,
+  );
 });
 
 test("Stellar CCTP burn construction uses the official caller-inclusive contract method", async () => {
@@ -68,4 +106,19 @@ test("Stellar CCTP burn construction uses the official caller-inclusive contract
   assert.match(runtime, /new Address\(params\.caller\)\.toScVal\(\)/);
   assert.match(runtime, /"deposit_for_burn"/);
   assert.match(runtime, /runtime\.client\.invoke\([\s\S]*CCTP_STELLAR_TESTNET\.tokenMessengerMinter/);
+  assert.match(runtime, /amountUnits7: localBurnUnits7/);
+  assert.match(runtime, /maxFeeUnits7: maxFeeUnits6 \* 10n/);
+  assert.match(runtime, /CCTP_STELLAR_TESTNET\.usdcSac[\s\S]*"approve"/);
+  assert.match(runtime, /resumeWithdrawalTxHash/);
+  assert.match(runtime, /quoteInboundFee[\s\S]*selectCctpFeeQuote\(quotes, true\)/);
+  assert.match(runtime, /minFinalityThreshold: quote\.finalityThreshold/);
+});
+
+test("public Stellar CCTP forwarding uses the fee-only relayer without customer authorization", async () => {
+  const runtime = await readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8");
+  const adapter = await readFile(new URL("../src/lib/smartAccountAdapter.ts", import.meta.url), "utf8");
+  const publicForward = runtime.slice(runtime.indexOf("const mint = await submitPublicContractCall"), runtime.indexOf("const receivedUnits7"));
+  assert.match(publicForward, /submitPublicContractCall\([\s\S]*mint_and_forward/);
+  assert.doesNotMatch(publicForward, /runtime\.client\.invoke/);
+  assert.match(adapter, /body: JSON\.stringify\(\{ func: hostFunction\.toXDR\("base64"\), auth: \[\] \}\)/);
 });

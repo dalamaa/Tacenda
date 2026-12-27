@@ -8,7 +8,18 @@
 
 export const CCTP_IRIS_SANDBOX = "https://iris-api-sandbox.circle.com";
 export const CCTP_STELLAR_DOMAIN = 27;
+export const CCTP_FAST_FINALITY = 1000;
 export const CCTP_STANDARD_FINALITY = 2000;
+export const CCTP_STANDARD_ATTESTATION_TIMEOUT_MS = 30 * 60 * 1000;
+
+// Circle's published averages are source-chain attestation times, not
+// guarantees. Keep these labels close to the route metadata so the UI never
+// invents a completion estimate for an unsupported source.
+export const CCTP_ATTESTATION_ESTIMATES = Object.freeze({
+  base: Object.freeze({ fast: "about 8 seconds", standard: "about 15–19 minutes" }),
+  arbitrum: Object.freeze({ fast: "about 8 seconds", standard: "about 15–19 minutes" }),
+  stellar: Object.freeze({ fast: null, standard: "about 5 seconds" }),
+});
 
 export const CCTP_STELLAR_TESTNET = Object.freeze({
   domain: CCTP_STELLAR_DOMAIN,
@@ -47,6 +58,24 @@ export const CCTP_EVM_TESTNET_ROUTES = Object.freeze({
 });
 
 export const EXECUTABLE_EXTERNAL_CHAINS = Object.freeze(["base", "arbitrum"]);
+
+/**
+ * Circle's Iris endpoint uses the native transaction-hash representation for
+ * the source chain. EVM hashes are 0x-prefixed; Stellar Soroban hashes are
+ * 64 hexadecimal characters without that prefix.
+ */
+export function normalizeCctpSourceTransactionHash(
+  sourceDomain,
+  transactionHash,
+  invalidMessage = "The source transaction hash is invalid.",
+) {
+  const raw = String(transactionHash || "").trim();
+  const clean = raw.replace(/^0x/i, "");
+  if (!/^[0-9a-f]{64}$/i.test(clean)) throw new Error(invalidMessage);
+  if (Number(sourceDomain) === CCTP_STELLAR_DOMAIN) return clean.toLowerCase();
+  if (!/^0x[0-9a-f]{64}$/i.test(raw)) throw new Error(invalidMessage);
+  return `0x${clean.toLowerCase()}`;
+}
 
 function assertHex(value, bytes, label) {
   const clean = String(value || "").replace(/^0x/i, "");
@@ -179,16 +208,48 @@ export function buildCctpForwarderMintArgs(message, attestation) {
   return { message: assertHex(message, message.replace(/^0x/i, "").length / 2, "CCTP message"), attestation: assertHex(attestation, attestation.replace(/^0x/i, "").length / 2, "CCTP attestation") };
 }
 
+function parseFeeBps(feeBps) {
+  const raw = String(feeBps).trim();
+  if (!/^\d+(?:\.\d+)?$/.test(raw)) throw new Error("The CCTP fee quote is invalid.");
+  const [whole, fraction = ""] = raw.split(".");
+  const scale = 10n ** BigInt(fraction.length);
+  const bps = BigInt(whole) * scale + BigInt(fraction || "0");
+  const fullBps = 10_000n * scale;
+  return { bps, fullBps };
+}
+
+export function feeUnitsForBps(units, feeBps) {
+  const amount = BigInt(units);
+  const { bps, fullBps } = parseFeeBps(feeBps);
+  if (amount < 0n || bps >= fullBps) throw new Error("The CCTP fee quote is invalid.");
+  return (amount * bps) / fullBps;
+}
+
 export function grossUpForBps(targetUnits, feeBps) {
   const target = BigInt(targetUnits);
-  const bps = BigInt(feeBps);
+  const { bps, fullBps } = parseFeeBps(feeBps);
   if (target <= 0n) throw new Error("The transfer amount must be greater than zero.");
-  if (bps < 0n || bps >= 10_000n) throw new Error("The CCTP fee quote is invalid.");
-  return (target * 10_000n + (10_000n - bps) - 1n) / (10_000n - bps);
+  if (bps >= fullBps) throw new Error("The CCTP fee quote is invalid.");
+  // CCTP executes the minimum fee with integer floor rounding. Find the
+  // smallest gross amount whose exact floor-rounded net reaches the target;
+  // a rational ceil overestimates some six-decimal boundary amounts by one.
+  let low = target;
+  let high = (target * fullBps + (fullBps - bps) - 1n) / (fullBps - bps);
+  while (low < high) {
+    const middle = (low + high) / 2n;
+    const net = middle - (middle * bps) / fullBps;
+    if (net >= target) high = middle;
+    else low = middle + 1n;
+  }
+  return low;
+}
+
+export function getDecodedCctpMessageBody(messageRecord) {
+  return messageRecord?.decodedMessage?.decodedMessageBody ?? messageRecord?.decodedMessageBody;
 }
 
 export function parseAttestedAmount(messageRecord) {
-  const body = messageRecord?.decodedMessageBody;
+  const body = getDecodedCctpMessageBody(messageRecord);
   const amount = body?.amount;
   const feeExecuted = body?.feeExecuted ?? "0";
   if (!/^[0-9]+$/.test(String(amount || "")) || !/^[0-9]+$/.test(String(feeExecuted))) {
@@ -214,23 +275,81 @@ export async function fetchCctpFees(sourceDomain, destinationDomain, options = {
   }));
 }
 
-export async function waitForCctpAttestation(sourceDomain, transactionHash, options = {}) {
-  if (!/^0x[0-9a-f]{64}$/i.test(String(transactionHash || ""))) {
-    throw new Error("The source transaction hash is invalid.");
+export function selectCctpFeeQuote(quotes, preferFast = false) {
+  const order = preferFast
+    ? [CCTP_FAST_FINALITY, CCTP_STANDARD_FINALITY]
+    : [CCTP_STANDARD_FINALITY];
+  for (const finalityThreshold of order) {
+    const selected = quotes.find((quote) => quote.finalityThreshold === finalityThreshold);
+    const fee = selected == null ? null : Number(selected.minimumFeeBps);
+    if (
+      selected &&
+      Number.isFinite(fee) &&
+      fee >= 0 &&
+      fee < 10_000 &&
+      /^\d+(?:\.\d+)?$/.test(String(selected.minimumFeeBps))
+    ) {
+      return selected;
+    }
   }
-  const timeoutMs = options.timeoutMs ?? 10 * 60 * 1000;
+  throw new Error(`Circle did not return a usable ${preferFast ? "Fast or Standard" : "Standard"} Transfer fee quote.`);
+}
+
+export async function fetchCctpAttestationStatus(sourceDomain, transactionHash) {
+  const normalizedHash = normalizeCctpSourceTransactionHash(sourceDomain, transactionHash);
+  const checkedAt = Date.now();
+  const url = new URL(`${CCTP_IRIS_SANDBOX}/v2/messages/${sourceDomain}`);
+  url.searchParams.set("transactionHash", normalizedHash);
+  const response = await fetch(url, { cache: "no-store" });
+  if (response.status === 404) {
+    return { status: "not_found", checkedAt, httpStatus: response.status, successful: true };
+  }
+  if (!response.ok) {
+    throw new Error(`Circle attestation status request failed (${response.status}).`);
+  }
+  const data = await response.json();
+  const message = data?.messages?.[0];
+  if (!message) {
+    return { status: "not_found", checkedAt, httpStatus: response.status, successful: true };
+  }
+  const status = String(message.status || "unknown").toLowerCase();
+  return {
+    status,
+    checkedAt,
+    httpStatus: response.status,
+    successful: true,
+    message,
+  };
+}
+
+export async function waitForCctpAttestation(sourceDomain, transactionHash, options = {}) {
+  const timeoutMs = options.timeoutMs ?? CCTP_STANDARD_ATTESTATION_TIMEOUT_MS;
   const intervalMs = options.intervalMs ?? 4000;
   const started = Date.now();
-  const url = new URL(`${CCTP_IRIS_SANDBOX}/v2/messages/${sourceDomain}`);
-  url.searchParams.set("transactionHash", transactionHash);
+  let lastStatus = "unknown";
+  let lastSuccessfulCheckAt = null;
   while (Date.now() - started < timeoutMs) {
-    const response = await fetch(url, { cache: "no-store" });
-    if (response.ok) {
-      const data = await response.json();
-      const message = data?.messages?.find((item) => item?.status === "complete" && item?.attestation && item?.message);
-      if (message) return message;
+    try {
+      const snapshot = await fetchCctpAttestationStatus(sourceDomain, transactionHash);
+      lastStatus = snapshot.status;
+      lastSuccessfulCheckAt = snapshot.checkedAt;
+      options.onStatus?.({ ...snapshot, lastSuccessfulCheckAt });
+      const message = snapshot.message;
+      if (snapshot.status === "complete" && message?.attestation && message?.message) return message;
+      if (snapshot.status === "failed") {
+        throw new Error("Circle reported that the CCTP message failed; the confirmed burn was not submitted to the destination.");
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes("message failed")) throw error;
+      options.onStatus?.({
+        status: "api_unavailable",
+        checkedAt: Date.now(),
+        successful: false,
+        error: error instanceof Error ? error.message : "Circle status check failed.",
+        lastSuccessfulCheckAt,
+      });
     }
     await new Promise((resolve) => setTimeout(resolve, intervalMs));
   }
-  throw new Error("Circle attestation was not available before the route timed out; no destination transaction was submitted.");
+  throw new Error(`Circle attestation is delayed after the confirmed burn (last status: ${lastStatus}); no destination transaction was submitted. Resume this payment to continue without burning again.`);
 }

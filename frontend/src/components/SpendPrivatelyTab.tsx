@@ -94,7 +94,15 @@ type PaymentSource = { id: string; chainId: "base" | "arbitrum"; amountUsdc: str
 type PendingBurn = Omit<CctpSourceBurn, "amountUsdc"> & { amountUsdc: string };
 
 interface PaymentPlanSnapshot {
-  sources: Array<PaymentSource & { label: string; netAmountUsdc: string; feeUsdc: string }>;
+  sources: Array<PaymentSource & {
+    label: string;
+    netAmountUsdc: string;
+    feeUsdc: string;
+    grossAmountUsdc?: string;
+    utilizationCapUsdc?: string;
+    balanceUnits6?: string;
+    feeBps?: string;
+  }>;
   totalDebitUsdc: string;
   protocolFeesUsdc: string;
   sppDepositFeesUsdc: string;
@@ -107,7 +115,12 @@ interface ActivePaymentState {
   destinationChain: DestinationChain;
   merchantAddress: string;
   amountUsdc: string;
-  sources: PaymentSource[];
+  sources: Array<PaymentSource & {
+    grossAmountUsdc?: string;
+    utilizationCapUsdc?: string;
+    balanceUnits6?: string;
+    feeBps?: string;
+  }>;
   completedReceipts: CctpExecutionReceipt[];
   pendingBurn: PendingBurn | null;
   outboundWithdrawalTxHash?: string;
@@ -222,6 +235,18 @@ function shortAddress(value: string): string {
 
 function displayAmountUnits(units: bigint | null): string {
   return units !== null && units > 0n ? (Number(units) / 1_000_000).toFixed(6) : "—";
+}
+
+function formatUnits6(units: bigint): string {
+  const whole = units / 1_000_000n;
+  const fraction = (units % 1_000_000n).toString().padStart(6, "0");
+  return `${whole}.${fraction}`;
+}
+
+function pocketBalanceDisplay(source: PocketSource): string {
+  return source.balanceUnits && /^\d+$/.test(source.balanceUnits)
+    ? formatUnits6(BigInt(source.balanceUnits))
+    : source.balanceUsdc.toFixed(6);
 }
 
 function actualSourceRows(payment: ActivePaymentState): Array<{ label: string; gross: number; net: number; fee: number }> {
@@ -389,6 +414,7 @@ export function SpendPrivatelyTab({
   const [sppBackupBusy, setSppBackupBusy] = useState(false);
   const [paymentHistory, setPaymentHistory] = useState<ActivePaymentState[]>([]);
   const [dialogMode, setDialogMode] = useState<"prepare" | "review" | null>(null);
+  const [reviewedPlanFingerprint, setReviewedPlanFingerprint] = useState<string | null>(null);
   const [preparationBusy, setPreparationBusy] = useState(false);
   const [preparationError, setPreparationError] = useState<string | null>(null);
   const [backupDownloaded, setBackupDownloaded] = useState(false);
@@ -568,12 +594,12 @@ export function SpendPrivatelyTab({
     };
 
     if (session.isSampleWallet) {
-      add({ id: "base", chainId: "base", symbol: "USDC", label: "Base Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.base ?? 0, assetBalance: session.balances?.base ?? 0, selected: true, pullAmountUsdc: 0 });
-      add({ id: "arbitrum", chainId: "arbitrum", symbol: "USDC", label: "Arbitrum Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.arbitrum ?? 0, assetBalance: session.balances?.arbitrum ?? 0, selected: true, pullAmountUsdc: 0 });
+      add({ id: "base", chainId: "base", symbol: "USDC", label: "Base Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.base ?? 0, balanceUnits: ((session.balances?.base ?? 0).toFixed(6)), assetBalance: session.balances?.base ?? 0, selected: true, pullAmountUsdc: 0 });
+      add({ id: "arbitrum", chainId: "arbitrum", symbol: "USDC", label: "Arbitrum Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.arbitrum ?? 0, balanceUnits: ((session.balances?.arbitrum ?? 0).toFixed(6)), assetBalance: session.balances?.arbitrum ?? 0, selected: true, pullAmountUsdc: 0 });
     } else if (session.discoveredAssets?.length) {
       for (const asset of session.discoveredAssets) {
         if ((asset.chainId !== "base" && asset.chainId !== "arbitrum") || asset.symbol.toUpperCase() !== "USDC") continue;
-        add({ id: `${asset.chainId}-${asset.contractAddress.toLowerCase()}`, chainId: asset.chainId, symbol: asset.symbol, label: `${asset.chainLabel} USDC`, chain: "Circle CCTP", balanceUsdc: getDiscoveredAssetUsdValue(asset), assetBalance: asset.balance, selected: true, pullAmountUsdc: 0 });
+        add({ id: `${asset.chainId}-${asset.contractAddress.toLowerCase()}`, chainId: asset.chainId, symbol: asset.symbol, label: `${asset.chainLabel} USDC`, chain: "Circle CCTP", balanceUsdc: getDiscoveredAssetUsdValue(asset), balanceUnits: asset.balanceUnits, assetBalance: asset.balance, selected: true, pullAmountUsdc: 0 });
       }
     }
 
@@ -637,7 +663,13 @@ export function SpendPrivatelyTab({
   const dustSweepResult = useMemo(() => {
     const eligibleSources = scannedPockets
       .filter((source) => !disabledSourceIds.includes(source.id))
-      .map((source) => ({ ...source, chainId: source.chainId ?? source.id }));
+      .map((source) => ({
+        ...source,
+        chainId: source.chainId ?? source.id,
+        balanceUnits6: source.balanceUnits && /^\d+$/.test(source.balanceUnits)
+          ? BigInt(source.balanceUnits)
+          : undefined,
+      }));
     return buildAdaptiveDustSweepPlan({
       sources: eligibleSources,
       requiredUnits: requiredConfidentialUnits,
@@ -654,14 +686,37 @@ export function SpendPrivatelyTab({
   const computedSources = dustSweepResult.plan;
   const effectiveUtilizationPercent = dustSweepResult.effectiveUtilizationPercent;
 
-  const plannedSourceDebit = computedSources.reduce((sum, source) => sum + source.amountUsdc, 0);
-  const plannedSettlementAmount = computedSources.reduce((sum, source) => sum + source.netAmountUsdc, 0);
-  const plannedSourceFees = computedSources.reduce((sum, source) => sum + source.feeUsdc, 0);
-  const plannedSppDepositFees = sppEnabled ? computedSources.length * (Number(SPP_USDC_POOL_FEE_UNITS6) / 1_000_000) : 0;
-  const plannedSppWithdrawalFee = sppEnabled ? Number(SPP_USDC_POOL_FEE_UNITS6) / 1_000_000 : 0;
-  const plannedProtocolFees = plannedSourceFees + plannedSppDepositFees + plannedSppWithdrawalFee;
-  const enoughBalance = computedSources.length > 0 && plannedSettlementAmount >= requiredConfidentialUsdc - 0.000001;
+  const plannedSourceDebitUnits = computedSources.reduce((sum, source) => sum + source.amountUnits6, 0n);
+  const plannedSettlementUnits = computedSources.reduce((sum, source) => sum + source.netAmountUnits6, 0n);
+  const plannedSourceFeesUnits = computedSources.reduce((sum, source) => sum + source.feeUnits6, 0n);
+  const plannedSppDepositFeesUnits = sppEnabled ? BigInt(computedSources.length) * SPP_USDC_POOL_FEE_UNITS6 : 0n;
+  const plannedSppWithdrawalFeeUnits = sppEnabled ? SPP_USDC_POOL_FEE_UNITS6 : 0n;
+  const plannedSourceDebit = Number(plannedSourceDebitUnits) / 1_000_000;
+  const plannedSettlementAmount = Number(plannedSettlementUnits) / 1_000_000;
+  const plannedSourceFees = Number(plannedSourceFeesUnits) / 1_000_000;
+  const plannedSppDepositFees = Number(plannedSppDepositFeesUnits) / 1_000_000;
+  const plannedSppWithdrawalFee = Number(plannedSppWithdrawalFeeUnits) / 1_000_000;
+  const plannedProtocolFees = Number(plannedSourceFeesUnits + plannedSppDepositFeesUnits + plannedSppWithdrawalFeeUnits) / 1_000_000;
+  const enoughBalance = computedSources.length > 0 && requiredConfidentialUnits !== null && plannedSettlementUnits >= requiredConfidentialUnits;
   const paymentPlanReady = networkMode === "testnet" && session.connected && !session.isSampleWallet && validTargetUnits !== null && requiredConfidentialUnits !== null && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null;
+  const planFingerprint = JSON.stringify({
+    destinationChain,
+    merchantAddress: merchantAddress.trim().toLowerCase(),
+    checkoutAmount,
+    utilizationPercent: dustPreferences.utilizationPercent,
+    fundingPriority: dustPreferences.fundingPriority,
+    adaptiveIncrease: dustPreferences.adaptiveIncrease,
+    sources: computedSources.map((source) => ({
+      id: source.id,
+      chainId: String(source.chainId),
+      gross: source.amountUnits6.toString(),
+      net: source.netAmountUnits6.toString(),
+      fee: source.feeUnits6.toString(),
+      balance: source.balanceUnits6.toString(),
+      cap: source.utilizationCapUnits6.toString(),
+      feeBps: String(source.feeBps),
+    })),
+  });
   const needsVaultSetup = !confidentialRuntime;
   const sppSetupNeeded = Boolean(SPP_USDC_POOL_CONTRACT_ID) && !hasCurrentSppSetup();
 
@@ -852,6 +907,7 @@ export function SpendPrivatelyTab({
       setPayError("Complete the recipient address, live fee quote and executable funding plan before reviewing the payment.");
       return;
     }
+    setReviewedPlanFingerprint(planFingerprint);
     setDialogMode(!confidentialRuntime || sppSetupNeeded ? "prepare" : "review");
   };
 
@@ -993,6 +1049,10 @@ export function SpendPrivatelyTab({
               sourceChain: source.chainId,
               sourceId: source.id,
               amountUsdc: source.amountUsdc,
+              approvedGrossAmountUsdc: source.grossAmountUsdc,
+              approvedMaximumGrossAmountUsdc: source.utilizationCapUsdc,
+              approvedBalanceUnits6: source.balanceUnits6,
+              approvedFeeBps: source.feeBps,
               sourceStellarAddress: fundingIdentity!.address,
               sppRuntime: sppRuntime!,
               onProgress: progress,
@@ -1002,6 +1062,10 @@ export function SpendPrivatelyTab({
               sourceChain: source.chainId,
               sourceId: source.id,
               amountUsdc: source.amountUsdc,
+              approvedGrossAmountUsdc: source.grossAmountUsdc,
+              approvedMaximumGrossAmountUsdc: source.utilizationCapUsdc,
+              approvedBalanceUnits6: source.balanceUnits6,
+              approvedFeeBps: source.feeBps,
               runtime: confidentialRuntime,
               onProgress: progress,
               onSourceBurn: sourceBurn,
@@ -1087,6 +1151,11 @@ export function SpendPrivatelyTab({
       setPayError("The reviewed payment plan is no longer executable. Recheck the live balances, address and fee quote.");
       return;
     }
+    if (!reviewedPlanFingerprint || reviewedPlanFingerprint !== planFingerprint) {
+      setPayError("The live balance, fee quote or allocation changed after review. Review the revised exact plan before authorizing funding.");
+      setDialogMode("review");
+      return;
+    }
     if (!confidentialRuntime) {
       setPayError("Open Vault and unlock the existing confidential identity before authorizing customer funding.");
       return;
@@ -1118,9 +1187,13 @@ export function SpendPrivatelyTab({
           id: source.id,
           chainId: source.chainId as "base" | "arbitrum",
           label: source.source.label,
-          amountUsdc: source.amountUsdc.toFixed(6),
-          netAmountUsdc: source.netAmountUsdc.toFixed(6),
-          feeUsdc: source.feeUsdc.toFixed(6),
+          amountUsdc: formatUnits6(source.amountUnits6),
+          netAmountUsdc: formatUnits6(source.netAmountUnits6),
+          feeUsdc: formatUnits6(source.feeUnits6),
+          grossAmountUsdc: formatUnits6(source.amountUnits6),
+          utilizationCapUsdc: formatUnits6(source.utilizationCapUnits6),
+          balanceUnits6: source.balanceUnits6.toString(),
+          feeBps: String(source.feeBps),
         })),
       totalDebitUsdc: plannedSourceDebit.toFixed(6),
       protocolFeesUsdc: plannedProtocolFees.toFixed(6),
@@ -1135,7 +1208,15 @@ export function SpendPrivatelyTab({
       amountUsdc: checkoutAmount,
       sources: computedSources
         .filter((source) => source.chainId === "base" || source.chainId === "arbitrum")
-        .map((source) => ({ id: source.id, chainId: source.chainId as "base" | "arbitrum", amountUsdc: source.netAmountUsdc.toFixed(6) })),
+        .map((source) => ({
+          id: source.id,
+          chainId: source.chainId as "base" | "arbitrum",
+          amountUsdc: formatUnits6(source.netAmountUnits6),
+          grossAmountUsdc: formatUnits6(source.amountUnits6),
+          utilizationCapUsdc: formatUnits6(source.utilizationCapUnits6),
+          balanceUnits6: source.balanceUnits6.toString(),
+          feeBps: String(source.feeBps),
+        })),
       completedReceipts: [],
       pendingBurn: null,
       settlementMode: SPP_USDC_POOL_CONTRACT_ID ? "spp" : "confidential-token",
@@ -1248,6 +1329,7 @@ export function SpendPrivatelyTab({
     setPayError(null);
     setPreparationError(null);
     setDialogMode(null);
+    setReviewedPlanFingerprint(null);
     setBackupDownloaded(false);
     setBackupIntegrityVerified(hasCurrentSppSetup());
     setDestinationChain("base");
@@ -1326,12 +1408,12 @@ export function SpendPrivatelyTab({
                 </div>
                 <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
                   <div className="mb-2 text-[11px] font-medium text-slate-300">Exact source plan</div>
-                  <div className="space-y-2">{computedSources.map((source) => <div key={source.id} className="grid grid-cols-[1fr_auto] gap-3 text-[11px]"><div><div className="font-medium text-white">{source.source.label}</div><div className="mt-0.5 text-slate-500">Available ${source.balanceUsdc.toFixed(6)} · Fast fee ceiling ${source.feeUsdc.toFixed(6)}</div></div><div className="text-right font-mono tabular-nums text-slate-200">${source.amountUsdc.toFixed(6)}<span className="block text-[10px] text-slate-500">arrives ${source.netAmountUsdc.toFixed(6)}</span></div></div>)}</div>
+                  <div className="space-y-2">{computedSources.map((source) => <div key={source.id} className="grid grid-cols-[1fr_auto] gap-3 text-[11px]"><div><div className="font-medium text-white">{source.source.label}</div><div className="mt-0.5 text-slate-500">Available ${formatUnits6(source.balanceUnits6)} · Fast fee ceiling ${formatUnits6(source.feeUnits6)}</div></div><div className="text-right font-mono tabular-nums text-slate-200">${formatUnits6(source.amountUnits6)}<span className="block text-[10px] text-slate-500">arrives ${formatUnits6(source.netAmountUnits6)}</span></div></div>)}</div>
                   <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px] text-slate-400"><div className="flex justify-between gap-3"><span>Net source settlement</span><span className="font-mono tabular-nums text-white">${plannedSettlementAmount.toFixed(6)} USDC</span></div></div>
                 </div>
                 <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-[11px] text-slate-400">
                   <div className="mb-2 font-medium text-slate-300">Expected wallet approvals</div>
-                  <div className="space-y-1.5">{computedSources.filter((source) => source.chainId === "base" || source.chainId === "arbitrum").map((source) => <div key={`approval-${source.id}`} className="flex items-start justify-between gap-3"><span>{source.source.label}</span><span className="text-right text-slate-300">Allowance check; exact approval only if short, then CCTP burn of <span className="font-mono tabular-nums">${source.amountUsdc.toFixed(6)}</span></span></div>)}</div>
+                  <div className="space-y-1.5">{computedSources.filter((source) => source.chainId === "base" || source.chainId === "arbitrum").map((source) => <div key={`approval-${source.id}`} className="flex items-start justify-between gap-3"><span>{source.source.label}</span><span className="text-right text-slate-300">Allowance check; exact approval only if short, then CCTP burn of <span className="font-mono tabular-nums">${formatUnits6(source.amountUnits6)}</span></span></div>)}</div>
                   <p className="mt-2 border-t border-white/[0.08] pt-2 leading-5">SPP deposit/withdrawal uses the prepared app-managed identities. Base destination mint uses the configured fee relayer. No Arbitrum destination relayer funding is part of this plan.</p>
                 </div>
                 <p className="text-[11px] leading-5 text-slate-400">This review only prepares the authorization boundary. Customer funding starts only when you choose the button below.</p>
@@ -1359,7 +1441,7 @@ export function SpendPrivatelyTab({
 
           <section className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[11px] font-medium text-slate-300"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><span className="text-[10px] text-slate-500">Select the sources to use</span></div>
-            {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); const finality = quotes.sourceFinality[String(source.chainId)]; return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${source.balanceUsdc.toFixed(6)}{plan ? ` · plan $${plan.amountUsdc.toFixed(6)}` : " · no contribution"}{finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
+            {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); const finality = quotes.sourceFinality[String(source.chainId)]; return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${pocketBalanceDisplay(source)}{plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}{finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
             <details className="group mt-3 border-t border-white/[0.08] pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-medium text-slate-300"><span>Funding preferences</span><span className="flex items-center gap-2 text-[10px] text-slate-500"><span>{dustPreferences.fundingPriority === "smallest" ? "Smallest first" : "Largest first"} · {dustPreferences.utilizationPercent}% ceiling · {dustPreferences.adaptiveIncrease ? "Adaptive on" : "Adaptive off"}</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className="text-[11px] text-slate-400">Funding priority<select value={dustPreferences.fundingPriority} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></label><label className="text-[11px] text-slate-400">Utilization ceiling<select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">{[5, 25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}</select></label><label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2"><input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" /><span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount</span></label>{effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}</div></details>
             <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">Loading current Circle fee quote…</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">Live Circle fee quote ready for review.</span>}</div>
           </section>

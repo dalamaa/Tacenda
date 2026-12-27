@@ -1,9 +1,13 @@
+import { feeUnitsForBps, grossUpForBps } from "./cctp.mjs";
+
 export type DustSweepPriority = "smallest" | "largest";
 
 export interface DustSweepSource {
   id: string;
   chainId: string | number;
   balanceUsdc: number;
+  /** Raw six-decimal token balance from the live source, when available. */
+  balanceUnits6?: bigint;
 }
 
 export interface DustSweepPlanRow<T extends DustSweepSource = DustSweepSource>
@@ -12,6 +16,12 @@ export interface DustSweepPlanRow<T extends DustSweepSource = DustSweepSource>
   amountUsdc: number;
   netAmountUsdc: number;
   feeUsdc: number;
+  amountUnits6: bigint;
+  netAmountUnits6: bigint;
+  feeUnits6: bigint;
+  balanceUnits6: bigint;
+  utilizationCapUnits6: bigint;
+  feeBps: number;
 }
 
 export interface DustSweepPreferences {
@@ -74,13 +84,23 @@ export function saveDustSweepPreferences(
 }
 
 function usdcUnits(value: number): bigint {
-  return BigInt(Math.max(0, Math.floor(value * 1_000_000)));
+  if (!Number.isFinite(value) || value <= 0) return 0n;
+  // The display number is only a compatibility fallback. Canonicalize it to
+  // six decimals before converting so binary floating-point multiplication
+  // never enforces a cap in non-token units.
+  const [whole, fraction = ""] = value.toFixed(6).split(".");
+  return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
+}
+
+function sourceBalanceUnits(source: DustSweepSource): bigint {
+  return source.balanceUnits6 ?? usdcUnits(source.balanceUsdc);
 }
 
 export interface BuildDustSweepPlanParams<T extends DustSweepSource> {
   sources: T[];
   requiredUnits: bigint | null;
   sourceFeesBps: Record<string, number>;
+  fixedFeesByChain?: Record<string, bigint>;
   priority: DustSweepPriority;
   utilizationPercent: number;
 }
@@ -89,6 +109,7 @@ export function buildDustSweepPlan<T extends DustSweepSource>({
   sources,
   requiredUnits,
   sourceFeesBps,
+  fixedFeesByChain = {},
   priority,
   utilizationPercent,
 }: BuildDustSweepPlanParams<T>): DustSweepPlanRow<T>[] {
@@ -96,8 +117,8 @@ export function buildDustSweepPlan<T extends DustSweepSource>({
   const percent = BigInt(clampPercent(utilizationPercent));
   const sorted = [...sources].sort((left, right) =>
     priority === "smallest"
-      ? left.balanceUsdc - right.balanceUsdc
-      : right.balanceUsdc - left.balanceUsdc,
+      ? sourceBalanceUnits(left) < sourceBalanceUnits(right) ? -1 : sourceBalanceUnits(left) > sourceBalanceUnits(right) ? 1 : 0
+      : sourceBalanceUnits(right) < sourceBalanceUnits(left) ? -1 : sourceBalanceUnits(right) > sourceBalanceUnits(left) ? 1 : 0,
   );
   let remaining = requiredUnits;
   const plan: DustSweepPlanRow<T>[] = [];
@@ -107,19 +128,24 @@ export function buildDustSweepPlan<T extends DustSweepSource>({
     const chain = String(source.chainId);
     const sourceBps = chain === "stellar" ? 0 : sourceFeesBps[chain];
     if (sourceBps === undefined) continue;
+    const fixedFeeUnits = chain === "stellar" ? 0n : fixedFeesByChain[chain] ?? 0n;
 
-    const availableUnits = (usdcUnits(source.balanceUsdc) * percent) / 100n;
+    const balanceUnits6 = sourceBalanceUnits(source);
+    const availableUnits = (balanceUnits6 * percent) / 100n;
     const sourceNeed =
       chain === "stellar"
         ? remaining
-        : (remaining * 10_000n + BigInt(10_000 - sourceBps) - 1n) /
-          BigInt(10_000 - sourceBps);
+        : grossUpForBps(remaining + fixedFeeUnits, sourceBps);
     const take = sourceNeed < availableUnits ? sourceNeed : availableUnits;
     if (take <= 0n) continue;
-    const netUnits =
-      chain === "stellar"
-        ? take
-        : take - (take * BigInt(sourceBps)) / 10_000n;
+    // The CCTP executor receives the net target and performs its own exact
+    // gross-up. When this source can cover the complete remaining amount,
+    // preserve that target instead of deriving it from a rounded fee again;
+    // otherwise the executor would gross up one base unit twice and the UI
+    // debit would differ from the submitted burn.
+    const netUnits = chain === "stellar" ? take : take - feeUnitsForBps(take, sourceBps);
+    const noteUnits = netUnits - fixedFeeUnits;
+    if (noteUnits <= 0n) continue;
     const feeUnits = take - netUnits;
     plan.push({
       ...source,
@@ -127,8 +153,14 @@ export function buildDustSweepPlan<T extends DustSweepSource>({
       amountUsdc: Number(take) / 1_000_000,
       netAmountUsdc: Number(netUnits) / 1_000_000,
       feeUsdc: Number(feeUnits) / 1_000_000,
+      amountUnits6: take,
+      netAmountUnits6: netUnits,
+      feeUnits6: feeUnits,
+      balanceUnits6,
+      utilizationCapUnits6: availableUnits,
+      feeBps: sourceBps,
     });
-    remaining -= netUnits;
+    remaining -= noteUnits;
   }
 
   return remaining <= 0n ? plan : [];

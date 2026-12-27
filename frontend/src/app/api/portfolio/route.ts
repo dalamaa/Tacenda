@@ -18,6 +18,8 @@ export interface DiscoveredTokenBalance {
   contractAddress: string;
   balance: number;
   decimals: number;
+  /** Preserve the exact token balance for downstream six-decimal planning. */
+  balanceUnits?: string;
   usdValue?: number;
 }
 
@@ -279,8 +281,9 @@ async function scanBlockscoutEvm(
     const symbol = item.token?.symbol || "";
     if (!isStablecoinSymbol(symbol)) continue;
     const decimals = Number(item.token?.decimals || 6);
-    const raw = Number(item.value || 0);
-    const balance = raw / Math.pow(10, decimals);
+    const rawText = item.value || "0";
+    const raw = BigInt(rawText);
+    const balance = Number(raw) / Math.pow(10, decimals);
     const contractAddr = (
       item.token?.address_hash ||
       item.token?.address ||
@@ -295,6 +298,7 @@ async function scanBlockscoutEvm(
         contractAddress: contractAddr,
         balance: Number(balance.toFixed(4)),
         decimals,
+        balanceUnits: raw.toString(),
       });
     }
   }
@@ -315,8 +319,8 @@ async function scanEvmRpcFallbacks(
       ])) as string | null;
       if (!resHex || resHex === "0x") return null;
       try {
-        const raw = Number(BigInt(resHex));
-        const balance = raw / Math.pow(10, tok.decimals);
+        const raw = BigInt(resHex);
+        const balance = Number(raw) / Math.pow(10, tok.decimals);
         if (balance <= 0) return null;
         return {
           chainId: tok.chainId,
@@ -326,6 +330,7 @@ async function scanEvmRpcFallbacks(
           contractAddress: tok.address.toLowerCase(),
           balance: Number(balance.toFixed(4)),
           decimals: tok.decimals,
+          balanceUnits: raw.toString(),
         } satisfies DiscoveredTokenBalance;
       } catch {
         return null;
@@ -409,6 +414,7 @@ async function scanSepoliaStablecoins(
           contractAddress: contractAddr.toLowerCase(),
           balance: Number(balance.toFixed(4)),
           decimals,
+          balanceUnits: raw.toString(),
         } satisfies DiscoveredTokenBalance;
       } catch {
         return null;
@@ -475,6 +481,7 @@ async function scanXLayerTestnet(
           contractAddress: normAddr,
           balance: Number(balance.toFixed(4)),
           decimals,
+          balanceUnits: raw.toString(),
         });
       }
     } catch {
@@ -795,8 +802,9 @@ async function scanRoutescanMultichain(
       if (!meta) continue;
       if (!isStablecoinSymbol(item.tokenSymbol, item.tokenName)) continue;
       const decimals = Number(item.tokenDecimals ?? 6);
+      const rawUnits = item.amount ? BigInt(item.amount) : null;
       const rawAmount = item.amount
-        ? Number(item.amount) / Math.pow(10, decimals)
+        ? Number(rawUnits) / Math.pow(10, decimals)
         : Number(item.balance ?? 0);
       if (rawAmount > 0 && item.tokenAddress) {
         results.push({
@@ -807,6 +815,7 @@ async function scanRoutescanMultichain(
           contractAddress: item.tokenAddress.toLowerCase(),
           balance: Number(rawAmount.toFixed(4)),
           decimals,
+          ...(rawUnits !== null ? { balanceUnits: rawUnits.toString() } : {}),
         });
       }
     }
@@ -870,6 +879,7 @@ async function scanRoutescanMultichain(
               contractAddress: contractAddr,
               balance: Number(balance.toFixed(4)),
               decimals,
+              balanceUnits: raw.toString(),
             } satisfies DiscoveredTokenBalance;
           } catch {
             return null;

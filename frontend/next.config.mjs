@@ -1,6 +1,19 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  webpack(config) {
+    // The official SPP browser SDK ships its worker entrypoints as standalone
+    // ESM files. Next's client minifier treats those worker files as regular
+    // scripts unless they are emitted as assets. The runtime supplies explicit
+    // /spp-v5 worker URLs, so these package copies are only compatibility
+    // assets required by the SDK facade's URL imports.
+    config.module.rules.unshift({
+      test: /stellar-private-payments[\\/]dist[\\/]workers[\\/].*\.js$/,
+      type: "asset/resource",
+      generator: { filename: "static/chunks/spp/[name].txt" },
+    });
+    return config;
+  },
   async headers() {
     return [
       {

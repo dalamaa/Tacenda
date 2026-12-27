@@ -52,6 +52,8 @@ Evidence chain:
 
 The destination receipt succeeded and transferred exactly `0.500000 USDC` to the fresh recipient. No Arbitrum destination relayer funding was used. This is one complete execution and does not satisfy the constitution’s three-execution repeatability standard.
 
+Strict-utilization verdict for this historical execution: **FAIL**. The exact Base ceiling was `439989` units (`0.439989 USDC`) from the live `8.799785 USDC` balance, but the reviewed debit was `439990` and the confirmed burn was `439991`. The receipt and signer-separation evidence remain valid; strict-cap compliance does not.
+
 ### Preserved prior single-source result
 
 Status: **REAL AND VERIFIED — one complete payment; repeatability pending**.
@@ -164,9 +166,17 @@ No tracked private keys, passphrases, encrypted customer backups, browser-storag
 
 This is the historical read-only preflight that preceded the final execution. It was **GO for the existing two-source route** and **not yet cleared for live funding** at the time. The current funding wallet had `8.799785 USDC` on Base Sepolia and `19.739566 USDC` on Arbitrum Sepolia, with native Testnet gas on both. Circle quoted Fast inbound at `1.3` bps and zero Standard outbound fee. The configured destination relayer had Base gas but zero Arbitrum gas, so Base was selected.
 
-The proposed scenario is `0.500000 USDC` to a fresh unused Base Sepolia merchant address, with smallest-balance-first priority, a strict `5%` Dust-Sweep ceiling and adaptive increase disabled. The planned gross debits are Base `0.439989 USDC` and Arbitrum `0.060376 USDC`; the detailed fee/note accounting and current allowance evidence are in `STATUS.md`. The existing Arbitrum allowance covers its planned debit, so only the Base exact approval is expected. Do not fund the Arbitrum destination relayer; this test settles on Base.
+The proposed scenario is `0.500000 USDC` to a fresh unused Base Sepolia merchant address, with smallest-balance-first priority, a strict `5%` Dust-Sweep ceiling and adaptive increase disabled. The corrected planned gross debits are Base `0.439989 USDC` and Arbitrum `0.060375 USDC`; the detailed fee/note accounting and current allowance evidence are in `STATUS.md`. The existing Arbitrum allowance covers its planned debit, so only the Base exact approval is expected. Do not fund the Arbitrum destination relayer; this test settles on Base.
 
 The existing implementation already persisted and resumed each source stage, prevented duplicate execution, used the funding identity for SPP note ownership and bound a new payout identity to the outbound withdrawal/burn. The final evidence above supersedes this preflight plan with actual hashes, fees and settlement.
+
+## Strict allocation correction — 2026-12-27
+
+The root cause was a unit-boundary mismatch: live ERC-20 balances were rounded to four decimals before planning, and a reviewed net contribution was grossed up again by the CCTP runner. The implementation now preserves raw token base units, computes fee/cap math with `bigint`, floors the five-percent cap, redistributes exact remainder only across eligible sources, and fails closed when the plan is insufficient.
+
+Each new EVM source burn is bound to the reviewed gross debit, maximum cap, raw balance and fee quote. The runtime re-reads the live balance and fee quote, rejects stale plans or a gross/net mismatch before submitting, and checks the confirmed burn gross against the snapshot for safe recovery. Adaptive increase remains opt-in and cannot silently raise utilization.
+
+Corrected read-only plan for the preserved balances: Base `0.439989` gross / `0.000057` fee / `0.439932` net; Arbitrum `0.060375` gross / `0.000007` fee / `0.060368` net. The combined `0.500300` arrival covers both `0.000100` SPP deposit fees, the exact `0.500000` settlement and the `0.000100` withdrawal fee. `test:dust` `7/7`, `test:cctp` `8/8` and TypeScript pass. No financial transaction was initiated; the historical strict-cap FAIL is preserved rather than repaired by another payment.
 
 ## Pay Privately UX correction — 2026-12-27
 

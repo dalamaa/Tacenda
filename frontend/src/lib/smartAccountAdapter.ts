@@ -6,7 +6,13 @@ import { xdr as confidentialXdr } from "@stellar/stellar-sdk";
 // boundary instead of passing either package's class instances to the other.
 // This path is present because smart-account-kit is a direct, locked frontend
 // dependency; its SDK is intentionally not re-exported by the kit package.
-import { xdr as smartAccountXdr } from "../../node_modules/smart-account-kit/node_modules/@stellar/stellar-sdk/lib/esm/index.js";
+import {
+  Account as smartAccountAccount,
+  Contract as smartAccountContract,
+  rpc as smartAccountRpc,
+  TransactionBuilder as smartAccountTransactionBuilder,
+  xdr as smartAccountXdr,
+} from "../../node_modules/smart-account-kit/node_modules/@stellar/stellar-sdk/lib/esm/index.js";
 // Import the kit core directly so Next does not bundle the kit's optional
 // StellarWalletsKit peer adapter. Tacenda uses WebAuthn only here; Freighter
 // remains on its existing confidential-SDK path.
@@ -15,12 +21,15 @@ import { IndexedDBStorage } from "../../node_modules/smart-account-kit/dist/stor
 import type { TransactionResult } from "../../node_modules/smart-account-kit/dist/types.js";
 import {
   ChainClient,
+  SimulationFailedError,
   type InvokeResult,
   type Signer,
 } from "stellar-confidential-token-sdk";
 import { STELLAR_TESTNET_RPC } from "./stellar";
 
 const TESTNET_NETWORK_PASSPHRASE = "Test SDF Network ; September 2015";
+const NULL_ACCOUNT = "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF";
+const smartAccountRpcServer = new smartAccountRpc.Server(STELLAR_TESTNET_RPC);
 type ChainConfig = ConstructorParameters<typeof ChainClient>[0];
 
 export const SMART_ACCOUNT_WASM_HASH =
@@ -42,15 +51,6 @@ export interface PasskeyDeploymentEvidence {
   creationLedger: number;
   birthWasmHash: string;
   deploymentStatus: string;
-}
-
-export interface ConfidentialAdmissionResult {
-  address: string;
-  deploymentTransactionHash: string;
-  creationLedger: number;
-  alreadyAllowed: boolean;
-  admissionTransactionHash?: string;
-  admissionLedger?: number;
 }
 
 let kitInstance: SmartAccountKit | null = null;
@@ -206,55 +206,12 @@ export async function getPasskeyDeploymentEvidence(
   };
 }
 
-/**
- * Admit one verified passkey C address to Tacenda's fixed deployed allowlist.
- * The manager secret remains server-side; this request contains no credential,
- * root, signer or arbitrary contract/method input.
- */
-export async function ensureConfidentialAccountAdmission(
-  address: string,
-): Promise<ConfidentialAdmissionResult> {
-  const evidence = await getPasskeyDeploymentEvidence(address);
-  const response = await fetch("/api/relayer/confidential-admission", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      address: evidence.address,
-      deploymentTransactionHash: evidence.deploymentTransactionHash,
-    }),
-  });
-  const payload = (await response.json().catch(() => null)) as
-    | Partial<ConfidentialAdmissionResult> & { success?: boolean; error?: string }
-    | null;
-  if (!response.ok || !payload?.success) {
-    throw new Error(
-      payload?.error ||
-        "The passkey C address could not be admitted to the deployed confidential-token allowlist.",
-    );
-  }
-  if (
-    payload.address !== address ||
-    payload.deploymentTransactionHash !== evidence.deploymentTransactionHash ||
-    !Number.isSafeInteger(payload.creationLedger)
-  ) {
-    throw new Error("The admission service returned unverifiable deployment evidence.");
-  }
-  const creationLedger = payload.creationLedger;
-  if (creationLedger === undefined) {
-    throw new Error("The admission service returned no confirmed creation ledger.");
-  }
-  return {
-    address,
-    deploymentTransactionHash: payload.deploymentTransactionHash,
-    creationLedger,
-    alreadyAllowed: Boolean(payload.alreadyAllowed),
-    admissionTransactionHash: payload.admissionTransactionHash,
-    admissionLedger: payload.admissionLedger,
-  };
-}
-
 function toSmartAccountScVal(value: confidentialXdr.ScVal): smartAccountXdr.ScVal {
   return smartAccountXdr.ScVal.fromXDR(value.toXDR());
+}
+
+function toConfidentialScVal(value: smartAccountXdr.ScVal): confidentialXdr.ScVal {
+  return confidentialXdr.ScVal.fromXDR(value.toXDR("base64"), "base64");
 }
 
 function transactionError(result: TransactionResult): Error {
@@ -263,10 +220,9 @@ function transactionError(result: TransactionResult): Error {
 }
 
 /**
- * Adapts the confidential SDK's source-account invocation interface to the
- * official smart-account execute path. Reads and proof/state recovery remain
- * on the confidential SDK client; only state-changing invocations cross this
- * authorization boundary.
+ * Adapts the confidential SDK's source-account interface to the official
+ * smart-account path. Proof/state recovery remain on the confidential SDK API;
+ * C-account reads and writes cross the shared SDK17 serialization boundary.
  */
 export class SmartAccountChainClient extends ChainClient {
   private readonly authorization: SmartAccountAuthorization;
@@ -274,6 +230,50 @@ export class SmartAccountChainClient extends ChainClient {
   constructor(config: ChainConfig, authorization: SmartAccountAuthorization) {
     super(config);
     this.authorization = authorization;
+  }
+
+  /**
+   * The confidential SDK's SDK14 RPC parser cannot read the SDK17
+   * `sorobanCredentialsAddressV2` returned when a C-account participates in a
+   * simulation. Build and parse the read through the kit's SDK17 boundary,
+   * then return only the result ScVal in the confidential SDK's representation.
+   * Authorization entries never cross back into SDK14.
+   */
+  override async simulateAt(
+    contractId: string,
+    method: string,
+    args: confidentialXdr.ScVal[],
+  ): Promise<{ retval: confidentialXdr.ScVal; latestLedger: number }> {
+    const transaction = new smartAccountTransactionBuilder(
+      new smartAccountAccount(NULL_ACCOUNT, "0"),
+      {
+        fee: "100",
+        networkPassphrase: this.cfg.networkPassphrase,
+      },
+    )
+      .addOperation(
+        new smartAccountContract(contractId).call(
+          method,
+          ...args.map(toSmartAccountScVal),
+        ),
+      )
+      .setTimeout(30)
+      .build();
+    const simulated = await smartAccountRpcServer.simulateTransaction(transaction);
+    if (smartAccountRpc.Api.isSimulationError(simulated)) {
+      throw new SimulationFailedError(method, simulated.error, simulated.latestLedger);
+    }
+    if (!simulated.result) throw new Error(`simulate ${method}: no result`);
+    return {
+      retval: toConfidentialScVal(simulated.result.retval),
+      latestLedger: simulated.latestLedger,
+    };
+  }
+
+  async transactionLedger(hash: string): Promise<number | null> {
+    const result = await smartAccountRpcServer.getTransaction(hash);
+    const ledger = (result as unknown as { ledger?: unknown }).ledger;
+    return typeof ledger === "number" ? ledger : null;
   }
 
   override async invoke(
@@ -311,4 +311,45 @@ export function smartAccountAuthorization(address: string): SmartAccountAuthoriz
     throw new Error("Reconnect the passkey smart account before authorizing Stellar operations.");
   }
   return { kind: "smart-account", address, kit };
+}
+
+/**
+ * Submit a publicly callable Soroban contract operation through the existing
+ * fee-only relayer. No customer authorization entry is attached. The relayer
+ * still validates the exact target/method allowlist and the contract itself
+ * validates the CCTP message and attestation.
+ */
+export async function submitPublicContractCall(
+  target: string,
+  method: string,
+  args: confidentialXdr.ScVal[],
+): Promise<{ hash: string; status: string }> {
+  const operation = new smartAccountContract(target).call(
+    method,
+    ...args.map(toSmartAccountScVal),
+  );
+  const hostFunction = (
+    operation as unknown as {
+      body: { invokeHostFunctionOp: { hostFunction: smartAccountXdr.HostFunction } };
+    }
+  ).body.invokeHostFunctionOp.hostFunction;
+  const response = await fetch(SMART_ACCOUNT_RELAYER_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ func: hostFunction.toXDR("base64"), auth: [] }),
+  });
+  const payload = (await response.json().catch(() => null)) as {
+    success?: unknown;
+    hash?: unknown;
+    status?: unknown;
+    error?: unknown;
+  } | null;
+  if (!response.ok || payload?.success !== true || typeof payload.hash !== "string") {
+    const reason = typeof payload?.error === "string" ? payload.error : "The public Stellar relayer rejected the operation.";
+    throw new Error(`${reason} No customer authorization was requested for the public call.`);
+  }
+  return {
+    hash: payload.hash,
+    status: typeof payload.status === "string" ? payload.status : "PENDING",
+  };
 }

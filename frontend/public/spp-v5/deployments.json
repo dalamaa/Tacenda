@@ -1,0 +1,33 @@
+{
+  "network": "testnet",
+  "kdf_domain": "Tacenda-SPP-USDC-v1",
+  "deployer": "GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5",
+  "admin": "GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5",
+  "asp_membership": "CBEQYQFSZVPEWZV6HJCH4YOVHQM66GCVQJR3KCQVMVWK5CDRG5OEJUB7",
+  "added_asp_memberships": [],
+  "asp_non_membership": "CBUUUHY5FTN2TQ2ZXYLU63BL3NOZDPSWYFD53GWRTLYVSDWTCJNV47VC",
+  "asp_membership_wasm_hash": "8e011c3e82a08cfc6efd8222b2b7e2832fad900384af1c98fa142ea0a4086194",
+  "asp_non_membership_wasm_hash": "8b862b9bf5b7e1e0e9b2bb90006c9308f773ea742412bfcb9a942cef5ba92072",
+  "verifiers": {
+    "": "CCYB5ZFMVRA26QS2SFSCDJETHIPXTO4A5B5ROOZX3SETURANVXKJXZVK"
+  },
+  "public_key_registry": "CCYHARC5LHTXLYC543ZWE5JTE6YGKCCTS7RALWZJADAUV4FSEVIQJE2Y",
+  "public_key_registry_verifier": "CBG72AHXWQ6JHO6SCECHMWRMCQG64RMYRSHFVFYWO2DJ7JB3HQWTDFPX",
+  "public_key_registry_verifier_wasm_hash": "9622db7a579ce0fb0c4e06ce677a73020eb69d59237ed4e0a5184917466d3163",
+  "pools": [
+    {
+      "poolContractId": "CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX",
+      "tokenContractId": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+      "deploymentLedger": 6463151,
+      "enabled": true,
+      "policyFlags": [],
+      "asset": {
+        "kind": "classic",
+        "code": "USDC",
+        "issuer": "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5"
+      }
+    }
+  ],
+  "rpcUrl": "https://soroban-testnet.stellar.org/",
+  "networkPassphrase": "Test SDF Network ; September 2015"
+}

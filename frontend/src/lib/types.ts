@@ -37,6 +37,8 @@ export interface DiscoveredAsset {
   contractAddress: string;
   balance: number;
   decimals: number;
+  /** Raw token base units when supplied by the live portfolio scanner. */
+  balanceUnits?: string;
   /** USD value used for Available / checkout totals. Native XLM is 0 here. */
   usdValue?: number;
 }
@@ -98,6 +100,7 @@ export interface PocketSource {
   label: string;
   chain: string;
   balanceUsdc: number;
+  balanceUnits?: string;
   assetBalance?: number;
   selected: boolean;
   pullAmountUsdc: number;

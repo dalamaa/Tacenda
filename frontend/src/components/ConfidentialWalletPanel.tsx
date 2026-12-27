@@ -168,8 +168,8 @@ export function ConfidentialWalletPanel({
       setBackup("");
       setMessage(snapshotMessage(
           prepared.registration
-          ? `Identity registered. The encrypted recovery record stays in this browser; ${liveSmartAccount ? "the passkey smart account authorized the transaction" : "Freighter authorized the transaction"}.${prepared.admission?.admissionTransactionHash ? ` The C address was admitted on Testnet in ${prepared.admission.admissionTransactionHash}.` : ""}`
-          : `Confidential identity recovered and event state verified against the on-chain commitment.${prepared.admission?.admissionTransactionHash ? ` The C address was admitted on Testnet in ${prepared.admission.admissionTransactionHash}.` : ""}`,
+          ? `Identity registered. The encrypted recovery record stays in this browser; ${liveSmartAccount ? "the passkey smart account authorized the transaction" : "Freighter authorized the transaction"}.`
+          : "Confidential identity recovered and event state verified against the on-chain commitment.",
         next,
       ));
     });
@@ -253,7 +253,7 @@ export function ConfidentialWalletPanel({
                 The connected external wallet ({externalAddress.slice(0, 6)}…{externalAddress.slice(-4)}) is a funding source only. It is not a Stellar authorization principal, and its balances are not used to unlock this confidential account.
               </p>
               <p className="leading-5 text-amber-100/75">
-                Connect the enabled Passkey Smart Account option to deploy or restore a genuine C-account through the official kit. The C-account must still be authorized by the deployed confidential-token allowlist before it can register or hold USDC; no passkey or sponsor behavior is simulated here.
+                Connect the enabled Passkey Smart Account option to deploy or restore a genuine C-account through the official kit. The deployed Confidential USDC token now permits participation without per-account administrator admission; registration still requires the connected passkey authorization.
               </p>
             </>
           ) : (
@@ -454,7 +454,7 @@ export function ConfidentialWalletPanel({
                   <button type="button" onClick={handleTransfer} disabled={Boolean(busy)} className="min-h-[38px] w-full rounded-lg bg-sky-500 px-2 py-2 text-[11px] font-semibold text-slate-950 disabled:opacity-40">Prove &amp; transfer USDC</button>
                 </div>
               </div>
-              <p className="mt-3 text-[10px] text-slate-500">Spendable, receiving and total confidential holdings are shown separately. The recipient must already be registered and allowlisted; no recipient secret is requested.</p>
+              <p className="mt-3 text-[10px] text-slate-500">Spendable, receiving and total confidential holdings are shown separately. The recipient must already be registered; no recipient secret is requested.</p>
             </>
           )}
         </>

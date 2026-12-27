@@ -14,6 +14,12 @@ The tested privacy property is narrower than anonymity: the fresh payout identit
 
 This is one verified fragmented execution, not a claim of error-free checkout or three-run repeatability. The earlier `0.130000 USDC` single-source evidence remains preserved in the historical records; no new architecture is part of this checkpoint.
 
+### Strict allocation correction — 2026-12-27
+
+The preserved fragmented payment settled correctly, but its strict five-percent Base ceiling was exceeded: the exact cap was `0.439989 USDC`, while the reviewed debit was `0.439990` and the confirmed burn was `0.439991`. That historical execution is therefore a strict-cap **FAIL**, not rewritten as a pass.
+
+The current implementation carries raw ERC-20 units, performs cap and fee math with integers, binds each new CCTP burn to the reviewed gross debit/cap/balance/fee quote, rejects stale balances or quotes, and redistributes only to another eligible source when permitted. The corrected read-only plan is Base `0.439989` gross plus Arbitrum `0.060375` gross, with exact source fees `0.000057` and `0.000007` respectively. No new financial transaction was initiated. Targeted checks pass: `test:dust` `7/7`, `test:cctp` `8/8`, and TypeScript compilation.
+
 ## Audit status
 
 This repository is a Testnet-only prototype. The official OpenZeppelin Confidential Tokens Milestone 1 foundation has been exercised with a genuine user-funded Testnet USDC flow. The Milestone 1B frontend wallet integration and upstream USDC SPP pool deployment are implemented, and one complete fragmented SPP customer payment is independently reconciled; three-run repeatability and error-free checkout remain unverified.

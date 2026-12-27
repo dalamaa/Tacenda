@@ -18,6 +18,8 @@ Status: **PARTIAL — one complete fragmented SPP cross-chain payment is verifie
 
 This is one verified execution, not a repeatability claim. The actual source total was `0.500366 USDC`, actual Circle fees were `0.000064 USDC`, and net Stellar arrival was `0.500302 USDC`; the difference from the earlier quote-plan ceiling is recorded as execution evidence rather than rewritten history. No Arbitrum destination relayer funding was used.
 
+Strict-utilization verdict for the historical execution: **FAIL**. Base `8.799785 USDC × 5%` floors to `439989` units (`0.439989 USDC`), while the reviewed debit was `439990` and the confirmed burn was `439991`. The exact settlement remains verified; this record is not strict-cap evidence.
+
 This file separates the Milestone 1B frontend integration from the previously verified Milestone 1 foundation. The foundation transactions in `README.md` were executed by the isolated SDK flow, not by this Tacenda browser surface, and do not count as Milestone 1B repeatability evidence.
 
 ## Fragmented funding Phase A read-only feasibility (historical)
@@ -26,7 +28,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | --- | --- | --- |
 | Two-source allocator feasibility | REAL AND VERIFIED read-only | Current wallet reads: Base `8.799785 USDC`, Arbitrum `19.739566 USDC`; a `0.500000 USDC` target at `5%` per-source utilization produces non-empty Base and Arbitrum allocations using the existing smallest-first planner. |
 | Circle source/destination quotes | REAL AND VERIFIED read-only | Fast Base/Arbitrum → Stellar `1.3` bps; Standard Stellar → Base/Arbitrum `0` bps from Circle Iris sandbox fee endpoints. |
-| Source allowance preflight | REAL AND VERIFIED read-only | Base TokenMessenger allowance `0`, so an exact `0.439989 USDC` approval is expected; Arbitrum allowance `0.130000 USDC` covers the planned exact `0.060376 USDC` debit, so no Arbitrum approval is expected unless it changes before execution. |
+| Source allowance preflight | REAL AND VERIFIED read-only | Base TokenMessenger allowance `0`, so an exact `0.439989 USDC` approval is expected; Arbitrum allowance `0.130000 USDC` covers the corrected exact `0.060375 USDC` debit, so no Arbitrum approval is expected unless it changes before execution. |
 | Native gas preflight | REAL AND VERIFIED read-only | Funding wallet has `0.008997538234 ETH` on Base and `0.009993585005 ETH` on Arbitrum. The configured destination relayer has `0.000998042605 ETH` on Base and `0` on Arbitrum; destination is therefore Base for the proposed run. |
 | Browser 5% Dust-Sweep control | IMPLEMENTED; TypeScript check passed | The existing planner already clamps to 5-point increments; the Pay UI now exposes `5%` alongside the existing ceilings. Active-browser selection remains unverified until the user performs the preflight. |
 | Fresh payout identity and encrypted backup | SUPERSEDED BY FINAL EVIDENCE | The completed payment used a fresh payout identity bound to the exact withdrawal and outbound burn; local backup integrity is source-verified and manual export/restore remains available. |
@@ -46,7 +48,20 @@ Historical Phase A plan: fresh unused Base Sepolia merchant address, `0.500000 U
 | TypeScript / pay regression / build | PASS | `npm exec tsc -- --noEmit --incremental false --pretty false`; `npm run test:pay` `5/5`; `npm run build` passed with the existing Freighter deprecation warning. |
 | Rendered browser verification | PENDING | No browser inspection session was available; 100% and 75% zoom behavior still requires the user's active browser. |
 
-The correction is presentation/workflow-only. SPP privacy, signer separation, CCTP execution, allocator mathematics, identity persistence, backup format and recovery logic were not modified. No financial transaction was initiated.
+The UX correction remains presentation/workflow-only. The subsequent strict-allocation correction preserves SPP privacy, signer separation, identity persistence, backup format and recovery logic, while tightening only raw-unit allocation and CCTP plan binding. No financial transaction was initiated.
+
+## Strict allocation correction
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Raw live balance preservation | PASS | ERC-20 discovery carries exact base units instead of four-decimal display values. |
+| Exact cap and fee arithmetic | PASS | `8.799785 × 5%` floors to `439989`; CCTP gross-up uses the smallest valid debit under floor fee rounding. |
+| Redistribution / insufficient funds | PASS | `npm run test:dust` `7/7`; capped sources redistribute exact remainder, adaptive-off does not increase utilization, and insufficient plans return empty. |
+| Reviewed snapshot enforcement | PASS | New burns bind gross debit, cap, balance and fee quote; stale balance/quote or mismatched attested gross fails closed before continuation. |
+| Corrected read-only plan | PASS | Base `0.439989` gross / `0.000057` fee; Arbitrum `0.060375` gross / `0.000007` fee; `0.500300` net arrival covers SPP fees, exact withdrawal and destination settlement. |
+| Historical live payment strict ceiling | FAIL; preserved | Confirmed Base burn was `0.439991`, two units above the exact cap. No new transaction was submitted to repair it. |
+
+Targeted checks: `npm run test:dust` `7/7`, `npm run test:cctp` `8/8`, and `npm exec tsc -- --noEmit --incremental false --pretty false` passed. This correction does not claim a new live payment or three-run repeatability.
 
 ## Automated checks
 

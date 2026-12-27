@@ -45,6 +45,8 @@ The payout allowance was [`c59019…419c`](https://stellar.expert/explorer/testn
 
 This proves one genuine fragmented execution and the narrow signer-separation property. It does not establish three-run repeatability, an anonymity guarantee or error-free checkout. No Arbitrum destination relayer funding was required or performed.
 
+Strict-utilization verdict for this historical execution: **FAIL**. The live Base balance was `8.799785 USDC`, so the exact five-percent ceiling was `439989` base units (`0.439989 USDC`), but the browser-reviewed debit was `439990` and the confirmed burn was `439991`. Settlement and signer separation remain verified, but this payment is not evidence of strict-cap compliance. The correction below is fail-closed for future payments and does not rewrite the historical receipt.
+
 ## Fragmented funding Phase A feasibility — 2026-12-27
 
 Status: **GO FOR PREPARATION; NO-GO FOR LIVE FUNDING UNTIL BROWSER GATES AND EXPLICIT APPROVAL — no transaction was initiated by this phase**.
@@ -67,19 +69,19 @@ Proposed smallest practical two-source scenario:
 - Dust-Sweep ceiling: `5%` per source;
 - adaptive increase: off.
 
-The browser Dust-Sweep selector now exposes the already-supported `5%` setting; no allocator or route behavior was changed.
+The browser Dust-Sweep selector now exposes the `5%` setting. The strict-allocation correction below preserves this route and adds exact raw-unit enforcement at the planning and CCTP execution boundaries.
 
 At the observed balances and quotes, the exact planned accounting is:
 
 | Source | Gross source debit | Planned Fast fee ceiling | Stellar arrival | SPP private note after deposit fee |
 | --- | ---: | ---: | ---: | ---: |
 | Base Sepolia | `0.439989 USDC` | `0.000057 USDC` | `0.439932 USDC` | `0.439832 USDC` |
-| Arbitrum Sepolia | `0.060376 USDC` | `0.000008 USDC` | `0.060368 USDC` | `0.060268 USDC` |
-| **Total** | **`0.500365 USDC`** | **`0.000065 USDC`** | **`0.500300 USDC`** | **`0.500100 USDC`** |
+| Arbitrum Sepolia | `0.060375 USDC` | `0.000007 USDC` | `0.060368 USDC` | `0.060268 USDC` |
+| **Total** | **`0.500364 USDC`** | **`0.000064 USDC`** | **`0.500300 USDC`** | **`0.500100 USDC`** |
 
 The private note reserves one `0.000100 USDC` SPP withdrawal fee after the two `0.000100 USDC` deposit fees. The fresh payout identity withdraws `0.500000 USDC`, burns it through Stellar CCTP, and the Base relayer mints exactly `0.500000 USDC` to the merchant if the confirmed receipts match the plan. The outbound Base quote is zero. The source fee values are conservative quote ceilings; actual Circle `feeExecuted` values must be recorded from each attestation.
 
-The code-level preflight is sufficient to support this sequence: the current Base allowance requires an exact approval of `0.439989 USDC`; the current Arbitrum allowance of `0.130000 USDC` already covers the planned `0.060376 USDC`, so no Arbitrum approval is expected unless the allowance changes before execution. The runner re-reads each allowance, receipt-waits any required approval, and refuses a burn if allowance remains short. It serializes the sources, persists every confirmed burn/mint/deposit, skips completed source IDs on resume, synchronizes SPP before withdrawal, and keeps the funding identity as note owner while the fresh payout identity signs withdrawal and outbound CCTP.
+The code-level preflight is sufficient to support this sequence: the current Base allowance requires an exact approval of `0.439989 USDC`; the current Arbitrum allowance of `0.130000 USDC` already covers the planned `0.060375 USDC`, so no Arbitrum approval is expected unless the allowance changes before execution. The runner re-reads each allowance, receipt-waits any required approval, and refuses a burn if allowance remains short. It serializes the sources, persists every confirmed burn/mint/deposit, skips completed source IDs on resume, synchronizes SPP before withdrawal, and keeps the funding identity as note owner while the fresh payout identity signs withdrawal and outbound CCTP.
 
 Both source debits are non-zero and within their 5% available-balance ceilings: the Base cap is `0.439989 USDC` and the Arbitrum cap is `0.986978 USDC`. Both gross debits exceed the six-decimal source minimum, both post-fee SPP deposits exceed the `0.0001000 USDC` pool-fee minimum, and the combined private note covers the exact settlement plus the `0.000100 USDC` withdrawal fee. No Arbitrum destination relayer funding is needed for this Base destination test.
 
@@ -93,9 +95,19 @@ The Pay Privately surface now keeps payment creation compact and task-first: des
 
 Review opens a compact preparation dialog only when the existing Vault, SPP identities or local encrypted-record integrity check are not ready. It reuses the existing Vault, identity, backup and restore paths; programmatic integrity/address verification gates readiness, while encrypted backup export/restore remains available as an optional disaster-recovery safeguard. Preparation explicitly does not submit customer USDC. A separate review dialog displays the exact plan and expected allowance/burn authorization sequence before the existing funding authorization boundary.
 
-Only an unresolved active payment can occupy the progress panel. Transaction hashes are collapsed under `Transaction details`; completed payments are archived in compact `Payment history`, retain their hashes and explorer links, and show a receipt with `New payment`. Unresolved payments remain recoverable and are never silently discarded. The SPP mechanism, signer separation, CCTP runner, allocation mathematics, identity persistence, backup format and recovery logic were not changed.
+Only an unresolved active payment can occupy the progress panel. Transaction hashes are collapsed under `Transaction details`; completed payments are archived in compact `Payment history`, retain their hashes and explorer links, and show a receipt with `New payment`. Unresolved payments remain recoverable and are never silently discarded. The SPP mechanism, signer separation, identity persistence, backup format and recovery logic were preserved; only the strict source-allocation and CCTP plan-binding boundary was corrected.
 
 Targeted evidence: static UI assertions passed; `npm run test:pay` passed `5/5`; `npm run test:spp` passed `4/4`; `npm exec tsc -- --noEmit --incremental false --pretty false` passed; `npm run build` passed with only the existing `@stellar/freighter-api` deprecation warning; `git diff --check` passed; and the restarted `localhost:3001` served six CSS/JavaScript assets with HTTP `200` and correct content types. Rendered browser inspection at 100%/75% zoom remains outstanding because no browser inspection session was available. No new transaction was initiated by this checkpoint.
+
+## Strict allocation correction — 2026-12-27
+
+Status: **IMPLEMENTED; NO LIVE TRANSACTION INITIATED**.
+
+Root cause: the live portfolio scanner rounded ERC-20 balances to four decimals before the allocator saw them, and the CCTP runner received a reviewed net target rather than the reviewed gross debit. For the historical Base balance, `8.799785` became `8.7998`, producing a cap one unit too high; fee gross-up then allowed the submitted debit to differ from the reviewed debit.
+
+The scanner now carries raw token units. The allocator and fee gross-up use integer base units, floor the per-source cap, redistribute only the exact remainder when another eligible source can cover it, and fail closed when it cannot. The review snapshot now binds gross debit, net contribution, cap, raw balance and fee quote. Before a new EVM burn, the runner rechecks the live balance, quote, cap, exact approved gross amount and resulting net; a change requires a revised review. Adaptive increase remains disabled unless explicitly selected.
+
+For the preserved read-only balances and quotes, the corrected plan remains Base `0.439989 USDC` gross / `0.000057` fee / `0.439932` net and Arbitrum `0.060375 USDC` gross / `0.000007` fee / `0.060368` net. The resulting `0.500300 USDC` arrival covers two `0.000100 USDC` SPP deposit fees, the exact `0.500000 USDC` destination settlement and the `0.000100 USDC` withdrawal fee. Targeted allocation/CCTP checks pass: `npm run test:dust` `7/7`, `npm run test:cctp` `8/8`, and TypeScript compilation passes. The historical payment remains a strict-cap FAIL; the corrected implementation is the current PASS.
 
 ## Development asset recovery — 2026-12-27
 
