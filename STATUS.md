@@ -1,22 +1,305 @@
 # Tacenda project status
 
-Checkpoint date: 2026-12-26
+Checkpoint date: 2026-12-27
 Branch: `main`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
+## Durable working private-payment checkpoint — 2026-12-27
+
+Status: **ONE GENUINE PAYMENT VERIFIED; CHECKPOINT READY; NO NEW TRANSACTION INITIATED BY THIS CHECKPOINT**.
+
+The Arbitrum Sepolia → Stellar SPP → Base Sepolia route completed once for the exact merchant amount of `0.130000 USDC`. The fresh payout identity, rather than the funding identity, sourced and authorized the SPP withdrawal and outbound Stellar CCTP burn. The public graph therefore meets the tested primary-wallet identity criterion, while amount, timing and the small-pool anonymity set remain correlation risks.
+
+Preserved payment evidence:
+
+- Inbound Arbitrum burn: `0x891acb89a8de77e16fe59f7188dbf832f54da445b8d72e91fe3240044a42bb23`
+- Inbound Stellar mint/forward: `6bad974cf5024e4e383e48cb46ccaf5063fd788a25e03c179b1a8a4ec468ce9d`
+- SPP deposit: `d5d5cac19a114381acb09201ed033b732e7bbe81e59dbc915fd5901289f4d9f8`
+- SPP withdrawal: `b0984a74be0d9cbb3851e91b2368368e7051a35c7ed89a63490f54ffdf9508a4`
+- Outbound Stellar burn: `04fea03cd3bb0ca31e46c9a23119416030af6b6ac78220b0b0c53dc7a495adfc`
+- Final Base settlement: `0x49f44a507d4195b0a1ea01f945b33adbeb5678a9d0dc9262fbc965da48a95370`
+
+The final Base receipt transferred exactly `130000` USDC base units to the configured merchant, and the CCTP destination nonce was consumed. This is **REAL AND VERIFIED** evidence for one execution, not proof of repeatability or an error-free checkout. The first privacy attempt remains preserved as a failed signer-separation test; it must not be described as private.
+
+Focused checkpoint checks passed: SPP separation `4/4`, CCTP `8/8`, payment guards `5/5`, confidential recovery `10/10`, external-wallet `4/4`, smart-account `3/3`, TypeScript compilation, `git diff --check`, and Soroban contract tests `7/7`. No customer transaction, deployment, push or merge was initiated by the checkpoint work.
+
+The complete handoff is in [`HANDOFF.md`](HANDOFF.md). The historical `0.130000 USDC` route remains preserved below; the final fragmented payment is recorded in the checkpoint that follows.
+
+## Final fragmented payment checkpoint — 2026-12-27
+
+Status: **REAL AND VERIFIED — one genuine two-source payment; no new transaction initiated by this checkpoint**.
+
+The approved smallest-first Base Sepolia + Arbitrum Sepolia payment completed for the fresh Base recipient `0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4` from the connected EVM funding wallet `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`. The actual on-chain source debits and Circle fees were:
+
+| Source | Gross burn | Circle fee executed | Net Stellar arrival | Source transaction |
+| --- | ---: | ---: | ---: | --- |
+| Base Sepolia | `0.439991 USDC` | `0.000057 USDC` | `0.439934 USDC` | [`0x92f340…d6b0a`](https://sepolia.basescan.org/tx/0x92f3402f0826d58358febead83f21d7601db317d84832bfd372a34f2facd6b0a) |
+| Arbitrum Sepolia | `0.060375 USDC` | `0.000007 USDC` | `0.060368 USDC` | [`0x7a28c8…d70e8`](https://sepolia.arbiscan.io/tx/0x7a28c8c7690aa64137f71174085775bb3d67a3c5c04407d548a8449b3a6d70e8) |
+| **Total** | **`0.500366 USDC`** | **`0.000064 USDC`** | **`0.500302 USDC`** | — |
+
+The Base inbound forward was [`4a2f44…d417`](https://stellar.expert/explorer/testnet/tx/4a2f44ae79afb3803345f773a92206c93b3fde9c4c276defa56417854babd417); Arbitrum inbound forward was [`3064bc…c48b`](https://stellar.expert/explorer/testnet/tx/3064bc017fcad4ae81f9881110aa2d174c6a195fc32f67ac090826ddaa3ec48b). SPP deposit transactions were [`ccb3d0…18fc`](https://stellar.expert/explorer/testnet/tx/ccb3d0623ae7964eb9e266bff809b05fd62357209aaa5c003fbc0256c44818fc) and [`fb0048…25e1`](https://stellar.expert/explorer/testnet/tx/fb004811d2ab503c8f439daa1b554fa4964de52205fa62d5fe51f7aac28425e1); each used the deployed `0.000100 USDC` pool fee. The SPP withdrawal was [`b9be32…c380`](https://stellar.expert/explorer/testnet/tx/b9be324054e11da8beddb90e99b4fd5056dbc089dda0daa21a086c570bd2c380), withdrawing exactly `0.5000000 USDC` to the fresh payout identity `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V` and leaving private dust in the pool.
+
+The payout allowance was [`c59019…419c`](https://stellar.expert/explorer/testnet/tx/c59019f52e71254537475755841134c8052c68278ae162416d32c74c63a4419c); the outbound Stellar CCTP burn was [`6087d4…9f15`](https://stellar.expert/explorer/testnet/tx/6087d46ea8fd00ab2e921227df43c77b5d3f0f9c16924eda4385c99c51945f15). Circle Iris reports the outbound message complete with `sourceDomain=27`, `destinationDomain=6`, `amount=500000`, `feeExecuted=0`, and destination mint [`0x84a4c2…ba25`](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25). The Base receipt succeeded and transferred exactly `0.500000 USDC` to the fresh recipient.
+
+This proves one genuine fragmented execution and the narrow signer-separation property. It does not establish three-run repeatability, an anonymity guarantee or error-free checkout. No Arbitrum destination relayer funding was required or performed.
+
+## Fragmented funding Phase A feasibility — 2026-12-27
+
+Status: **GO FOR PREPARATION; NO-GO FOR LIVE FUNDING UNTIL BROWSER GATES AND EXPLICIT APPROVAL — no transaction was initiated by this phase**.
+
+The existing allocator and sequential payment runner can already execute two genuine source contributions through the approved path. A refreshed read-only RPC and Circle Iris query at `2026-12-27 14:13 CST` used the connected funding wallet `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`:
+
+| Source | Current USDC | Current native gas | TokenMessenger allowance | Read-only head |
+| --- | ---: | ---: | ---: | --- |
+| Base Sepolia | `8.799785` | `0.008997538234 ETH` | `0` | `0x49d11f1` |
+| Arbitrum Sepolia | `19.739566` | `0.009993585005 ETH` | `0.130000` | `0x145cf261` |
+
+Circle currently quotes Fast inbound at `1.3` bps for both Base/Arbitrum → Stellar and Standard outbound at `0` bps for Stellar → Base/Arbitrum. The configured destination relayer is funded on Base with `0.000998042605 ETH` and has zero Arbitrum ETH, so the proposed destination is Base Sepolia. Its preserved Base settlement receipt used `0x25bc0` gas units. No Arbitrum destination relayer funding is needed or authorized for this Base test.
+
+Proposed smallest practical two-source scenario:
+
+- destination: Base Sepolia;
+- merchant: a fresh, unused Base Sepolia EVM address, not the completed `0.13 USDC` merchant and not the funding wallet;
+- merchant amount: `0.500000 USDC`;
+- funding priority: smallest balances first;
+- Dust-Sweep ceiling: `5%` per source;
+- adaptive increase: off.
+
+The browser Dust-Sweep selector now exposes the already-supported `5%` setting; no allocator or route behavior was changed.
+
+At the observed balances and quotes, the exact planned accounting is:
+
+| Source | Gross source debit | Planned Fast fee ceiling | Stellar arrival | SPP private note after deposit fee |
+| --- | ---: | ---: | ---: | ---: |
+| Base Sepolia | `0.439989 USDC` | `0.000057 USDC` | `0.439932 USDC` | `0.439832 USDC` |
+| Arbitrum Sepolia | `0.060376 USDC` | `0.000008 USDC` | `0.060368 USDC` | `0.060268 USDC` |
+| **Total** | **`0.500365 USDC`** | **`0.000065 USDC`** | **`0.500300 USDC`** | **`0.500100 USDC`** |
+
+The private note reserves one `0.000100 USDC` SPP withdrawal fee after the two `0.000100 USDC` deposit fees. The fresh payout identity withdraws `0.500000 USDC`, burns it through Stellar CCTP, and the Base relayer mints exactly `0.500000 USDC` to the merchant if the confirmed receipts match the plan. The outbound Base quote is zero. The source fee values are conservative quote ceilings; actual Circle `feeExecuted` values must be recorded from each attestation.
+
+The code-level preflight is sufficient to support this sequence: the current Base allowance requires an exact approval of `0.439989 USDC`; the current Arbitrum allowance of `0.130000 USDC` already covers the planned `0.060376 USDC`, so no Arbitrum approval is expected unless the allowance changes before execution. The runner re-reads each allowance, receipt-waits any required approval, and refuses a burn if allowance remains short. It serializes the sources, persists every confirmed burn/mint/deposit, skips completed source IDs on resume, synchronizes SPP before withdrawal, and keeps the funding identity as note owner while the fresh payout identity signs withdrawal and outbound CCTP.
+
+Both source debits are non-zero and within their 5% available-balance ceilings: the Base cap is `0.439989 USDC` and the Arbitrum cap is `0.986978 USDC`. Both gross debits exceed the six-decimal source minimum, both post-fee SPP deposits exceed the `0.0001000 USDC` pool-fee minimum, and the combined private note covers the exact settlement plus the `0.000100 USDC` withdrawal fee. No Arbitrum destination relayer funding is needed for this Base destination test.
+
+Remaining Phase A gates before any funding authorization: the active browser must create or reopen a new fresh payout candidate (the completed prior payout identity must not be reused), verify the encrypted funding+payout backup and exact address binding, verify SPP runtime/privacy-key readiness, and provide the fresh merchant address. No approval, burn, mint, SPP operation, destination relay or identity setup was submitted by this read-only phase.
+
+## Pay Privately UX correction — 2026-12-27
+
+Status: **IMPLEMENTED; NO FINANCIAL TRANSACTION INITIATED**.
+
+The Pay Privately surface now keeps payment creation compact and task-first: destination is a single-select control; recipient address and amount, selectable live sources, balances and planned contributions remain visible; Dust-Sweep settings are in collapsible funding preferences; and recipient amount, total debit and fee reserve are shown together. `Review payment` is the primary action.
+
+Review opens a compact preparation dialog only when the existing Vault, SPP identities or local encrypted-record integrity check are not ready. It reuses the existing Vault, identity, backup and restore paths; programmatic integrity/address verification gates readiness, while encrypted backup export/restore remains available as an optional disaster-recovery safeguard. Preparation explicitly does not submit customer USDC. A separate review dialog displays the exact plan and expected allowance/burn authorization sequence before the existing funding authorization boundary.
+
+Only an unresolved active payment can occupy the progress panel. Transaction hashes are collapsed under `Transaction details`; completed payments are archived in compact `Payment history`, retain their hashes and explorer links, and show a receipt with `New payment`. Unresolved payments remain recoverable and are never silently discarded. The SPP mechanism, signer separation, CCTP runner, allocation mathematics, identity persistence, backup format and recovery logic were not changed.
+
+Targeted evidence: static UI assertions passed; `npm run test:pay` passed `5/5`; `npm run test:spp` passed `4/4`; `npm exec tsc -- --noEmit --incremental false --pretty false` passed; `npm run build` passed with only the existing `@stellar/freighter-api` deprecation warning; `git diff --check` passed; and the restarted `localhost:3001` served six CSS/JavaScript assets with HTTP `200` and correct content types. Rendered browser inspection at 100%/75% zoom remains outstanding because no browser inspection session was available. No new transaction was initiated by this checkpoint.
+
+## Development asset recovery — 2026-12-27
+
+Status: **READY FOR BROWSER INSPECTION — localhost:3001 preserved; no application data changed**.
+
+The unstyled page was caused by running `next build` while the existing `next dev` process was active. The shared `frontend/.next` directory contained a mixed production/development asset layout: the dev manifest requested generic CSS and page chunk paths that returned HTTP `500` HTML error documents instead of `text/css` or JavaScript. This was a generated-artifact collision, not a Pay Privately source error.
+
+The listener was gracefully stopped, only `frontend/.next` was removed, and `npm run dev` was restarted from `frontend/` through `scripts/dev-single.sh` on the unchanged `127.0.0.1:3001` origin. Browser storage, cookies, OPFS, encrypted identities, payment records and wallet credentials were not touched. The regenerated development tree contains the expected generic `static/css/app/layout.css` and `static/chunks/app/page.js` paths.
+
+Read-only asset verification passed after the initial compile: the root returned HTTP `200`; all six referenced CSS/JavaScript assets returned HTTP `200` with correct content types; the served page chunk contains `Review payment`, `Prepare private payment`, `Funding preferences`, `Payment history` and `Authorize customer funding`; and the dev log reports `GET / 200`. No financial transaction was initiated.
+
+## Fresh Arbitrum authorization failure — 2026-12-27
+
+Status: **EXISTING BURN CONFIRMED — preserve and resume; no new transaction submitted by this investigation**.
+
+Read-only Arbitrum Sepolia evidence for funding wallet `0x532647B5E7a59F53f531e0e2ae793db96C2aff98` and native USDC `0x75faf114eafb1bdbe2f0316df893fd58ce46aa4d`:
+
+- Approval tx `0xadda9248249729ef92b4700735287ea11daa4f2bef4e448aa5375e81c17b20b6` succeeded first, approving CCTP TokenMessenger `0x8fe6b999dc680ccfdd5bf7eb0974218be2542daa` for `150000` units (`0.150000` USDC).
+- CCTP `depositForBurnWithHook` tx `0x891acb89a8de77e16fe59f7188dbf832f54da445b8d72e91fe3240044a42bb23` succeeded next. It burned `130217` units (`0.130217` USDC), with Circle `feeExecuted=16` units (`0.000016` USDC), yielding `130201` units (`0.130201` USDC) to Stellar domain 27. Circle attestation is complete, Fast finality was executed, and nonce `0x988779abaf0600bb7dee0c8e7b951e4fad58a222224ba118bb6104dbb26b7300` is recorded by Circle.
+- Approval tx `0x4d8adf313398c14cb4c71d202918bda9417fe243e124d347931428ac61b3c9e4` succeeded afterward and set the same allowance to only `130000` units (`0.130000` USDC). No later burn exists in the wallet’s confirmed nonce sequence; the current wallet nonce is `5`.
+- Current read-only allowance for the correct spender is therefore `130000`, below the already-used burn amount `130217`. Current USDC balance reads `19739566` units (`19.739566` USDC); this is informational only.
+
+Root cause: a repeated/concurrent execution authorized a second, lower approval after the successful burn. A subsequent burn simulation would correctly fail with `transfer amount exceeds allowance`; the original burn must not be repeated. The inbound arrival reconciles as `0.130201` USDC on Stellar, less the `0.0001000` SPP deposit fee, leaving the expected `0.1301010` private-note amount.
+
+Targeted correction: the EVM inbound path now reads the live allowance against the configured TokenMessenger, sends only the exact required approval when insufficient, waits for its receipt, re-reads allowance and refuses to submit the burn if it is still short. The payment runner also has an in-memory execution lock so duplicate clicks/runs cannot request overlapping approvals or burns. Existing source hashes and payment records are not rewritten; resuming a persisted source hash bypasses the authorization path.
+
+Targeted verification: Arbitrum RPC receipts/logs, current allowance/balance, Circle Iris, `git diff --check`, `npx tsc --noEmit`, `node --test scripts/cctp-regression.test.mjs` (8/8), and `node --test scripts/external-wallet-regression.test.mjs` (4/4) passed. No customer transaction was submitted by this checkpoint.
+
+## Completed 0.13 payment reconciliation — 2026-12-27
+
+Status: **IMPLEMENTED BUT UNVERIFIED IN THE ACTIVE BROWSER — no transaction was submitted**.
+
+The supplied Base Sepolia destination transaction was verified read-only: successful receipt, exact `0.130000` USDC Transfer to the original merchant, Circle `feeExecuted=0`, and consumed CCTP `usedNonces` state. The matching persisted SPP payment tuple now has a one-time read-only reconciliation path that records the verified destination receipt, marks the payment completed, stops its elapsed timer, preserves its stored history in a separate completed-payment archive, removes the Resume block and enables the SPP setup/backup controls. Setup is checked before executable payment-plan validation, so it can run without customer funding. TypeScript compilation and served-bundle checks pass; active-browser reconciliation and backup interaction remain to be manually observed.
+
+## Single Tacenda development listener — 2026-12-27
+
+Status: **READY FOR SETUP-ONLY BROWSER VALIDATION — no payment was initiated**.
+
+The two previously conflicting Tacenda Next.js process trees were gracefully stopped. `frontend/scripts/dev-single.sh` now refuses to start when any TCP listener already occupies port 3001 and starts Next.js on IPv4 loopback only. Exactly one server is running at `http://localhost:3001` (PID 98131; `127.0.0.1:3001`). The corrected SPP bundle, Testnet USDC pool configuration, deployment manifest, circuits and worker resources return successfully. Active-browser SDK initialization and AbortError status remain runtime checks, not established by HTTP probes.
+
+## SPP signer-separation correction — 2026-12-27
+
+Status: **IMPLEMENTED BUT UNVERIFIED — no new customer funding or payment transaction was initiated**.
+
+The SPP browser adapter now binds the existing funding identity as `userAddress` and owner-authorized signer for privacy-key derivation, registration and inbound pool deposits. A fresh encrypted payout identity is bound as `signerAddress` on a second account object with the same funding `userAddress`; its pool instance signs and sources withdrawals, and the same payout identity receives the withdrawal and signs the outbound Stellar CCTP allowance/burn. The previously exposed payout identity remains available only for legacy payment recovery and is not selected for new payments.
+
+Fresh payout records use a separate encrypted storage locator, are bound to the pending payment by address and storage key, and are marked completed rather than overwritten after settlement. The Pay UI now provides an opaque passphrase-encrypted SPP identity backup download and restore path; verification checks that both derived public addresses match before setup can proceed. The funding identity, notes and SPP storage are preserved.
+
+Destination settlement now checks the selected EVM MessageTransmitter `usedNonces(bytes32)` state before calling the relayer. An already-consumed nonce is treated as an idempotent settled result, and the server relayer performs the same check before simulation/submission. This preserves the completed 0.13 USDC evidence and prevents indefinite retries of its already-consumed destination mint.
+
+Targeted checks: `npm run test:spp` 4/4, `npm run test:cctp` 8/8, `npx tsc --noEmit` and `git diff --check` pass. A live browser setup, backup download/restore, SPP transaction construction through the installed web facade, and fresh end-to-end payment remain unverified; no transaction was submitted by this implementation pass.
+
+## Controlled 0.13 USDC SPP pre-funding gate
+
+Status: **BLOCKED BEFORE CUSTOMER FUNDING — no customer transaction was started**.
+
+The pinned application server is configured for `http://localhost:3001`. A previous raw `strings` scan was not authoritative for Chromium LevelDB because SSTable prefix compression split some key material. A targeted LevelDB table decode of the active Chrome Default profile now finds both encrypted identity records under the `localhost:3001` origin, plus the SPP setup marker; identity reload, privacy-key derivation, live-runtime access and encrypted backup restoration remain unverified. Existing payment markers were not cleared or changed.
+
+The configured SPP pool matches the Testnet USDC SAC deployment. Current Circle quotes are Arbitrum Sepolia → Stellar Fast `1.3` bps and Stellar → Base Sepolia Standard `0` bps. The Base destination relayer address has `0.001` Testnet ETH and passes a conservative current-gas preflight. The SPP planner now reserves the withdrawal fee from private notes in addition to the deposit fee charged on top, and the full-source plan preserves the exact CCTP gross-up target; `npm run test:cctp` passes (8/8).
+
 ## Working tree
 
-The working tree contains the Milestone 1B frontend integration, the cross-chain route foundation, its browser proving assets, `TESTING.md`, and these status updates. Existing changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved. The deployed official foundation was reused without rebuilding or redeploying. The browser evidence below is user-observed and independently checked with read-only Testnet queries.
+The working tree contains the Milestone 1B frontend integration, the cross-chain route foundation, its browser proving assets, the deployed upstream SPP Testnet artifacts, `TESTING.md`, and these status updates. Existing changes in `AGENTS.md` and `rules.md`, plus the pre-existing deletion of `frontend/README.md`, are preserved. The SPP contracts were deployed once with the authorized Testnet deployer; the browser evidence below is independently checked with read-only Testnet queries.
 
 ## Current authorized task
 
-The user authorized a product-scope correction and end-to-end implementation pass. Tacenda is now documented and implemented as a three-pillar cross-chain privacy application: Receive Privately, Pay Privately and Prove When Needed, with Stellar confidential settlement at the core. Base Sepolia and Arbitrum Sepolia are the current CCTP route candidates; Solana is conditional on a verified exact route; BNB, Tron and USDT remain unsupported. Push, deployment, new transactions and identity replacement remain out of scope.
+The user authorized an implementation-first completion pass aligned with the three pillars and hackathon rubric. Tacenda must deliver the shortest genuine Pay Privately workflow using the existing one-wallet balance discovery, Dust-Sweep planner, CCTP, SPP and existing Stellar infrastructure. Do not add a custom payment-intent controller, persistent application spending policy or unrelated wallet infrastructure. Base Sepolia and Arbitrum Sepolia remain the executable Testnet routes; unsupported chains stay unsupported until their exact protocol path is verified. Deployment and financial transactions still require explicit approval.
+
+## Product-first Pay checkpoint
+
+Status: **IMPLEMENTED BUT UNVERIFIED — SPP is deployed on Testnet; internal identity setup and customer funding remain pending**.
+
+The controller investigation is superseded by the user's product-first direction. The legacy route remains available: one connected EVM wallet funds Base/Arbitrum sources, CCTP delivers to the connected Stellar confidential account, the official token performs deposit/merge and withdrawal, and Stellar CCTP delivers native USDC to the specified merchant address. No merchant-owned Stellar identity is required. New SPP payments use the app-managed payout identity path when `NEXT_PUBLIC_SPP_USDC_POOL_CONTRACT_ID` is configured; it remains Testnet-unverified and stops before CCTP if setup is incomplete.
+
+Circle's publicly callable Stellar `mint_and_forward` step now uses the existing fee-only Soroban relayer with no customer authorization entry. Confidential proof operations and the Stellar outbound burn remain wallet-authorized where the underlying protocol requires them. Open destination `receiveMessage` calls now use a separate narrow EVM gas relayer that validates the attested message and merchant recipient, simulates the call, checks native gas, and submits only the configured MessageTransmitter call. This is source-verified and TypeScript-verified; one live integrated payment remains pending explicit transaction authorization and manual reconciliation.
+
+New Base/Arbitrum inbound burns now prefer Circle Fast Transfer (`finalityThreshold = 1000`) when the live Iris fee response contains a valid Fast quote; Standard (`2000`) is selected when Fast is unavailable. Stellar-to-EVM remains Standard. The selected inbound rail and quote are shown beside each source in Pay Privately, and the attestation validator accepts only the selected Fast/Standard thresholds. No customer USDC approval or burn was initiated in this checkpoint.
+
+The current read-only Circle Testnet quote returned Fast inbound pricing of `1.3` bps for both Base Sepolia → Stellar and Arbitrum Sepolia → Stellar, and Standard outbound pricing of `0` bps for Stellar → either destination. The CCTP helper and Dust-Sweep allocator now preserve decimal bps with exact integer arithmetic, so the eligible Fast quote is no longer rejected as non-integer. `npm run test:cctp` (8/8) and the production build pass after this correction.
+
+## Permissionless Confidential USDC correction
+
+Status: **REAL AND VERIFIED ON STELLAR TESTNET — IMPLEMENTED IN FRONTEND**.
+
+The deployed Confidential USDC token's active compliance configuration was read as `policy = CAYQKHJ2PP37Z6ADSD27I7O2Q2GACC2SCU6BPVFHVF76VIJTZLPCDACS` and `sac_passthrough = true`. The existing local `admin` identity was verified as the sole `config_manager`, and the supported `set_compliance_config` rotation was simulated, then submitted with `policy: null` while preserving `sac_passthrough: true`.
+
+Confirmed Testnet transaction: `502308237385e8a7f8ff8d7ca43b85d974a3d2510a548f9c7b24dfa05d2e1589`, ledger `6459059`, status `SUCCESS`. A subsequent read returned `{"policy":null,"sac_passthrough":true}`. This changed configuration only; no balances, confidential identities, proofs or deployed contracts were replaced.
+
+The mandatory frontend allowlist/admission path is removed. `prepareConfidentialRuntime` no longer calls or reads the retired allowlist, recipient transfers require registration but not allowlist admission, and the server-side confidential-admission endpoint plus administrator-secret example are disabled. Passkey/WebAuthn authorization, fee-only relaying, registration proofs and existing Freighter flows remain required and unchanged.
+
+## Automatic funding and payout identities
+
+Status: **IMPLEMENTED BUT UNVERIFIED — encrypted app-managed signers are wired; no identity setup transaction has run**.
+
+`frontend/src/lib/payoutIdentity.ts` provides one generic implementation for independent browser-managed Stellar G identities: the SPP funding identity plus versioned fresh payout identities. Each secret is persisted only through the existing AES-GCM/PBKDF2 encrypted Vault storage, recovered by the existing Vault passphrase, validated as a Stellar G address, and never sent to the server. The funding signer handles owner-only SPP setup and inbound deposits; the fresh payout signer handles SPP withdrawals, SAC allowance and outbound CCTP calls.
+
+`SpendPrivatelyTab` creates/reuses the funding identity and creates/reuses only the current fresh payout candidate for a new payment, asserts they differ, uses Friendbot only for Testnet XLM reserve funding, creates each USDC trustline with its own signer, registers the funding identity with SPP, and stores a pool/address setup marker before permitting customer funding. It does not transfer XLM or USDC between the two identities, so setup itself creates no direct funding link between them. This is an operational separation, not an unlinkability guarantee.
+
+The browser setup has not yet run because the required Vault recovery passphrase and local encrypted storage are available only in the user’s browser session; no passphrase was requested or exposed through the agent. Consequently, there are currently no identity funding, trustline or SPP registration transaction hashes to report. The next safe action is to unlock the existing Vault in the UI and click the SPP Pay action once; that first click performs setup only and explicitly stops before customer USDC funding.
+
+## SPP Testnet deployment and minimal integration
+
+Status: **DEPLOYED AND VERIFIED ON STELLAR TESTNET — browser identity setup remains pending**.
+
+The upstream `stellar-private-payments` deployment tooling was used with the existing Circle USDC SAC and committed Testnet circuits/verifiers. Configuration: `classic:USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5:CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, policy `none`, ASP level `10`, pool level `20`, KDF domain `Tacenda-SPP-USDC-v1`, fee `1000` base units (`0.0001 USDC`), minimum deposit `100000` (`0.01 USDC`) and maximum deposit `1000000000` (`100 USDC`). The manifest is served at `frontend/public/spp-v5/deployments.json`; the application is configured with pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`.
+
+All six contract creations were successful, read-only verified through Horizon, and sourced by deployer `GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5`:
+
+- ASP membership `CBEQYQFSZVPEWZV6HJCH4YOVHQM66GCVQJR3KCQVMVWK5CDRG5OEJUB7` — tx `c37681056ae56e375f4d98deb34fcd22b9076a71f8e0bc77d5dd669b60db4ca8`, ledger `6463143`.
+- ASP non-membership `CBUUUHY5FTN2TQ2ZXYLU63BL3NOZDPSWYFD53GWRTLYVSDWTCJNV47VC` — tx `7ab978ce1a708d470d965546a15552313f5949ec9bd37864a8b6b34892402634`, ledger `6463145`.
+- No-policy verifier `CCYB5ZFMVRA26QS2SFSCDJETHIPXTO4A5B5ROOZX3SETURANVXKJXZVK` — tx `2dd92bb368a1a0b618f7db416b2113a33911d8704bd1c55a2752c1acc5199d2a`, ledger `6463147`.
+- Registry verifier `CBG72AHXWQ6JHO6SCECHMWRMCQG64RMYRSHFVFYWO2DJ7JB3HQWTDFPX` — tx `5e828190d4a95586cbb755f9c7c6a5c97561821f011ca39625ad4af137a63eb0`, ledger `6463149`.
+- Public-key registry `CCYHARC5LHTXLYC543ZWE5JTE6YGKCCTS7RALWZJADAUV4FSEVIQJE2Y` — tx `a44c04fbf81aded427bde5eb7b2b03686de910f59006d04eb387ef255e2f46ba`, ledger `6463151`.
+- USDC SPP pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX` — tx `2db43c88fc3ff8720c6b3940cf5283aba074d069a6ad316eb92c295e17919735`, ledger `6463153`.
+
+The upstream post-deployment verifier passed admin, registry, verifier, token, tree-level and policy checks. It reported only expected Testnet warnings: Circle’s issuer is revocable and the deployment admin is single-key/unattested. `frontend/src/lib/spp.ts` now consumes the official `stellar-private-payments@0.5.0` browser facade with custom deployment configuration, encrypted storage, upstream workers/circuits, `Client.account`, public-key registration, pool deposit/private transfer/withdrawal and explicit selective-disclosure context. The Pay planner accounts for the immutable `1000`-unit SPP fee on every deposit and withdrawal, passes the net arrival minus the deposit fee as the SDK deposit amount, and the runtime verifies the deployed pool reports that fee before settlement. `npm run test:cctp` (8/8), `npm run build` and `npx tsc --noEmit --incremental false` pass.
+
+No SPP registration, identity funding, trustline, customer CCTP burn, private deposit or withdrawal has been submitted by this checkpoint. The existing incomplete `0.10 USDC` payment and all legacy recovery state remain untouched.
+
+### SPP browser privacy-key/lifecycle correction — 2026-12-27
+
+Status: **TARGETED CORRECTION IMPLEMENTED — isolated browser acceptance passed; Tacenda live-wallet acceptance remains pending**.
+
+The previous lifecycle-only diagnosis was disproved by the user's live retry. The installed `stellar-private-payments@0.5.0` README and generated API require `Client.account(...)` to be followed explicitly by `Account.derivePrivacyKeys()`; account binding does not derive or restore note/encryption keys. Tacenda was opening the funding account and proceeding to `account.pool()`/`account.isRegistered()` without that call, which directly explains `no privacy keys found in local storage for <funding G-address>; derive privacy keys first`. The requesting account is the app-managed SPP funding identity passed as `userAddress`, not the Vault account and not the payout identity.
+
+The observed abort stack is therefore not treated as the primary root. When setup fails during account initialization, the existing failure cleanup stops the SDK background indexer and closes its worker-backed OPFS storage; that is the code path capable of producing cancellation aborts. The source inspection does not justify suppressing those errors or claiming the abort is independently fixed without browser evidence.
+
+The corrected adapter now follows the upstream sequence: open the encrypted SDK OPFS database once, construct `Client`, await `backgroundSync()`, bind the funding G-address, call and verify `derivePrivacyKeys()`/`privacyKeys()`, bind the independent payout G-address, call and verify the same idempotent pair, then open the funding pool and inspect registration/pool state. The payout account is now initialized locally but is not registered or used as the pool owner. Tacenda's encrypted app identity records remain separate from the SDK's encrypted OPFS database; neither is cleared or replaced. Page-scoped client reuse remains in place, and concurrent opens are now serialized by the full funding/payout/pool identity key so an account switch cannot reuse the wrong session, but lifecycle management is not presented as the primary root cause.
+
+Targeted evidence: the official README/API sequence and local integration source were compared; both identity addresses are explicit in non-secret console diagnostics; `npx tsc --noEmit --pretty false` passes. No customer funding transaction, SPP deposit, withdrawal or new setup transaction was submitted by this correction. A real browser session with the user's existing encrypted identities has not been available to this agent, so the mandatory repeated-preparation/page-reload acceptance remains unverified and the fix is not claimed as live-verified.
+
+### Isolated SPP browser investigation — 2026-12-27
+
+Status: **UPSTREAM SDK PATH VERIFIED; Tacenda cleanup correction implemented**.
+
+A disposable headless Chrome profile and temporary same-origin harness used the installed `stellar-private-payments@0.5.0`, the configured USDC pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`, fresh encrypted OPFS storage and two deterministic disposable G-addresses. The harness completed `Storage.open`, `Client.new`, `backgroundSync`, funding and payout `Client.account` binding, `derivePrivacyKeys` plus `privacyKeys` verification for both identities, pool binding, pool-info/registration reads, repeated preparation, and a same-profile reload with `createNew: false`. No customer funding, registration, deposit, withdrawal or other financial transaction occurred.
+
+The SDK did not reproduce an unhandled `AbortError` during initialization or preparation, with either default threaded-prover selection or the serial worker. AbortController calls observed in the browser were normal internal RPC cancellation cleanup and did not reject the flow. The only isolated error appeared after the harness deliberately called `stopBackgroundSync`, disposed the client and closed OPFS: the SDK logged `background sync failed, retrying: storage is not initialized` before reporting `background sync stopped`. This identifies teardown/indexer shutdown as the cancellation boundary, not privacy-key derivation, worker loading, pool configuration, account switching or OPFS restoration.
+
+The SDK types explicitly require account handles to be freed when finished. Tacenda's cleanup previously disposed the client/storage without freeing the pool and two account handles and closed OPFS before client disposal. `frontend/src/lib/spp.ts` now frees pool/account handles, disposes the client, then closes storage, while the successful setup path continues to keep the one-per-page client session alive. Targeted TypeScript compilation passed. The user's existing browser session still requires one manual live retry to verify that this cleanup correction removes the reported runtime overlay; this checkpoint does not claim that live-wallet acceptance.
+
+### SPP inbound mint/deposit recovery — 2026-12-27
+
+Status: **EXISTING PAYMENT PRESERVED — READ-ONLY CHAIN VERIFICATION COMPLETE; RECOVERY FIX IMPLEMENTED**.
+
+The confirmed Base Sepolia burn `0xd99713fde846d2533bcaa8d1bddf62eac4f0bf912d76e387a8397522ce4840b1` succeeded through Circle's Fast inbound route. Circle reports `complete`, source domain `6`, destination domain `27`, executed finality `1000`, gross amount `100215` USDC base units and executed fee `13` units. The net amount is therefore `100202` six-decimal units (`0.100202 USDC`), or `1002020` seven-decimal Stellar units.
+
+The public Stellar mint-and-forward completed successfully in Soroban transaction `bae9e0cd042f9820db85e4ef0c47942f6dbb56ccd709a3ded50b96eb770a103b`, ledger `6465237`, to the app-managed funding identity `GAR3PSPWVIKSRI4WYKOU6EC2EPDZTJVJTC6QQTDG7IBJLX4Q56ZKYA5R`. Horizon reports that account holds exactly `0.1002020` USDC from the configured issuer. No SPP deposit transaction was found after the mint, so the funds remain in that public funding identity; no additional debit or duplicate mint was submitted by this investigation.
+
+The failed deposit was a stale-state race, not an insufficient on-chain balance. The relayer returned before the Stellar mint was confirmed, and the application entered SPP preflight while the SDK indexer was still at ledger `6464849`, 388 ledgers behind the successful mint. The SDK's `INSUFFICIENT_BALANCE` fields define `needed` as the deposit send including the pool fee and `available` as the paying account balance. For this payment, the intended deposit note amount is `1002020 - 1000 = 1001020` seven-decimal units; the pool fee is `1000`, so the total required debit is exactly `1002020`, matching the on-chain balance.
+
+The application also double-counted the SPP fee in new external funding plans. The planner now treats the pool fee as the existing `fixedFeesByChain` adjustment only; it is no longer added to `requiredConfidentialUnits` a second time. This does not reprice or alter the existing payment.
+
+Recovery now waits for the public Stellar mint to reach Soroban `SUCCESS`, calls the official SPP `client.sync()` immediately before deposit, and persists the confirmed Stellar mint hash before entering deposit. Resume passes that hash and skips `mint_and_forward`, so the existing funds can be deposited without repeating the burn or mint. If an older local state has already lost the mint hash, the resume path first checks the CCTP nonce and performs a read-only Horizon credit lookup; a consumed nonce with no matching confirmed credit fails closed and never submits a duplicate mint. The current balance is sufficient to preserve the requested `0.100000 USDC` merchant amount: after a `1000`-unit deposit fee, the planned private note is `1001020` units and the subsequent `1000000`-unit withdrawal leaves `20` units. This is a feasibility calculation; no deposit, withdrawal or merchant settlement has been submitted.
+
+The repeated WASM `AbortError` is not suppressed. The installed SDK's official lifecycle is `Client.new` → `backgroundSync` → `account` → privacy-key derivation → pool operations, and it exposes `sync()` for catching storage up to the chain tip. The isolated disposable browser harness completed that sequence, repeated preparation and reload without an unhandled abort; the only abort-adjacent log occurred after deliberate client/storage teardown. In the live failed payment, the stale deposit path is confirmed, but a fresh authenticated browser retry is still required to prove whether the 31 overlay errors disappear after the confirmation/sync fix. If an abort remains after the confirmed mint and explicit sync, it is a separate SDK lifecycle issue and must not be treated as harmless.
+
+### Existing 0.13 USDC SPP payment — 2026-12-27
+
+Status: **SPP DEPOSIT CONFIRMED — RECOVERY CORRECTION IMPLEMENTED; WITHDRAWAL NOT SUBMITTED**.
+
+Read-only verification maps the supplied hashes as follows: Arbitrum Sepolia approval `0x25db85eb9f73fb4c4f89ad50322b7bd52a4e22f84d9260732b619f89ae32dbd2` approved `150000` USDC base units to Circle's TokenMessenger; burn `0x738ead11d17ddd94264ea38ada70316c70de89f9c4534042c58369add14cc9c5` succeeded from source wallet `0x532647b5e7a59f53f531e0e2ae793db96c2aff98`, burning `130217` units. Circle Iris reports the attestation complete, destination domain `27`, executed fee `16` units and net mint `130201` units (`0.130201 USDC`). The confirmed Stellar mint is `79091ecfb1eba6c3f7e065251ff14e7d9b754c9f7ccd0495cd375999185dd735`, successful at ledger `6467316`, with the mint routed to `GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`.
+
+The confirmed SPP transaction is `a5ede91b877f49b76c984aeefd91640480025658219099144e491abd964bfdb7`, successful at ledger `6467318`, sourced and signed by that same funding G account. It called the configured USDC pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`, transferred `1302010` Stellar base units into the pool, used `1000` base units as the pool fee, and emitted two `new_commitment_event` records. The funding account's public USDC balance is now `0`; a read-only SAC simulation reports the pool balance `1302010` units (`0.1302010 USDC`). The private note value available for this payment is `1301010` units (`0.1301010 USDC`), enough for the intended `1300000`-unit withdrawal plus the `1000`-unit withdrawal fee, leaving `10` units of private dust. No SPP withdrawal, outbound CCTP burn, Base destination mint or merchant receipt has occurred.
+
+The exact `no spendable notes` cause is the SDK's documented pending-note boundary: a confirmed deposit creates notes that `balance()` and spend selection exclude until `Client.sync()` observes the pool event chain. The inbound path synchronized before deposit but the recovery path attempted withdrawal without synchronizing after the already-confirmed deposit. `executeSppToEvm` now performs one explicit `sppRuntime.client.sync()` immediately before a new SPP withdrawal, including recovery, so the existing deposit is not repeated. Targeted TypeScript compilation and `git diff --check` pass. No transaction was submitted by this investigation.
+
+The active Chrome Default Local Storage table contains both `tacenda:spp-funding-identity:v1` and `tacenda:payout-identity:v1` as AES-GCM/PBKDF2-shaped encrypted blobs under `localhost:3001`, and its plaintext SPP setup marker records funding `GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`, payout `GAXIRQ5BQ6PX76JDK3FSHWU7WKZR2UIBOOTBWBRILMML2WJPYGSZYRMB`, and pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`. This matches the confirmed SPP funding address. The encrypted payloads were not decrypted or copied, so signer restoration, live SDK-account access and public-key equality remain unverified without the active Vault session/passphrase. The safe recovery is to preserve the current record and use the same `localhost:3001` browser session only after the identities are successfully unlocked; do not create a replacement or submit another deposit.
+
+### Development origin pin and payment recovery — 2026-12-27
+
+Status: **3001 PINNED — EXISTING PAYMENT NOT YET RESUMED — 3020 MIGRATION BLOCKED UNTIL PRESERVATION IS VERIFIED**.
+
+Read-only process and HTTP inspection found two Next.js servers, both from this Tacenda frontend directory, serving the Tacenda title and Pay UI. Port `3000` was a duplicate Tacenda process, not a distinct application. That duplicate was stopped; the surviving Tacenda server is `http://localhost:3001/` and returned HTTP 200. `frontend/package.json` now runs `next dev --port 3001`, so a future conflict fails clearly instead of silently moving to another port.
+
+The active Chrome Tacenda tab is `http://localhost:3001/`. This is the authoritative origin for the existing recovery attempt. The agent cannot read the user's encrypted browser values without the Vault passphrase or a browser debugging session, so it does not claim to have opened the signer. The source recovery path does, however, preserve the existing burn and confirmed Stellar mint hash, skips `mint_and_forward`, waits for the existing mint, synchronizes SPP, and then requests only the existing SPP deposit. No customer burn, mint, deposit, withdrawal or settlement was initiated by this checkpoint.
+
+The recovery boundary was corrected for this SPP payment: hash recovery now decrypts and validates the saved SPP funding identity rather than the legacy confidential account, recognizes the already-consumed CCTP nonce and locates the confirmed Stellar credit by read-only Horizon lookup, preserves the entered merchant amount instead of substituting the larger public arrival amount, and writes `settlementMode: "spp"` so resume cannot fall back to the legacy route. Resume also refuses to create either SPP identity when an active payment is being recovered; a missing identity is reported as an origin/persistence blocker.
+
+The records are origin-scoped and use separate browser stores: Vault and active-payment records use `localStorage`; Smart Account Kit uses IndexedDB; SPP notes and SDK keys use encrypted OPFS; worker URLs are same-origin; WebAuthn credentials are subject to the browser's RP/origin rules. Consequently `localhost:3020` will not automatically see the `localhost:3001` localStorage, IndexedDB or OPFS records. There is no verified in-app export/import for the encrypted SPP OPFS database, Smart Account IndexedDB records or WebAuthn-bound state. Therefore Tacenda must not be switched to `3020` after settlement until a preservation/restore procedure for all four layers is implemented and browser-verified. No storage was cleared or migrated here. The older `0.10 USDC` payment remains separate.
+
+### Original SPP signer recovery audit — 2026-12-27
+
+Status: **ENCRYPTED RECORDS FOUND IN CHROME DEFAULT — LIVE SIGNER ACCESS STILL UNVERIFIED; NO REPLACEMENT CREATED**.
+
+The current adapter creates a random Stellar G keypair, stores the secret and public address together in an AES-GCM/PBKDF2 encrypted `localStorage` blob under `tacenda:spp-funding-identity:v1`, and restores it only by decrypting that exact blob with the Vault passphrase. The payout identity uses the separate `tacenda:payout-identity:v1` key. The encrypted blob is the only recovery material in this implementation; the public address and on-chain balance cannot derive the private key.
+
+The earlier `strings`-based scan was a false negative: Chromium LevelDB SSTable prefix compression can split key strings across entries. A read-only LevelDB table decode of the active Chrome `Default` profile found the two exact identity keys under `localhost:3001`, each with a 436-byte JSON-shaped encrypted blob (`version`, `salt`, `iv`, `ciphertext`, ciphertext length 348). The active SPP setup marker independently records the confirmed funding address and a distinct payout address. Older `localhost:3000` identity records also exist in a separate live table. No ciphertext, secret, passphrase or private key was printed, decrypted, copied, cleared or overwritten.
+
+The observed error cannot now be classified as a genuine missing-record, decryption failure or address mismatch from disk evidence alone. `hasFundingIdentity()` would return false only for a different origin/profile or if the renderer's current storage view differed from this profile table; `unlockFundingIdentity()` has not been allowed to run in the live tab, so decryption and address equality remain untested. Source tracing shows no `removeItem` path for either SPP identity key, and Vault re-registration writes only confidential-root/state records; it does not call or migrate the SPP identity keys. The current code also contains no legacy SPP identity-key migration. The prior scan was therefore not reliable evidence of deletion.
+
+The original signer appears recoverable from the encrypted `localhost:3001` record if the active Vault passphrase still decrypts it; the public address, active-payment record, Stellar balance, SPP notes and CCTP hashes alone cannot recover it. Chrome's Apple-Events JavaScript boundary still returned `Access not allowed`, and no CDP endpoint is exposed, so the active React state/SDK account objects and signer equality could not be inspected without refreshing/restarting or user-side browser access. No replacement identity, storage mutation or transaction was performed.
+
+## Permissionless destination mint submission
+
+Status: **CONFIGURED AND FUNDED — ready for the final permissionless mint**.
+
+Stellar outbound CCTP burns encode `destinationCaller = bytes32(0)`. The new `/api/relayer/cctp-destination` endpoint accepts only Base Sepolia or Arbitrum Sepolia, validates Stellar source domain, selected destination domain, open caller, TokenMessenger recipient and the exact merchant `mintRecipient`, simulates `receiveMessage`, checks the relayer's native balance against estimated gas, then submits only `MessageTransmitter.receiveMessage(message, attestation)`. The merchant supplies only the destination-chain address. `CCTP_DESTINATION_RELAYER_PRIVATE_KEY` is a dedicated gas key, not a customer spending key; it must be configured and funded with Testnet native gas before this path is executable. No destination transaction was submitted by this correction.
+
+This removes the final destination wallet authorization prompt. A dedicated Base Sepolia-only relayer key is stored in ignored frontend/.env, with public address 0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91. Read-only RPC verification reports chain ID 84532, latest block 77114141 and a balance of 0.001 ETH; at the observed gas price this covers a conservative 1,000,000-gas reserve, while the endpoint performs an exact estimate against the actual attested message before submission. The local app is running at http://127.0.0.1:3001, and its runtime SPP pool configuration is CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX. No destination mint or customer USDC transaction was submitted. It does not create an independent confidential payout identity and does not improve the address/timing/amount correlation between the customer's Stellar account and merchant receipt. The real improvement is reduced merchant/customer wallet coupling and one fewer customer interaction; remaining privacy risks are documented below.
 
 ## External-wallet onboarding checkpoint
 
-Status: **BLOCKED AT THE SMART-ACCOUNT AUTHORIZATION BOUNDARY — safety corrections implemented**.
+Status: **IMPLEMENTED BUT UNVERIFIED — Stellar signer authorization remains to be run manually**.
 
 The reported `19995.39 XLM` was not Michael's EVM-wallet balance. `frontend/src/app/api/portfolio/route.ts` was
 falling back to the shared `DEPLOYER_SPONSOR_ADDRESS` whenever an EVM address was present, then returning that
@@ -40,25 +323,26 @@ adapter for a passkey smart account's C-address authorization entry or `executeA
 below records the adapter now implemented.
 
 The official `stellar/smart-account-kit` can create/connect a per-user Soroban smart account and sign contract calls
-with WebAuthn. The follow-up integration now configures it, but still needs the exact C address admitted to the current
-allowlist before live confidential-token use. A genuine integration still needs the official account WASM and WebAuthn verifier configuration, a per-user C-address deployment, allowlist admission to the current
-Confidential USDC deployment, an account-scoped proof/opening record under that C-address, and a configured relayer if
-fees are to be sponsored. The current legacy relayer endpoints are HTTP 410 and cannot be reused. No passkey ceremony,
-account deployment, allowlist transaction, CCTP transaction or sponsor-funded principal was performed here.
+with WebAuthn. The active token no longer requires a separate allowlist admission for a new C address. A genuine
+integration still needs the official account WASM and WebAuthn verifier configuration, a per-user C-address deployment,
+an account-scoped proof/opening record under that C-address, and a configured relayer if fees are to be sponsored. The
+current legacy relayer endpoints are HTTP 410 and cannot be reused. No passkey ceremony, account deployment, CCTP
+transaction or sponsor-funded principal was performed here.
 
 The CCTP direction is not interchangeable with the external EVM wallet: inbound CCTP can target a Stellar contract
 recipient through Circle's forwarder, and the adapted runtime can route the separate confidential deposit through the
 passkey C account. Outbound CCTP likewise requires the adapted smart-account-authorized call to the Stellar
 TokenMessengerMinter; it cannot be authorized by an OKX EVM address. Both C-account CCTP paths remain live-unverified
-and are still gated by the deployed Confidential Token allowlist for vault use.
+and are no longer gated by per-account Confidential Token allowlist admission; live authorization and reconciliation
+remain unverified.
 
 Passkey smart-account persistence is also a different layer from the current encrypted confidential-root persistence.
 The Smart Account Kit stores a passkey session/credential and derives a deterministic contract address from its
 credential/deployer configuration; the Confidential Token still needs its own root/openings bound to that C-address.
 Neither layer makes the EVM funding wallet unlinkable. The EVM burn, CCTP recipient, Stellar contract activity,
-timing and amount can form direct or deterministic links. The intended long-lived private-payment infrastructure and
-an optional one-time outbound payment account must remain separate: a disposable account does not replace persistent
-vault recovery or prove unlinkability.
+timing and amount can form direct or deterministic links. The long-lived private-payment infrastructure remains the
+supported vault/session. A disposable settlement account or custom spending policy is not part of this correction
+and would not prove unlinkability.
 
 At the pre-adapter checkpoint, the smallest genuine alternative was an explicit Stellar Freighter G-account signer for the
 Confidential Token, while OKX/MetaMask remains an external funding source. The UI now says that distinction plainly,
@@ -68,7 +352,7 @@ they are planner-only and remain unverified on a live route.
 
 ## Smart-account authorization follow-up
 
-Status: **IMPLEMENTED — deployment fix verified read-only; browser deployment observed; stopped at administrator admission**.
+Status: **IMPLEMENTED — deployment and smart-account wrapper fixes verified by focused checks; live C-account authorization remains pending**.
 
 The official `smart-account-kit@0.11.1` is configured for Stellar Testnet with account WASM hash
 `c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`, WebAuthn verifier
@@ -76,6 +360,42 @@ The official `smart-account-kit@0.11.1` is configured for Stellar Testnet with a
 `/api/relayer/smart-account` fee-only endpoint. Account deployment and smart-account calls use the kit's
 `createWallet`, `connectWallet` and `executeAndSubmit` flows. The relayer accepts only the published account WASM
 deployment and configured Confidential Token/CCTP methods; it pays fees only and never accepts payment principal.
+
+### Smart-account wrapper rejection trace and correction
+
+The exact reported rejection was the relayer's HTTP 403: `This relayer only sponsors the configured Testnet
+smart-account, confidential-token and CCTP operations.` The production adapter sends each state-changing call as
+the smart account's outer `execute` invocation, while the relayer previously checked only that outer target. That
+deterministically rejected registration, deposit/merge, inbound `mint_and_forward`, withdrawal and outbound
+`deposit_for_burn` before Testnet simulation.
+
+The relayer now validates the outer C contract's on-chain instance WASM against the configured smart-account hash,
+decodes the `execute` target/method envelope, and applies the existing allowlist to the inner Confidential Token or
+CCTP operation. It does not broaden the target set, inspect or sponsor principal, bypass WebAuthn authorization, or
+submit a transaction during this correction. Focused TypeScript compilation, smart-account XDR tests and diff checks
+pass. The next required step is the corrected read-only registration check for Michael's full C address; only a
+confirmed registered account should proceed to unlock, while an unregistered account must preserve the existing root
+and use an explicit registration retry. Subsequent OKX approvals, CCTP burns, confidential calls and merchant payout
+remain wallet-authorized Testnet work.
+
+### SDK14/SDK17 read-boundary correction
+
+Michael's Vault error is a separate confirmed compatibility failure: the confidential SDK is pinned to Stellar SDK
+`14.6.1`, while `smart-account-kit@0.11.1` bundles Stellar SDK `17.5.0`. A C-account simulation returns wire
+credential type `2`, `sorobanCredentialsAddressV2`; SDK14 has no such enum member and throws
+`XDR Read Error: unknown SorobanCredentialsType member for value 2` before `confidential_balance` can be read.
+
+`SmartAccountChainClient` now builds and parses all smart-account simulations with SDK17, converts only the returned
+`ScVal` back to SDK14 for the confidential SDK, and reads smart-account transaction ledgers through SDK17 as well.
+Authorization entries do not cross back into SDK14. The focused regression reproduces the SDK14 failure and confirms
+the SDK17 round trip; TypeScript compilation and the smart-account test set pass.
+A targeted SDK17 read-only Testnet simulation also parsed an RPC response successfully at ledger `6459565`; no
+transaction was submitted.
+
+The Vault's `Unlock confidential identity` label is currently only evidence of an encrypted local root: it comes from
+`hasEncryptedIdentity(address)` and does not prove on-chain registration. Michael's registration state is therefore
+**UNKNOWN**, not confirmed successful or failed, until the full C address is read with the corrected SDK17 boundary.
+No identity, credential, encrypted record or transaction was created or changed during this correction.
 
 ### Passkey deployment failure trace and correction
 
@@ -113,45 +433,11 @@ the foreign-class failure with the unconverted value and passes the converted va
 This covers register, deposit, merge, confidential transfer, withdrawal and the CCTP calls using the same boundary.
 
 Compatibility remains conditional, not a live success claim. OpenZeppelin confidential operations accept a Soroban
-`Address` and require authorization, so a C address can be a principal in principle. This deployed token also has a
-separate allowlist: a new C address cannot register or hold USDC until the token administrator adds that exact C
-address. The browser has now returned Michael's deployed C address and retained its official deployment record. The
-remaining gate is server-side admission of that exact address; see the admission section below. No allowlist or
-sponsor-funded transaction was performed by this pass.
-
-## Confidential-token smart-account admission
-
-Status: **IMPLEMENTED BUT UNVERIFIED — BLOCKED ON THE EXISTING ADMIN SECRET**.
-
-The deployed policy was inspected read-only on Stellar Testnet. Its allowlist is
-`CAYQKHJ2PP37Z6ADSD27I7O2Q2GACC2SCU6BPVFHVF76VIJTZLPCDACS`; `get_admin` returns
-`GC3GCHLDLAJHUDWYCVSEDSE4TCJT5T626FLOZUMF72NTVZ2MZFS4FB4B`, and that address currently holds the `manager` role.
-The previously verified Alice admission transaction
-`33064fc7a8a7409e096b41fd6c52a2b963720c9226bf5fb7ec2bc4f0d4009eeb` was publicly sourced by that administrator at
-ledger `6450776`. The configured fee-only sponsor
-`GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5` does not hold `manager` and is not used for admission.
-
-`frontend/src/app/api/relayer/confidential-admission/route.ts` is a fixed server-side admission endpoint. It accepts
-only the complete C address and the official kit's stored creation transaction hash; it verifies a successful
-`CreateContractV2`, the accepted smart-account WASM and live contract instance, checks `allowed(C)`, validates that
-the configured `STELLAR_CONFIDENTIAL_ADMIN_SECRET` (or compatibility alias `STELLAR_ALLOWLIST_MANAGER_SECRET`)
-matches the on-chain admin and manager role, simulates and submits only `allow(C, manager)`, and reads `allowed(C)`
-after finalization. A per-address in-flight guard plus the on-chain preflight makes retries idempotent within the
-server process. The fee sponsor is deliberately not a fallback, and no secret, passkey credential, WebAuthn public key
-or confidential root crosses the browser boundary.
-
-The browser now recovers the complete C address and creation hash from `smart-account-kit`'s IndexedDB deployment
-record and invokes admission automatically from **Create & register** before confidential registration. The Vault's
-advanced deployment evidence shows the full public C address, creation transaction and ledger. Freighter users keep
-their existing path unchanged. The exact Michael C address and deployment hash were not available outside his browser
-record in this worktree, so no address or transaction hash is invented here; the browser record is the authoritative
-recovery source.
-
-No admission transaction was submitted in this pass because the existing manager secret is not configured on the
-server. `STELLAR_SPONSOR_SECRET` is present only for fee sponsorship and cannot authorize this operation. Once the
-existing administrator secret is configured server-side, the next browser action is to use Michael's already connected
-passkey session, open Vault, click **Create & register**, and approve the manual passkey authorization for confidential
-identity registration. Do not create another credential.
+`Address` and require authorization, so a C address can be a principal in principle. The active token now has
+`compliance_config.policy = None`, so a new C address does not need administrator admission before registration or
+holding USDC. The browser still needs Michael's manual passkey ceremony and confidential registration authorization.
+The permissionless configuration transaction is confirmed above; no CCTP transaction or sponsor-funded principal was
+performed by this pass.
 
 Privacy finding: passkey control does not provide unlinkability. The primary EVM funding address, CCTP burn, Stellar C
 recipient, public contract activity, timing and amounts remain correlatable. The smallest supported correction is
@@ -164,7 +450,7 @@ Status: **PARTIAL — browser sequence verified; deposit, persistence and remain
 
 The Vault tab now integrates the pinned OpenZeppelin v0.8.0 SDK through `frontend/src/lib/confidentialWallet.ts` and `frontend/src/components/ConfidentialWalletPanel.tsx`. It keeps confidential roots and state openings encrypted in browser local storage, generates and verifies proofs in the browser, requests public transaction signatures from Freighter, replays StateEngine events, reads the exact Circle USDC issuer and SAC backing balance, and exposes confirmed hashes/ledgers with explorer links.
 
-The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks and local live-mode deductions were removed. The legacy `/api/pay`, `/api/relayer/inbound` and `/api/relayer/outbound` routes return sanitized HTTP 410 responses, while `/api/relayer/smart-account` is the narrowly allowlisted fee-only passkey route and `/api/relayer/confidential-admission` is the fixed server-only allowlist manager route. The browser prover assets are served with COOP/COEP headers.
+The frontend defaults to Live Testnet mode. Sample balances remain simulator-only; fake wallet fallbacks and local live-mode deductions were removed. The legacy `/api/pay`, `/api/relayer/inbound` and `/api/relayer/outbound` routes return sanitized HTTP 410 responses, while `/api/relayer/smart-account` is the narrowly allowlisted fee-only passkey route. The obsolete confidential-admission route was removed after the token compliance policy was rotated to `None`. The browser prover assets are served with COOP/COEP headers.
 
 Alice and Bob independently recovered their original confidential identities in the browser. An incorrect passphrase was rejected and the correct passphrase unlocked the existing identity. The browser then completed an Alice → Bob confidential transfer, Bob's merge, Bob → Alice confidential transfer, Alice's merge and Alice's withdrawal. The transaction sequence and final balances were independently confirmed with read-only Horizon and Soroban RPC queries below. `TESTING.md` records the remaining manual evidence matrix: browser deposit, persistence/reload proof, targeted negative checks, repeatability and a browser network-panel check confirming simulator separation.
 
@@ -178,13 +464,21 @@ The Pay Privately surface now contains a real wallet-authorized execution path f
 | --- | --- | --- |
 | Base Sepolia → Stellar confidential vault | IMPLEMENTED BUT UNVERIFIED | Requires a connected EVM wallet, native source gas, USDC, Iris attestation and Freighter vault authorization. |
 | Arbitrum Sepolia → Stellar confidential vault | IMPLEMENTED BUT UNVERIFIED | Same user-authorized requirements as Base. |
-| Stellar confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Requires a destination EVM wallet/merchant address and destination gas for `receiveMessage`; no sponsor principal. |
+| Stellar confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Requires a merchant EVM address and a configured application gas relayer funded with destination native Testnet gas; the merchant/customer destination wallet no longer signs `receiveMessage`. |
 | Stellar-native Receive Privately invoice | UNSUPPORTED | Current `M...` preview is synthetic; no genuine `W...` muxed contract address or invoice deposit route is exposed. |
 | Solana route | UNSUPPORTED IN TACENDA | Official support is conditional here until an exact Testnet contract/API path is executed and reconciled. |
-| Passkey smart account | IMPLEMENTED BUT UNVERIFIED | Official kit adapter, Testnet deployment configuration, fee-only relayer and fixed server-side allowlist admission are wired; existing manager secret, manual passkey registration and live C-account authorization remain pending. |
+| Passkey smart account | IMPLEMENTED BUT UNVERIFIED | Official kit adapter, Testnet deployment configuration and fee-only relayer are wired; permissionless token configuration is verified, while manual passkey registration and live C-account authorization remain pending. |
 | Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy boundary are present; transaction-specific selective disclosure is not yet wired. |
 
 Official route constants were checked against Circle documentation: Base Sepolia domain `6`, Arbitrum Sepolia domain `3`, Stellar domain `27`; Stellar Testnet uses TokenMessengerMinter `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP`, MessageTransmitter `CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY` and `CctpForwarder` `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ`. Stellar CCTP delivery and confidential deposit are separate state transitions in this implementation.
+
+### CCTP waiting and recovery correction
+
+Status: **IMPLEMENTED — focused verification passed; live payment remains Testnet/manual-authorized**.
+
+The prior source tracing found the route was Standard Transfer only: both EVM→Stellar and Stellar→EVM burns encoded `minFinalityThreshold = 2000`. The current implementation prefers Fast for new EVM→Stellar burns when Circle returns a valid quote, falls back to Standard, and keeps Stellar→EVM Standard-only. Circle currently lists Base and Arbitrum as Fast-capable and Stellar as Standard-only. The current Iris Testnet fee API returned Fast `1.3 bps` and Standard `0 bps` for Base→Stellar and Arbitrum→Stellar, and `0 bps` for Stellar→Base and Stellar→Arbitrum. Circle's published average attestation times are ~15–19 minutes for Standard Base/Arbitrum sources, ~8 seconds for Fast Base/Arbitrum sources, and ~5 seconds for Standard Stellar sources. These are estimates, not guarantees; fees remain live-quoted and are not hardcoded.
+
+The previous poller treated `404`, pending confirmation, API failure and a non-complete message alike, had no last-check timestamp, and timed out after 10 minutes—shorter than the documented Standard Base/Arbitrum average. The corrected poller records the actual Iris status, last successful check, delayed/failed state and a 30-minute Standard timeout. The Pay surface persists the confirmed burn hash and exact plan before polling, shows elapsed time, authorization boundaries, estimates only for documented routes, and resumes a stored burn without re-running approval or burn. Confirmed hashes remain visible. TypeScript compilation and the focused CCTP suite pass; no transaction was submitted by this correction.
 
 Privacy review: the complete graph includes source wallet funding, EVM burn, Iris attestation, Stellar arrival, confidential deposit/transfer/withdrawal, destination mint, smart-account deployment or funding, fee sponsorship, merchant settlement, timing, amount and invoice reuse. Direct address exposure and deterministic links remain public; timing and amount matching can create probabilistic links. Confidential balances are not an anonymity or universal unlinkability guarantee.
 
@@ -365,8 +659,8 @@ The reported failure occurred at `Keypair.fromSecret(sponsorSecret)` before tran
 - Muxed invoice receive, merchant checkout and cross-chain user-funded settlement evidence.
 - Verified Base Sepolia or Arbitrum Sepolia source authorization, CCTP burns, attestations or destination settlement.
 - Three independent CCTP route executions with complete Iris, forwarder and destination evidence.
-- A browser-verified passkey/WebAuthn smart-account transaction; the adapter is implemented but its manual ceremony and C-address allowlist admission remain pending.
-- A real passkey-controlled one-time burner and merchant USDC settlement.
+- A browser-verified passkey/WebAuthn smart-account transaction; the adapter is implemented but its manual ceremony and confidential registration remain pending.
+- A browser-verified passkey-controlled merchant USDC settlement.
 - Post-settlement chain balance refresh and source-transfer reconciliation.
 - Adaptive dust-sweep execution, source-chain reconciliation and cross-chain partial-failure recovery.
 
@@ -429,8 +723,66 @@ The old `handleBurnerPaid()` LocalStorage deduction path is restricted to the ex
 
 ## Current blockers
 
+### Superseded Checkpoint A controller investigation — ARCHIVED FINDINGS — 2026-12-26
+
+The user explicitly stopped the custom payment-intent controller investigation. The same-account confidential route is not treated as a product blocker: it is the shortest supported workflow with the currently deployed official infrastructure, and customers are not required to create or manage an additional settlement identity. The experiment remains as a record of what the rejected controller design could and could not enforce; it is not a requirement for Pay Privately completion.
+
+The feasibility trace found no existing safe component that can be composed into the proposed non-custodial controller:
+
+- Circle's Stellar forwarder is publicly callable and atomically forwards minted USDC to one hook recipient; it does not enforce merchant, destination, amount, expiry, nonce or completion semantics. See the [official CCTP Stellar contract reference](https://developers.circle.com/cctp/references/stellar-contracts).
+- The deployed OpenZeppelin Confidential Token requires the addressed owner to authorize `deposit`, `merge`, `confidential_transfer` and `withdraw`. Its `confidential_transfer_from` spender path is a capped delegation, not a merchant/destination-bound payment intent. See the [official Confidential Token operations](https://docs.openzeppelin.com/stellar-contracts/tokens/confidential/operations) and [spender model](https://docs.openzeppelin.com/stellar-contracts/tokens/confidential/spenders).
+- The pinned Smart Account Kit exposes one `executeAndSubmit(target, method, args)` execution per transaction. Its built-in spending-limit policy limits amount over a ledger period, but does not bind the exact merchant, destination chain, CCTP message, unique payment nonce or completion state. Soroban authorization entries cannot be reused across asynchronous CCTP attestations.
+
+No production controller was added, no contract was deployed, and no new financial transaction was submitted for that investigation. The implementation proceeds with ordinary protocol authorization, public-call relaying where available, duplicate-payment prevention and recoverable stage persistence.
+
+### Checkpoint A — confidential-token boundary experiment — ARCHIVED — 2026-12-26
+
+The smallest local Soroban experiment is in [`contracts/src/payment_intent_boundary.rs`](contracts/src/payment_intent_boundary.rs). It uses a controller-shaped contract call and a mock with the same relevant confidential-token method shape, then inspects the actual Soroban authorization tree:
+
+- One owner authorization reaches the controller and its nested confidential-token call in a single invocation tree. This establishes that a customer need not repeatedly authorize the nested operation during the same submitted call.
+- The controller's intended amount is present only in its own authorization arguments. The nested confidential-transfer boundary receives only `from`, `to` and proof data; changing the intended amount leaves the nested public call shape unchanged.
+- If the owner retains the confidential balance, the owner can also invoke `confidential_transfer` directly, with an authorization tree that contains no controller. A controller that merely observes or schedules the owner's balance cannot prevent that bypass.
+- Therefore the controller cannot enforce that a client-generated confidential transfer moved exactly the intent principal or stayed below a fee ceiling using the deployed token API alone. The spender path has the same limitation for this purpose: it is a capped delegation, not an intent-bound merchant/destination authorization.
+
+This experiment is retained as test-only evidence and is not part of the product architecture. It does not block the supported route because Tacenda is not attempting to govern how the customer spends their own confidential balance. The exact next action is the focused manual Pay execution: approve the external source transactions and required Stellar confidential/outbound operations, then reconcile the merchant receipt without repeating any confirmed stage.
+
+### Existing in-flight Base payment — read-only reconciliation — 2026-12-26
+
+- Circle Iris currently reports the original Base burn `0x175f9827eed3d322694ed38cb76aa1944f112b76a00e6f6716eeaa29a8f4934c` as `complete`, with destination mint `e698a3cb76ee2fc61a9ba0935089a7da93fcda137faf3014f67ae5dfbebdcce9`.
+- Soroban RPC reports `e698…` (`6460447`), `5bc…` (`6460450`) and `7a…` (`6460458`) all `SUCCESS`. Michael's C address currently has `1,000,000` SAC units (`0.1000000` USDC) at latest verified ledger `6461058`.
+- A read-only TokenMessengerMinter event scan found no outbound burn for the specified Arbitrum merchant. The payment remains at the public Stellar C-address; no burn, mint, deposit, withdrawal, payout or duplicate recovery was repeated.
+
+### Confirmed Base burn recovery evidence — 2026-12-26
+
+- Read-only verification of Base Sepolia burn `0x175f9827eed3d322694ed38cb76aa1944f112b76a00e6f6716eeaa29a8f4934c` confirmed block `77006410`, successful `depositForBurnWithHook`, source payer `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`, amount `100000` USDC units (`0.100000`), Stellar destination domain `27`, Standard finality `2000`, and the existing `CAFABPPK64ISPHIUVSVBSI4WAAIDR2UU65PK4HBVHTMIXLECOIO7WYOF` hook recipient.
+- Circle Iris Testnet returned `complete` with attestation and message present. The message nonce is `0x97decbdd37c2fc9f0f5964691394759f867d87ffcd9d626773fb7482184bb3e1`; the attested fee is `0`.
+- Browser recovery initially read the wrong Iris shape (`message.decodedMessageBody`). Iris returns `message.decodedMessage.decodedMessageBody`; the shared parser now supports the actual nested format and keeps CCTP amounts in six-decimal integer units. The production recovery function was exercised read-only against this hash and returned `0.100000` USDC with `attestationStatus: complete` and `isNonceUsed: false`.
+- Read-only Soroban simulation of Stellar `MessageTransmitter.is_nonce_used` returned `false`; no mint, deposit, withdrawal, settlement or duplicate burn was submitted.
+- The Pay UI now has a targeted “Resume a confirmed CCTP burn” recovery action. It validates the source receipt, Iris payload, Stellar recipient, exact amount, nonce and nonce usage before persisting the existing burn for resume. Michael must still provide/confirm the intended merchant fields and authorize the Stellar forward/deposit and subsequent merchant settlement.
+
+### Reconciled recovered payment and outbound burn blocker — 2026-12-26
+
+- Read-only Soroban RPC reconciliation marked all three reported Stellar transactions `SUCCESS`: `e698a3cb…` ledger `6460447` (`mint_and_forward`), `5bc7669e…` ledger `6460450` (confidential `deposit`), and `7a161e45…` ledger `6460458` (confidential `withdraw`). No outbound `deposit_for_burn` transaction was submitted.
+- The USDC SAC read-only state is `1,000,000` local units on Michael’s C-address, `decimals() = 7`, and allowance to the Circle Stellar `TokenMessengerMinter` is `0`. A targeted SAC `transfer_from` simulation with that zero allowance reproduces `HostError: Error(Contract, #9)`. This is the allowance boundary reached by CCTP’s `deposit_for_burn`, not a confidential-proof or registration failure.
+- The production path now checks/requests an exact short-lived SAC allowance, converts the requested six-decimal CCTP amount and fee to Stellar’s seven-decimal local units before calling `deposit_for_burn`, and persists the confirmed withdrawal hash so resume cannot repeat it. The fee-only relayer allowlist now admits only SAC `approve` for this configured route.
+- Targeted verification passed: `npm run test:cctp`, `npx tsc --noEmit --incremental false`, and `git diff --check`. No transaction, deployment or full suite was run.
+
+### Existing 0.13 USDC outbound attestation recovery — 2026-12-27
+
+- Read-only Soroban verification marked the reported outbound sequence successful: `fadeba6f…9266` is the SPP withdrawal of `1,300,000` seven-decimal units (`0.1300000` USDC) to the payout G-account, `b3e2b536…b6fe` is the exact `1,300,000`-unit SAC allowance to Circle's Stellar `TokenMessengerMinter`, and `785323d6…8b23` is the successful `deposit_for_burn` to Base Sepolia domain `6` for `0.130000` USDC with the original merchant mint recipient.
+- Circle Iris accepts the confirmed Stellar burn under source domain `27` as the unprefixed 64-hex hash and returns `complete`, with destination domain `6` and the original Base merchant recipient. The payout identity's current USDC balance is `0.0000000`, and the merchant's current Base Sepolia USDC balance is `0`; no destination mint has been submitted by the failed resume.
+- Root cause: the resume guard and shared Iris helper required an EVM-style `0x` prefix for every source hash. Soroban returns Stellar transaction hashes without that prefix, so the confirmed burn was rejected before the Iris request. `normalizeCctpSourceTransactionHash` now keeps strict `0x` validation for EVM domains and sends Stellar domain `27` hashes without `0x`.
+- Targeted verification passed: normalization checks, the patched Iris request for `785323d6…8b23` (`complete`), `npm run test:cctp`, `npx tsc --noEmit --incremental false`, and `git diff --check`. No transaction, mint, retry, or duplicate stage was submitted.
+
+### Existing 0.13 USDC destination mint — 2026-12-27
+
+- The configured destination endpoint was reached, but its `receiveMessage` simulation failed locally before RPC submission because the Base `MessageTransmitter` constant had invalid mixed-case checksum casing. Viem reported `Address ... is invalid`; no destination transaction was created by that failed request. Two stale Next dev listeners were also present on port 3001; the IPv4 listener was responsive and the IPv6 listener did not answer short HTTP probes.
+- The relayer now lowercases this fixed contract ID at the viem boundary in [`frontend/src/app/api/relayer/cctp-destination/route.ts`](frontend/src/app/api/relayer/cctp-destination/route.ts). Read-only simulation then returned `true`, with relayer `0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91`, `0.001` ETH, estimated gas `174197`, and required gas `1045182000000` wei.
+- The existing Iris message was submitted exactly once through the configured local relayer. Base Sepolia destination transaction: `0xb58561f4cf2f837f13e07799be7ede0cae2cbaef54ac446f51feb9a9f7c6a84d`, block `77238347`, status `success`, gas used `171667`. The merchant balance is `130000` USDC base units (`0.130000`), and re-simulating the same message now reverts `Nonce already used`.
+- This is direct relayer settlement evidence, not a successful browser/UI submission. No source funding, SPP deposit, withdrawal, allowance or Stellar burn was repeated. The browser may retain its stale “Resuming” state because the destination hash was created outside that UI request.
+
 1. Milestone 1B still requires browser persistence/reload evidence, remaining targeted negative cases, at least three independent successful live executions with varied conditions, and browser network-panel confirmation. Test 3 is now independently reconciled read-only, but its browser persistence evidence is not recorded here.
-2. CCTP needs manual wallet authorization and testnet funds before source burns, attestations, forwarder delivery and destination mint can be verified. Passkey setup now needs the user's WebAuthn ceremony and the deployed token administrator's allowlist admission for the new C address. The Receive invoice route, transaction-specific disclosure, adaptive dust-sweep execution and partial cross-chain recovery remain incomplete.
+2. CCTP needs manual wallet authorization and testnet funds before source burns, attestations, forwarder delivery and destination mint can be verified. Passkey setup now needs the user's WebAuthn ceremony and confidential registration authorization; no administrator admission is required. The Receive invoice route, transaction-specific disclosure, adaptive dust-sweep execution and partial cross-chain recovery remain incomplete.
 
 ## Recommended next milestone
 

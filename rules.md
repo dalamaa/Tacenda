@@ -7,7 +7,7 @@ This file is permanent product policy. It changes only when the user explicitly 
 Tacenda is a cross-chain personal financial privacy product for freelancers, remote workers and everyday crypto users. Stellar is the indispensable settlement and privacy core; supported external wallets and merchant chains are connected to that core through verified routes. Its promise is:
 
 1. **Receive Privately:** create a genuine Stellar muxed invoice/contract-address flow, accept supported USDC, place the received value into the user’s confidential balance, and avoid exposing the user’s primary wallet or unrelated activity.
-2. **Pay Privately:** discover real supported stablecoin balances, allocate the smallest fragments first, move only the required value through Stellar’s confidential-token infrastructure, and settle a merchant through a one-time passkey-controlled smart-account path where technically supported.
+2. **Pay Privately:** discover real supported stablecoin balances from one connected wallet, allocate the smallest fragments first, move only the required value through Stellar's confidential-token infrastructure, and settle a merchant through the supported connected Stellar signer path.
 3. **Prove When Needed:** provide genuine cryptographic auditor access or transaction-scoped selective disclosure without exposing unrelated transfers or the whole confidential balance.
 
 The UI may demonstrate an experience before all three pillars are implemented, but public documentation and demo claims must say which parts are real.
@@ -22,6 +22,7 @@ The UI may demonstrate an experience before all three pillars are implemented, b
 - USDC is the primary v1 settlement asset. A discovered token is not spendable until its exact token contract, authorization flow, fees, destination and reconciliation path are implemented and verified.
 - XLM may pay fees and account/rent reserves. It must never silently replace a requested USDC principal.
 - Use the official OpenZeppelin/Stellar Confidential Tokens architecture and pinned audited on-chain components where feasible. Do not invent custom cryptography as a substitute.
+- The active Confidential USDC participation path is permissionless: its compliance policy is `None` and `sac_passthrough` remains enabled. Do not reintroduce per-customer allowlist admission, administrator-secret onboarding or an admission relayer without explicit approval.
 
 ## 3. Hackathon alignment
 
@@ -88,6 +89,30 @@ The Demo Simulator may remain as an explicit opt-in dry run. It must have a pers
 - Refresh balances from chain state after successful settlement; local display deductions may exist only in the isolated simulator.
 - Keep Soroban Rust modular and tested, and keep TypeScript paths typed and fail-closed.
 - Conserve public RPC/API quota and verify one component at a time.
+- Pay Privately must fail closed for incomplete or invalid amounts: do not quote, allocate or authorize from an invalid string, clear stale plans/fees, and keep Review disabled until the positive six-decimal amount is valid.
+- Preserve payment drafts as non-secret browser state across Vault preparation, keep preparation separate from customer funding, and reuse the existing encrypted identity, backup and recovery architecture. Local integrity verification may gate readiness, but backup export/restore must remain available for disaster recovery.
+- Keep payment lifecycle views mutually exclusive. Active progress must belong only to the current unresolved payment; completed receipts use an immutable executed snapshot, history is exact-once and persistent, and unresolved recovery records are never hidden or replaced by a new draft.
+- Operate Tacenda with one Next.js server at `http://localhost:3001`. Gracefully stop `next dev` before `next build`; do not share `frontend/.next` between concurrent processes. On a confirmed generated-artifact collision, clear only `frontend/.next` and restart via `frontend/scripts/dev-single.sh`. Never clear browser storage, cookies, OPFS, encrypted identities, payment records or wallet credentials as a server repair.
+- A passing build, HTTP asset probe or source assertion is not rendered browser verification. Keep visual and interaction claims limited to the browser viewports and session actually inspected.
+
+## Usage conservation and workflow-first development
+
+- Minimize token consumption, tool calls and redundant testing.
+- Configuration-only changes require no regression suite or production build.
+- Bug fixes require only directly relevant verification; do not rerun previously passing unrelated tests.
+- Preserve necessary authorization, financial safety and transaction verification.
+- Prioritize actual end-to-end workflow execution over infrastructure refinement.
+- Do not expand scope, refactor unrelated code or add speculative features.
+- Reserve full regression testing for major integration checkpoints and final submission.
+- Keep reports concise: result, evidence, blocker, next action.
+
+## Product-first architecture discipline
+
+- Follow the user's stated product requirements and the hackathon rubric. Do not invent mandatory requirements for a comprehensive financial platform when the requested product does not need them.
+- Use the minimum necessary architecture and verification to deliver a genuinely working product. Reuse official interfaces and existing verified infrastructure before adding components.
+- Investigate only the integration boundary needed for the next workflow step. Do not begin another broad architecture investigation when implementation is feasible with the existing stack.
+- Customers spending their own uncommitted funds is not a problem Tacenda must govern. Preserve ordinary protocol authorization, duplicate-payment prevention and recovery, but do not introduce persistent application-level spending limits, mandatory delegated policies, revocation systems or custom payment-intent controllers unless explicitly required.
+- Every new component must be required by the user or rubric, directly improve completion of a requested workflow, or be indispensable to safe execution. Otherwise, do not build it.
 
 ## 8. Scope and evidence control
 

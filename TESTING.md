@@ -1,12 +1,64 @@
 # Tacenda Milestone 1B Testing
 
-Checkpoint date: 2026-12-26
+Checkpoint date: 2026-12-27
 Network: Stellar Testnet only
-Status: **PARTIAL — Stellar foundation and Test 3 reconciliation verified; cross-chain execution remains unverified**
+Status: **PARTIAL — one complete fragmented SPP cross-chain payment is verified; three-run repeatability remains open**
+
+## Final fragmented payment evidence — 2026-12-27
+
+| Stage | Evidence | Result |
+| --- | --- | --- |
+| Base Sepolia source | [`0x92f340…d6b0a`](https://sepolia.basescan.org/tx/0x92f3402f0826d58358febead83f21d7601db317d84832bfd372a34f2facd6b0a) | `0.439991` gross burn; `0.000057` Circle fee; `0.439934` net arrival |
+| Arbitrum Sepolia source | [`0x7a28c8…d70e8`](https://sepolia.arbiscan.io/tx/0x7a28c8c7690aa64137f71174085775bb3d67a3c5c04407d548a8449b3a6d70e8) | `0.060375` gross burn; `0.000007` Circle fee; `0.060368` net arrival |
+| Stellar CCTP forwards | [`4a2f44…d417`](https://stellar.expert/explorer/testnet/tx/4a2f44ae79afb3803345f773a92206c93b3fde9c4c276defa56417854babd417), [`3064bc…c48b`](https://stellar.expert/explorer/testnet/tx/3064bc017fcad4ae81f9881110aa2d174c6a195fc32f67ac090826ddaa3ec48b) | Both successful; source identity received the two arrivals |
+| SPP deposits | [`ccb3d0…18fc`](https://stellar.expert/explorer/testnet/tx/ccb3d0623ae7964eb9e266bff809b05fd62357209aaa5c003fbc0256c44818fc), [`fb0048…25e1`](https://stellar.expert/explorer/testnet/tx/fb004811d2ab503c8f439daa1b554fa4964de52205fa62d5fe51f7aac28425e1) | Both successful; `0.000100 USDC` pool fee per deposit |
+| SPP withdrawal and payout identity | [`b9be32…c380`](https://stellar.expert/explorer/testnet/tx/b9be324054e11da8beddb90e99b4fd5056dbc089dda0daa21a086c570bd2c380) | Exact `0.5000000 USDC` withdrawal to fresh payout `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V` |
+| Stellar outbound CCTP | [`6087d4…9f15`](https://stellar.expert/explorer/testnet/tx/6087d46ea8fd00ab2e921227df43c77b5d3f0f9c16924eda4385c99c51945f15) | Circle Iris complete; destination domain 6; amount `500000`; fee `0` |
+| Base destination settlement | [`0x84a4c2…ba25`](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25) | Successful receipt; exactly `0.500000 USDC` to the fresh recipient |
+
+This is one verified execution, not a repeatability claim. The actual source total was `0.500366 USDC`, actual Circle fees were `0.000064 USDC`, and net Stellar arrival was `0.500302 USDC`; the difference from the earlier quote-plan ceiling is recorded as execution evidence rather than rewritten history. No Arbitrum destination relayer funding was used.
 
 This file separates the Milestone 1B frontend integration from the previously verified Milestone 1 foundation. The foundation transactions in `README.md` were executed by the isolated SDK flow, not by this Tacenda browser surface, and do not count as Milestone 1B repeatability evidence.
 
+## Fragmented funding Phase A read-only feasibility (historical)
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Two-source allocator feasibility | REAL AND VERIFIED read-only | Current wallet reads: Base `8.799785 USDC`, Arbitrum `19.739566 USDC`; a `0.500000 USDC` target at `5%` per-source utilization produces non-empty Base and Arbitrum allocations using the existing smallest-first planner. |
+| Circle source/destination quotes | REAL AND VERIFIED read-only | Fast Base/Arbitrum → Stellar `1.3` bps; Standard Stellar → Base/Arbitrum `0` bps from Circle Iris sandbox fee endpoints. |
+| Source allowance preflight | REAL AND VERIFIED read-only | Base TokenMessenger allowance `0`, so an exact `0.439989 USDC` approval is expected; Arbitrum allowance `0.130000 USDC` covers the planned exact `0.060376 USDC` debit, so no Arbitrum approval is expected unless it changes before execution. |
+| Native gas preflight | REAL AND VERIFIED read-only | Funding wallet has `0.008997538234 ETH` on Base and `0.009993585005 ETH` on Arbitrum. The configured destination relayer has `0.000998042605 ETH` on Base and `0` on Arbitrum; destination is therefore Base for the proposed run. |
+| Browser 5% Dust-Sweep control | IMPLEMENTED; TypeScript check passed | The existing planner already clamps to 5-point increments; the Pay UI now exposes `5%` alongside the existing ceilings. Active-browser selection remains unverified until the user performs the preflight. |
+| Fresh payout identity and encrypted backup | SUPERSEDED BY FINAL EVIDENCE | The completed payment used a fresh payout identity bound to the exact withdrawal and outbound burn; local backup integrity is source-verified and manual export/restore remains available. |
+| Live fragmented payment | REAL AND VERIFIED — one execution | See the final fragmented payment evidence above. |
+
+Historical Phase A plan: fresh unused Base Sepolia merchant address, `0.500000 USDC`, smallest-first priority, `5%` strict utilization and adaptive increase off. The final execution evidence above supersedes the quote-plan values with actual burns, fees, arrivals, hashes and settlement.
+
+## Pay Privately UX correction
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Compact payment creation | IMPLEMENTED; targeted source check passed | Single-select destination, retained recipient fields and source selection, visible contribution plan, collapsible funding preferences, compact amount/debit/fee summary, and `Review payment` primary action. |
+| Preparation gate | IMPLEMENTED; targeted source check passed | Existing Vault unlock, existing identity preparation and automatic encrypted-record/address integrity verification are grouped in a compact dialog; encrypted backup export/restore remains available for disaster recovery, and preparation cannot submit customer USDC. |
+| Review authorization summary | IMPLEMENTED; TypeScript/build passed | The review dialog shows the exact source debits and a dynamic allowance-check / exact-approval-if-short / CCTP-burn sequence, plus SPP signer and destination-relayer boundaries. |
+| Active progress and recovery | IMPLEMENTED; targeted source check passed | Only unresolved active payments show progress; hashes are collapsed; existing resume and read-only recovery paths remain available. |
+| Completed payment history | IMPLEMENTED; targeted source check passed | Completed records move to compact history, preserve transaction hashes/explorer links, show a receipt and reset to a clean form through `New payment`; unresolved records are retained. |
+| TypeScript / pay regression / build | PASS | `npm exec tsc -- --noEmit --incremental false --pretty false`; `npm run test:pay` `5/5`; `npm run build` passed with the existing Freighter deprecation warning. |
+| Rendered browser verification | PENDING | No browser inspection session was available; 100% and 75% zoom behavior still requires the user's active browser. |
+
+The correction is presentation/workflow-only. SPP privacy, signer separation, CCTP execution, allocator mathematics, identity persistence, backup format and recovery logic were not modified. No financial transaction was initiated.
+
 ## Automated checks
+
+### Durable checkpoint execution evidence
+
+| Scenario | Result | Evidence / boundary |
+| --- | --- | --- |
+| Arbitrum Sepolia → Stellar SPP → Base Sepolia payment | REAL AND VERIFIED — one execution | Inbound burn `0x891acb89a8de77e16fe59f7188dbf832f54da445b8d72e91fe3240044a42bb23`, SPP deposit `d5d5cac19a114381acb09201ed033b732e7bbe81e59dbc915fd5901289f4d9f8`, withdrawal `b0984a74be0d9cbb3851e91b2368368e7051a35c7ed89a63490f54ffdf9508a4`, outbound burn `04fea03cd3bb0ca31e46c9a23119416030af6b6ac78220b0b0c53dc7a495adfc`, destination `0x49f44a507d4195b0a1ea01f945b33adbeb5678a9d0dc9262fbc965da48a95370`; merchant received exactly `0.130000 USDC`. |
+| SPP signer separation | PASS — one live withdrawal plus source checks | Funding identity remains `userAddress`; fresh payout identity is transaction source, Soroban authorization signer, withdrawal recipient and outbound CCTP signer. `npm run test:spp`, 4/4. |
+| Allowance and duplicate-execution guard | PASS — targeted implementation checks | Exact live allowance is read before approval, approval receipt is awaited, allowance is re-read before burn, and the payment runner rejects concurrent execution. `npm run test:cctp`, 8/8, plus the preserved authorization-failure reconciliation in `STATUS.md`. |
+| Recovery and duplicate destination mint prevention | PASS — targeted checks | Existing hashes remain resumable; consumed `MessageTransmitter.usedNonces(bytes32)` is treated as already settled. `npm run test:spp`, 4/4; `npm run test:confidential`, 10/10. |
+| Repeatability / fragmented funding | NOT VERIFIED | The route has one genuine execution. The constitution requires at least three independent executions before full workflow reliability is claimed. |
 
 | Check | Result | Evidence |
 | --- | --- | --- |
@@ -17,7 +69,9 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | TypeScript | PASS | `cd frontend && npx tsc --noEmit` |
 | Existing pay regression suite | PASS | `npm run test:pay`, 5/5 |
 | Confidential regression suite | PASS | `npm run test:confidential`, 10/10; fail-closed routes, encrypted identity material, registered-root derivation matching, staged recovery, actual SDK XDR serialization and isolated balance-read failure coverage |
-| CCTP route regression suite | PASS | `npm run test:cctp`, 5/5; official route domains/contracts, ABI selectors, Stellar forwarder hook, caller-inclusive Soroban burn method, fee gross-up, attestation parsing and invalid-address rejection |
+| CCTP route regression suite | PASS | `npm run test:cctp`, 8/8; official route domains/contracts, ABI selectors, Stellar forwarder hook, Fast/Standard quote selection, caller-inclusive Soroban burn method, fee gross-up, attestation parsing, public-forward relayer boundary and invalid-address rejection |
+| SPP signer-separation targeted checks | PASS — one live execution | `npm run test:spp`, 4/4; funding `userAddress`, fresh payout `signerAddress`, exact payment binding, encrypted-record integrity/address binding and consumed destination nonce handling are source-checked. The final withdrawal and outbound burn used the fresh payout identity. |
+| Destination mint idempotence | PASS / LIVE PENDING | Browser and server check EVM `MessageTransmitter.usedNonces(bytes32)` before relaying; an already-consumed nonce is treated as settled. No new destination transaction was submitted. |
 | Production build | PASS | `npm run build`; existing `@stellar/freighter-api` deprecation warning only |
 | Browser prover packaging | PASS | Pinned `@aztec/bb.js` browser assets copied to `frontend/public/confidential-bb/`; COOP/COEP headers configured |
 | Diff hygiene | PASS | `git diff --check` |
@@ -30,7 +84,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Freighter Stellar Testnet connection | BROWSER-VERIFIED for the reported sequence | `walletPersistence.ts`; real Alice and Bob G addresses were used for the live confidential operations |
 | Confidential identity creation | IMPLEMENTED BUT UNVERIFIED | `confidentialWallet.ts`; a browser-generated root is encrypted with AES-GCM/PBKDF2 before storage |
 | Identity recovery | BROWSER-VERIFIED for Alice and Bob | Original identities recovered independently; incorrect passphrase rejected and correct passphrase unlocked the existing identity. Registered-account recovery still stages and verifies before persistence |
-| Allowlist and registration | IMPLEMENTED BUT UNVERIFIED | Reads the deployed allowlist; passkey onboarding now verifies the stored C-account deployment and calls fixed server-side `allow(C, manager)` admission when the existing manager secret is configured. Confidential registration still requires the user's passkey authorization. |
+| Permissionless token configuration and registration | CONFIGURATION REAL AND VERIFIED / REGISTRATION UNVERIFIED | The deployed token reads `policy: null` with `sac_passthrough: true` after transaction `502308237385e8a7f8ff8d7ca43b85d974a3d2510a548f9c7b24dfa05d2e1589` at ledger `6459059`; customer registration still requires the user's passkey or Freighter authorization and remains to be run for the new C account. |
 | Public USDC balance | BROWSER-VERIFIED for the reported sequence | Final Horizon reads: Alice `19.5200000`, Bob `0.1000000` |
 | Confidential state recovery | BROWSER-VERIFIED for the reported sequence | StateEngine recovery returned Alice `0.2300000`, Bob `0.1500000`, both receiving balances `0`, and commitment consistency at ledger `6453500`; persistence after reload remains pending |
 | Deposit + merge | PARTIAL | Bob's and Alice's merges are browser-observed and chain-confirmed; the browser deposit path remains pending |
@@ -39,7 +93,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Invalid proof rejection | IMPLEMENTED BUT UNVERIFIED in browser | Official prover verifies locally and refuses submission when verification is false; the prior Milestone 1 on-chain control remains separately recorded |
 | Duplicate/partial execution handling | IMPLEMENTED BUT UNVERIFIED | Each SDK invocation is awaited to confirmed status; no local balance is changed until refresh and commitment consistency succeed |
 | Simulator separation | SOURCE-VERIFIED; browser panel pending | Live confidential controls require Freighter + Live Testnet; legacy API routes now return sanitized HTTP 410 and never simulate/fabricate settlement |
-| External-wallet smart account | IMPLEMENTED BUT UNVERIFIED LIVE | Official kit deployment/connect/execute adapter, SDK17 relayer boundary, safe retry, fee-only relayer and fixed admission route are wired; the existing manager secret is not configured, so no admission transaction or live C-account authorization has been run |
+| External-wallet smart account | IMPLEMENTED BUT UNVERIFIED LIVE | Official kit deployment/connect/execute adapter, SDK17 relayer boundary, safe retry and fee-only relayer are wired; permissionless token configuration is verified, but live C-account authorization and registration have not been run |
 
 ## Corrected product scope and cross-chain route matrix
 
@@ -49,8 +103,8 @@ Tacenda is a cross-chain privacy application with Stellar confidential settlemen
 | --- | --- | --- |
 | Base Sepolia → Stellar CCTP → confidential vault | IMPLEMENTED BUT UNVERIFIED | Browser code constructs approval, `depositForBurn` with Stellar `CctpForwarder` hook, Iris polling, forwarder mint and separate confidential deposit. Requires manual wallet authorization, Testnet USDC/native gas and stage-by-stage reconciliation. |
 | Arbitrum Sepolia → Stellar CCTP → confidential vault | IMPLEMENTED BUT UNVERIFIED | Same as Base, with Arbitrum domain/token constants. |
-| Confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Withdraws from Stellar, burns through CCTP, waits for attestation and calls destination `receiveMessage`; destination gas and a valid merchant EVM address are required. |
-| Fragmented funding | IMPLEMENTED BUT UNVERIFIED | Reuses smallest-fragment-first planning and never mutates live balances locally; partial failures still need manual recovery evidence. |
+| Confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Withdraws from Stellar, burns through CCTP, waits for attestation and uses the application gas relayer for open destination `receiveMessage`; a valid merchant EVM address and funded destination relayer are required. |
+| Fragmented funding | REAL AND VERIFIED — one execution | The final payment used smallest-fragment-first planning with a strict `5%` ceiling and adaptive increase disabled. Three-run repeatability and partial-failure coverage remain open. |
 | Stellar muxed invoice receive | UNSUPPORTED | Current preview does not create a genuine validated `W...` muxed contract address or an invoice deposit transaction. |
 | Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy-boundary explanation exist; transaction-specific selective disclosure is not wired. |
 
@@ -181,13 +235,15 @@ No row below is marked passed until it has a browser-observed result with a real
 | 6. Reload/event recovery | Clear runtime state, unlock encrypted identity, replay events, commitment consistency = true | PENDING — correct unlock was observed, persistence after reload remains to be recorded |
 | 7. Invalid amount/address | No transaction and sanitized validation error | NOT RUN in browser; source validation is implemented |
 | 8. Insufficient public/confidential funds | No transaction and no UI balance mutation | NOT RUN in browser; preflight checks are implemented |
-| 9. Unauthorized/disallowed account | No transaction and allowlist error | NOT RUN in browser; allowlist preflight is implemented |
+| 9. Unauthorized account | No transaction and protocol authorization error | NOT RUN in browser; the retired per-account allowlist preflight is no longer part of the live path |
 | 10. Duplicate retry | Same confirmed result is not replayed as a new UI settlement | NOT RUN in browser; 1B wallet refresh is confirmation-based |
 | 11. Simulator separation | No request to `/api/pay` or relayer endpoints | SOURCE PASS; browser network-panel confirmation remains outstanding |
 
 The constitution requires at least three independent successful frontend executions (four preferred), varying amounts and conditions. The current evidence is one chained browser execution and does not satisfy that repeatability gate.
 
 ## CCTP manual verification gate
+
+**SOURCE PASS / LIVE AUTHORIZATION NOT RUN.** Focused checks verify that new Base/Arbitrum inbound payments select Fast Transfer when Circle quotes it and otherwise use Standard, while Stellar outbound remains Standard. The public Stellar `mint_and_forward` call is submitted through the existing fee-only relayer with `auth: []`; confidential proof operations and Stellar outbound burn/allowance remain wallet-authorized, while the open destination `receiveMessage` call is submitted by `/api/relayer/cctp-destination` after message/merchant validation and a native-gas check. A manual Testnet payment is still required to prove the full route and reconcile every hash.
 
 ## External-wallet onboarding gate
 
@@ -199,11 +255,11 @@ The constitution requires at least three independent successful frontend executi
 4. The active contract link resolves to the deployed Confidential USDC token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`.
 5. Dust-Sweep preferences persist after reload. Test a strict 25% ceiling, then enable adaptive mode and confirm any increase is exactly 5 percentage points at a time and never exceeds 100%.
 
-Record the relayer stage and any returned Testnet transaction hash. The browser now reads the complete C address and creation hash from the official kit deployment record. After the existing allowlist manager secret is configured server-side, **Create & register** will verify that deployment, admit only that exact C address and then stop for the user's manual passkey authorization of confidential registration. Until that secret is configured, expect the fixed admission-service configuration error; do not substitute the fee sponsor or submit an allowlist transaction manually.
+Record the relayer stage and any returned Testnet transaction hash. The browser reads the complete C address and creation hash from the official kit deployment record. Michael can now use the already connected passkey session, open Vault, click **Create & register**, and approve the manual passkey authorization for confidential identity registration. No administrator admission or allowlist secret is required.
 
 For privacy verification, record that the EVM funding address, CCTP burn, C-account recipient, timing and amounts remain correlatable. Passkeys do not provide unlinkability. A separate, independently funded EVM source address is the smallest supported operational separation from Michael's primary wallet; do not claim that separation was performed unless it is actually used.
 
-No transaction is required to run the automated checks. A future manual route test must use Testnet only and require the user to approve every wallet request. Record source wallet/chain, exact USDC contract, source approval hash, burn hash, Circle attestation, Stellar forwarder/mint hash, confidential deposit hash, withdrawal/burn hash, destination `receiveMessage` hash, ledgers, actual fees and final balances. Stop and recover explicitly after any partial stage; do not show a completed payment after only a burn or only a Stellar arrival. Native gas and USDC must come from free Testnet sources if the user separately authorizes that activity. Never paste wallet seeds, private keys or recovery roots into the app issue log or chat.
+No transaction is required to run the automated checks. Before a future manual route test, configure and fund the dedicated destination relayer with free Testnet native gas; the customer still must approve each source and Stellar wallet request, but no destination EVM wallet prompt should occur. Record source wallet/chain, exact USDC contract, source approval hash, burn hash, Circle attestation, Stellar forwarder/mint hash, confidential deposit hash, withdrawal/burn hash, destination `receiveMessage` hash, ledgers, actual fees and final balances. Stop and recover explicitly after any partial stage; do not show a completed payment after only a burn or only a Stellar arrival. Native gas and USDC must come from free Testnet sources if the user separately authorizes that activity. Never paste wallet seeds, private keys or recovery roots into the app issue log or chat.
 
 ## Manual continuation instructions
 
