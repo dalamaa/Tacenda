@@ -33,7 +33,12 @@ export const SPP_USDC_DECIMALS = 7;
 // transaction in the deployed Testnet pool.
 export const SPP_USDC_POOL_FEE_UNITS = 1000n;
 export const SPP_USDC_POOL_FEE_UNITS6 = SPP_USDC_POOL_FEE_UNITS / 10n;
-export const SPP_USDC_POOL_CONTRACT_ID = process.env.NEXT_PUBLIC_SPP_USDC_POOL_CONTRACT_ID || "";
+// This is public Testnet deployment configuration, not a credential. Keep the
+// environment override for deployment flexibility, while retaining the
+// verified manifest pool when Vercel has no public env injection configured.
+export const VERIFIED_SPP_USDC_POOL_CONTRACT_ID = "CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX";
+export const SPP_USDC_POOL_CONTRACT_ID =
+  process.env.NEXT_PUBLIC_SPP_USDC_POOL_CONTRACT_ID || VERIFIED_SPP_USDC_POOL_CONTRACT_ID;
 export const SPP_BOOTNODE_URL = process.env.NEXT_PUBLIC_SPP_BOOTNODE_URL || "";
 export const SPP_USDC_ASSET_CONFIGURATION = {
   kind: "classic" as const,
