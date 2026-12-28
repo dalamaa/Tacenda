@@ -54,6 +54,7 @@ import {
   registerSppPublicKeys,
   SPP_USDC_POOL_CONTRACT_ID,
   SPP_USDC_POOL_FEE_UNITS6,
+  type SppVaultAccess,
   type SppRuntime,
 } from "@/lib/spp";
 import { NetworkMode, PocketSource, WalletSession } from "@/lib/types";
@@ -70,6 +71,7 @@ interface SpendPrivatelyTabProps {
   vaultBalanceUsdc: number;
   session: WalletSession;
   confidentialRuntime: ConfidentialRuntime | null;
+  sppVaultAccess: SppVaultAccess | null;
   onOpenWalletPicker: () => void;
   onOpenVault: () => void;
   networkMode: NetworkMode;
@@ -243,6 +245,12 @@ function formatUnits6(units: bigint): string {
   return `${whole}.${fraction}`;
 }
 
+function formatUnits7(units: bigint): string {
+  const whole = units / 10_000_000n;
+  const fraction = (units % 10_000_000n).toString().padStart(7, "0");
+  return `${whole}.${fraction}`;
+}
+
 function pocketBalanceDisplay(source: PocketSource): string {
   return source.balanceUnits && /^\d+$/.test(source.balanceUnits)
     ? formatUnits6(BigInt(source.balanceUnits))
@@ -386,11 +394,15 @@ export function SpendPrivatelyTab({
   vaultBalanceUsdc,
   session,
   confidentialRuntime,
+  sppVaultAccess,
   onOpenWalletPicker,
   onOpenVault,
   networkMode,
   onRefreshPortfolio,
 }: SpendPrivatelyTabProps) {
+  const sppEnabled = Boolean(SPP_USDC_POOL_CONTRACT_ID);
+  const privateVaultReady = sppEnabled ? Boolean(sppVaultAccess) : Boolean(confidentialRuntime);
+  const privateVaultPassphrase = sppVaultAccess?.passphrase || confidentialRuntime?.passphrase || null;
   const [destinationChain, setDestinationChain] = useState<DestinationChain>("base");
   const [merchantAddress, setMerchantAddress] = useState("");
   const [checkoutAmount, setCheckoutAmount] = useState("0.10");
@@ -615,7 +627,6 @@ export function SpendPrivatelyTab({
   const requiredSettlementUnits = validTargetUnits !== null && destinationBps !== null
     ? grossUpForBps(validTargetUnits, destinationBps)
     : validTargetUnits;
-  const sppEnabled = Boolean(SPP_USDC_POOL_CONTRACT_ID);
   // The SPP deposit sends its fee on top of the note amount, while the
   // withdrawal pays its fee out of the notes it spends. Dust-Sweep covers the
   // deposit fee in fixedFeesByChain; reserve the second fee in the private
@@ -717,17 +728,17 @@ export function SpendPrivatelyTab({
       feeBps: String(source.feeBps),
     })),
   });
-  const needsVaultSetup = !confidentialRuntime;
+  const needsVaultSetup = !privateVaultReady;
   const sppSetupNeeded = Boolean(SPP_USDC_POOL_CONTRACT_ID) && !hasCurrentSppSetup();
 
   const downloadSppIdentityBackup = async (): Promise<void> => {
-    if (!confidentialRuntime) throw new Error("Unlock the Vault before creating the encrypted SPP backup.");
+    if (!privateVaultPassphrase) throw new Error("Unlock the SPP Vault before creating the encrypted SPP backup.");
     const binding = freshPayoutIdentityBinding();
     if (!binding) throw new Error("The fresh SPP payout identity is not available for backup.");
-    const fundingIdentity = await unlockFundingIdentity(confidentialRuntime.passphrase);
-    const payoutIdentity = await unlockFreshPayoutIdentity(confidentialRuntime.passphrase, binding);
-    const backup = await createSppIdentityBackup(fundingIdentity, payoutIdentity, confidentialRuntime.passphrase);
-    const verified = await verifySppIdentityBackup(backup, confidentialRuntime.passphrase);
+    const fundingIdentity = await unlockFundingIdentity(privateVaultPassphrase);
+    const payoutIdentity = await unlockFreshPayoutIdentity(privateVaultPassphrase, binding);
+    const backup = await createSppIdentityBackup(fundingIdentity, payoutIdentity, privateVaultPassphrase);
+    const verified = await verifySppIdentityBackup(backup, privateVaultPassphrase);
     if (verified.fundingAddress !== fundingIdentity.address || verified.payoutAddress !== payoutIdentity.address) {
       throw new Error("The encrypted SPP backup verification did not preserve both public addresses.");
     }
@@ -743,9 +754,9 @@ export function SpendPrivatelyTab({
   };
 
   const restoreSppBackupFile = async (file: File): Promise<void> => {
-    if (!confidentialRuntime) throw new Error("Unlock the Vault before restoring the encrypted SPP backup.");
+    if (!privateVaultPassphrase) throw new Error("Unlock the SPP Vault before restoring the encrypted SPP backup.");
     const backup = await file.text();
-    const verified = await restoreSppIdentityBackup(backup, confidentialRuntime.passphrase);
+    const verified = await restoreSppIdentityBackup(backup, privateVaultPassphrase);
     setPayStep(`Encrypted SPP backup restored for funding ${verified.fundingAddress} and payout ${verified.payoutAddress}. Verify setup before funding.`);
   };
 
@@ -764,7 +775,7 @@ export function SpendPrivatelyTab({
     runtime: SppRuntime;
     backup: string;
   }> => {
-    if (!confidentialRuntime) throw new Error("Open Vault and unlock the verified confidential identity first.");
+    if (!privateVaultPassphrase) throw new Error("Open the SPP Vault and unlock the verified primary identity first.");
     if (!SPP_USDC_POOL_CONTRACT_ID) throw new Error("The approved Testnet SPP USDC pool is not configured.");
     const allowCreate = options.allowCreate ?? true;
     if (!allowCreate && (!hasFundingIdentity() || (!options.legacyRecovery && !hasFreshPayoutIdentity()) || (options.legacyRecovery && !hasPayoutIdentity()))) {
@@ -772,17 +783,17 @@ export function SpendPrivatelyTab({
     }
     setPayStep("Preparing independent encrypted SPP identities…");
     const fundingIdentity = await loadOrCreateFundingIdentity({
-      passphrase: confidentialRuntime.passphrase,
+      passphrase: privateVaultPassphrase,
       mode: hasFundingIdentity() ? "unlock" : "create",
     });
     const payoutIdentity = options.legacyRecovery
       ? await loadOrCreatePayoutIdentity({
-          passphrase: confidentialRuntime.passphrase,
+          passphrase: privateVaultPassphrase,
           mode: "unlock",
         })
       : options.payoutBinding
-        ? await unlockFreshPayoutIdentity(confidentialRuntime.passphrase, options.payoutBinding)
-        : await loadOrCreateFreshPayoutIdentity(confidentialRuntime.passphrase);
+        ? await unlockFreshPayoutIdentity(privateVaultPassphrase, options.payoutBinding)
+        : await loadOrCreateFreshPayoutIdentity(privateVaultPassphrase);
     if (fundingIdentity.address === payoutIdentity.address) {
       throw new Error("The internal SPP funding and payout identities must be different Stellar accounts.");
     }
@@ -792,15 +803,15 @@ export function SpendPrivatelyTab({
     const runtime = await openSppRuntime({
       identity: fundingIdentity,
       payoutIdentity,
-      passphrase: confidentialRuntime.passphrase,
+      passphrase: privateVaultPassphrase,
       poolContract: SPP_USDC_POOL_CONTRACT_ID,
     });
     if (runtime.registrationRequired) {
       setPayStep("Registering the internal SPP privacy identity on Testnet…");
       await registerSppPublicKeys(runtime);
     }
-    const backup = await createSppIdentityBackup(fundingIdentity, payoutIdentity, confidentialRuntime.passphrase);
-    const verifiedBackup = await verifySppIdentityBackup(backup, confidentialRuntime.passphrase);
+    const backup = await createSppIdentityBackup(fundingIdentity, payoutIdentity, privateVaultPassphrase);
+    const verifiedBackup = await verifySppIdentityBackup(backup, privateVaultPassphrase);
     if (verifiedBackup.fundingAddress !== fundingIdentity.address || verifiedBackup.payoutAddress !== payoutIdentity.address) {
       throw new Error("The encrypted SPP identity backup did not restore the exact funding and payout addresses.");
     }
@@ -808,7 +819,7 @@ export function SpendPrivatelyTab({
   };
 
   const handlePrepareIdentities = async (): Promise<void> => {
-    if (!confidentialRuntime) {
+    if (!privateVaultReady) {
       setPreparationError("Unlock the existing Vault before preparing private payment identities.");
       return;
     }
@@ -855,7 +866,7 @@ export function SpendPrivatelyTab({
   };
 
   const handleConfirmReadiness = (): void => {
-    if (!confidentialRuntime) {
+    if (!privateVaultReady) {
       setPreparationError("Unlock the existing Vault before confirming readiness.");
       return;
     }
@@ -908,12 +919,12 @@ export function SpendPrivatelyTab({
       return;
     }
     setReviewedPlanFingerprint(planFingerprint);
-    setDialogMode(!confidentialRuntime || sppSetupNeeded ? "prepare" : "review");
+    setDialogMode(!privateVaultReady || sppSetupNeeded ? "prepare" : "review");
   };
 
   const runPayment = async (initial: ActivePaymentState): Promise<void> => {
-    if (!confidentialRuntime) {
-      setPayError("Open Vault and unlock the verified confidential identity before resuming this payment.");
+    if (!privateVaultReady) {
+      setPayError("Open the SPP Vault and unlock the verified primary identity before resuming this payment.");
       return;
     }
     let working = initial;
@@ -1010,7 +1021,7 @@ export function SpendPrivatelyTab({
                 sourceChain: pending.sourceChain as "base" | "arbitrum",
                 sourceId: pending.sourceId,
                 amountUsdc: pending.amountUsdc,
-                runtime: confidentialRuntime,
+                runtime: confidentialRuntime!,
                 resumeSourceTxHash: pending.sourceTxHash,
                 onProgress: progress,
                 onSourceBurn: sourceBurn,
@@ -1033,7 +1044,7 @@ export function SpendPrivatelyTab({
                 sourceId: pending.sourceId,
                 merchantAddress: working.merchantAddress,
                 amountUsdc: working.amountUsdc,
-                runtime: confidentialRuntime,
+                runtime: confidentialRuntime!,
                 resumeSourceTxHash: pending.sourceTxHash,
                 onProgress: progress,
                 onSourceBurn: sourceBurn,
@@ -1066,7 +1077,7 @@ export function SpendPrivatelyTab({
               approvedMaximumGrossAmountUsdc: source.utilizationCapUsdc,
               approvedBalanceUnits6: source.balanceUnits6,
               approvedFeeBps: source.feeBps,
-              runtime: confidentialRuntime,
+              runtime: confidentialRuntime!,
               onProgress: progress,
               onSourceBurn: sourceBurn,
             });
@@ -1091,7 +1102,7 @@ export function SpendPrivatelyTab({
               sourceId: "merchant-settlement",
               merchantAddress: working.merchantAddress,
               amountUsdc: working.amountUsdc,
-              runtime: confidentialRuntime,
+              runtime: confidentialRuntime!,
               resumeWithdrawalTxHash: working.outboundWithdrawalTxHash,
               onProgress: progress,
               onSourceBurn: sourceBurn,
@@ -1156,8 +1167,8 @@ export function SpendPrivatelyTab({
       setDialogMode("review");
       return;
     }
-    if (!confidentialRuntime) {
-      setPayError("Open Vault and unlock the existing confidential identity before authorizing customer funding.");
+    if (!privateVaultReady) {
+      setPayError("Open the SPP Vault and unlock the existing primary identity before authorizing customer funding.");
       return;
     }
     if (SPP_USDC_POOL_CONTRACT_ID && !hasCurrentSppSetup()) {
@@ -1245,8 +1256,8 @@ export function SpendPrivatelyTab({
       setPayError("An existing CCTP payment is already pending. Resume it below; no new burn will be submitted.");
       return;
     }
-    if (!confidentialRuntime) {
-      setPayError("Open Vault and unlock the existing confidential identity before recovering this payment.");
+    if (!privateVaultReady) {
+      setPayError("Open the SPP Vault and unlock the existing primary identity before recovering this payment.");
       return;
     }
     if (!addressLooksValid(merchantAddress)) {
@@ -1257,9 +1268,9 @@ export function SpendPrivatelyTab({
     try {
       const expectedStellarRecipient = SPP_USDC_POOL_CONTRACT_ID
         ? hasFundingIdentity()
-          ? (await unlockFundingIdentity(confidentialRuntime.passphrase)).address
+          ? (await unlockFundingIdentity(privateVaultPassphrase!)).address
           : (() => { throw new Error("The saved SPP funding identity is unavailable on this origin; recovery stopped without creating a replacement identity."); })()
-        : confidentialRuntime.address;
+        : confidentialRuntime!.address;
       const verified = await recoverCctpInboundBurn({
         sourceChain: recoverySourceChain,
         sourceTxHash: recoveryHash.trim(),
@@ -1344,7 +1355,7 @@ export function SpendPrivatelyTab({
   const completedPayment = activePayment?.completedAt ? activePayment : null;
   const historyWithoutCurrent = paymentHistory.filter((item) => !completedPayment || paymentHistoryKey(item) !== paymentHistoryKey(completedPayment));
   const identityIntegrityReady = backupIntegrityVerified || hasCurrentSppSetup();
-  const preparationComplete = Boolean(confidentialRuntime) && (!sppEnabled || (!sppSetupNeeded && identityIntegrityReady));
+  const preparationComplete = privateVaultReady && (!sppEnabled || (!sppSetupNeeded && identityIntegrityReady));
   const activeStatus = activeProgress?.stage === "failed"
     ? { label: "Payment needs recovery", tone: "amber" as const }
     : activeProgress?.requiresWalletAuthorization
@@ -1382,18 +1393,30 @@ export function SpendPrivatelyTab({
               <div className="mt-4 space-y-2.5">
                 <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
                   <div><div className="text-xs font-medium text-white">Unlock existing Vault</div><div className="mt-0.5 text-[11px] text-slate-500">Use the saved confidential identity and current passphrase</div></div>
-                  {confidentialRuntime ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={openVaultForPreparation} className="min-h-[36px] rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20">Open Vault</button>}
+                  {privateVaultReady ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={openVaultForPreparation} className="min-h-[36px] rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20">Open SPP Vault</button>}
                 </div>
                 {sppEnabled && <>
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
                     <div><div className="text-xs font-medium text-white">Prepare private payment identities</div><div className="mt-0.5 text-[11px] text-slate-500">Reuse the funding identity and create the required fresh payout identity</div></div>
-                    {!sppSetupNeeded ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={() => void handlePrepareIdentities()} disabled={!confidentialRuntime || preparationBusy || sppBackupBusy} className="min-h-[36px] rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-40">{preparationBusy ? "Preparing…" : "Prepare identities"}</button>}
+                    {!sppSetupNeeded ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={() => void handlePrepareIdentities()} disabled={!privateVaultReady || preparationBusy || sppBackupBusy} className="min-h-[36px] rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-40">{preparationBusy ? "Preparing…" : "Prepare identities"}</button>}
                   </div>
                   {!sppSetupNeeded && freshPayoutIdentityBinding() && <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/[0.04] px-3 py-2 text-[10px] text-slate-400">Fresh payout identity bound: <span className="font-mono text-emerald-200">{shortAddress(freshPayoutIdentityBinding()!.address)}</span><span className="ml-1 text-slate-500">(independent from the reused funding identity)</span></div>}
                   <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
                     <div className="flex items-center justify-between gap-3"><div><div className="text-xs font-medium text-white">Verify encrypted recovery records</div><div className="mt-0.5 text-[11px] text-slate-500">Local integrity and address binding are checked automatically; export is optional disaster recovery.</div></div>{identityIntegrityReady ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Integrity verified</span> : <span className="text-[11px] text-slate-500">Prepare identities first</span>}</div>
-                    <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => void handleDownloadBackup()} disabled={!confidentialRuntime || sppSetupNeeded || preparationBusy || sppBackupBusy} className="min-h-[32px] rounded-md border border-emerald-400/40 bg-emerald-400/10 px-2.5 text-[10px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40">{sppBackupBusy ? "Verifying…" : backupDownloaded ? "Backup downloaded" : "Download backup"}</button><label className="inline-flex min-h-[32px] cursor-pointer items-center rounded-md border border-white/[0.1] px-2.5 text-[10px] font-medium text-slate-300 transition-colors hover:bg-white/[0.04] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40">Restore backup<input type="file" accept="application/json,.json" className="sr-only" disabled={!confidentialRuntime || sppSetupNeeded || preparationBusy || sppBackupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; if (file) void handleRestoreBackup(file); }} /></label></div>
+                    <div className="mt-2 flex flex-wrap items-center gap-2"><button type="button" onClick={() => void handleDownloadBackup()} disabled={!privateVaultReady || sppSetupNeeded || preparationBusy || sppBackupBusy} className="min-h-[32px] rounded-md border border-emerald-400/40 bg-emerald-400/10 px-2.5 text-[10px] font-semibold text-emerald-100 transition-colors hover:bg-emerald-400/20 disabled:cursor-not-allowed disabled:opacity-40">{sppBackupBusy ? "Verifying…" : backupDownloaded ? "Backup downloaded" : "Download backup"}</button><label className="inline-flex min-h-[32px] cursor-pointer items-center rounded-md border border-white/[0.1] px-2.5 text-[10px] font-medium text-slate-300 transition-colors hover:bg-white/[0.04] has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40">Restore backup<input type="file" accept="application/json,.json" className="sr-only" disabled={!privateVaultReady || sppSetupNeeded || preparationBusy || sppBackupBusy} onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; if (file) void handleRestoreBackup(file); }} /></label></div>
                   </div>
+                  {sppVaultAccess && <details className="rounded-lg border border-sky-500/15 bg-sky-500/[0.03] px-3 py-2.5">
+                    <summary className="cursor-pointer text-[11px] font-medium text-slate-300">Private note candidates for this payment</summary>
+                    <p className="mt-2 text-[10px] leading-4 text-slate-500">
+                      Live SPP balance: <span className="font-mono text-slate-300">{formatUnits7(sppVaultAccess.balanceUnits7)} USDC</span> across {sppVaultAccess.noteCount} synchronized notes. This is a read-only candidate snapshot; the SDK chooses exact withdrawal inputs only when the payment is authorized, and no withdrawal has been submitted.
+                    </p>
+                    <div className="mt-2 space-y-1">
+                      {sppVaultAccess.notes
+                        .filter((note) => !note.pending && !note.spent && note.amount > 0n)
+                        .sort((left, right) => left.amount < right.amount ? -1 : left.amount > right.amount ? 1 : 0)
+                        .map((note) => <div key={`${note.id}-${note.leafIndex}`} className="flex items-center justify-between gap-3 font-mono text-[10px] text-slate-400"><span>leaf {note.leafIndex} · ledger {note.createdAtLedger}</span><span className="tabular-nums text-slate-200">{formatUnits7(note.amount)} USDC</span></div>)}
+                    </div>
+                  </details>}
                 </>}
                 {preparationError && <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-5 text-amber-100">{preparationError}</div>}
                 <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3"><span className="text-[11px] text-slate-500">Preparation never submits customer USDC</span><button type="button" onClick={handleConfirmReadiness} disabled={!preparationComplete || preparationBusy || sppBackupBusy} className="min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-40">Confirm readiness</button></div>
@@ -1448,9 +1471,9 @@ export function SpendPrivatelyTab({
 
           <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-300"><span className="flex items-center gap-2"><Info className="h-3.5 w-3.5 text-slate-500" />Advanced route details</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary><div className="mt-3 space-y-1.5 text-[11px] leading-5 text-slate-400"><p>External sources burn native USDC on Base or Arbitrum, wait for Circle attestation, forward to the verified Stellar account, and deposit into the confidential vault before settlement.</p><p>Private note required: <span className="font-mono text-slate-200">${requiredConfidentialUsdc.toFixed(6)} USDC</span>. Planned SPP fees: <span className="font-mono text-slate-200">${(plannedSppDepositFees + plannedSppWithdrawalFee).toFixed(6)} USDC</span>.</p><p>Final settlement burns public Stellar USDC and submits the attested mint on the merchant’s selected EVM chain. Timing and amounts remain publicly observable and may correlate the payment graph.</p><p>The official passkey adapter is wired for Testnet account authorization and fee-only relaying. Solana, BNB and USDT remain unsupported.</p></div></details>
 
-          {!unresolvedPayment && !completedPayment && <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-300"><span>Recover a confirmed payment</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary><div className="mt-3"><p className="text-[11px] leading-5 text-slate-500">Read-only verification checks the source receipt, Circle message, Stellar recipient, amount, nonce and on-chain nonce usage. It never repeats the burn.</p><div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]"><select value={recoverySourceChain} onChange={(event) => setRecoverySourceChain(event.target.value as "base" | "arbitrum")} aria-label="Confirmed burn source chain" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-xs text-white outline-none focus:border-amber-400/60"><option value="base">Base Sepolia</option><option value="arbitrum">Arbitrum Sepolia</option></select><input value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} placeholder="0x confirmed burn transaction hash" aria-label="Confirmed CCTP burn transaction hash" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 font-mono text-[11px] text-white outline-none focus:border-amber-400/60" /></div><button type="button" onClick={() => void handleRecoverConfirmedBurn()} disabled={recoveryBusy || !confidentialRuntime} className="mt-2 min-h-[40px] rounded-lg border border-amber-300/40 bg-amber-300/10 px-3 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50">{recoveryBusy ? "Verifying existing burn…" : "Verify and recover (read-only)"}</button></div></details>}
+          {!unresolvedPayment && !completedPayment && <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-300"><span>Recover a confirmed payment</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary><div className="mt-3"><p className="text-[11px] leading-5 text-slate-500">Read-only verification checks the source receipt, Circle message, Stellar recipient, amount, nonce and on-chain nonce usage. It never repeats the burn.</p><div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]"><select value={recoverySourceChain} onChange={(event) => setRecoverySourceChain(event.target.value as "base" | "arbitrum")} aria-label="Confirmed burn source chain" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-xs text-white outline-none focus:border-amber-400/60"><option value="base">Base Sepolia</option><option value="arbitrum">Arbitrum Sepolia</option></select><input value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} placeholder="0x confirmed burn transaction hash" aria-label="Confirmed CCTP burn transaction hash" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 font-mono text-[11px] text-white outline-none focus:border-amber-400/60" /></div><button type="button" onClick={() => void handleRecoverConfirmedBurn()} disabled={recoveryBusy || !privateVaultReady} className="mt-2 min-h-[40px] rounded-lg border border-amber-300/40 bg-amber-300/10 px-3 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50">{recoveryBusy ? "Verifying existing burn…" : "Verify and recover (read-only)"}</button></div></details>}
 
-          {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(now - activePayment.startedAt)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={() => void runPayment(activePayment)} disabled={paying || !confidentialRuntime} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{paying ? "Resuming existing payment…" : "Resume existing payment (no new burn)"}</button></section>}
+          {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(now - activePayment.startedAt)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={() => void runPayment(activePayment)} disabled={paying || !privateVaultReady} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{paying ? "Resuming existing payment…" : "Resume existing payment (no new burn)"}</button></section>}
 
           {completedPayment && <section className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.05] p-3"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-xs font-semibold text-emerald-100"><CircleCheck className="h-4 w-4 text-emerald-300" />Payment settled</div><span className="font-mono text-[10px] text-slate-400">{completedPayment.completedAt ? new Date(completedPayment.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div><div className="mt-2 grid gap-1 text-[11px] text-slate-300 sm:grid-cols-3"><span>Amount <strong className="ml-1 font-mono text-white">{completedPayment.amountUsdc} USDC</strong></span><span>Destination <strong className="ml-1 font-medium text-white">{CCTP_EVM_TESTNET_ROUTES[completedPayment.destinationChain].label}</strong></span><span>Receipt <strong className="ml-1 text-emerald-200">Confirmed</strong></span></div><details className="group mt-3 border-t border-emerald-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-emerald-100">Transaction details ({paymentTransactionDetails(completedPayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(completedPayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={handleNewPayment} className="mt-3 min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400">New payment</button></section>}
 
@@ -1458,7 +1481,7 @@ export function SpendPrivatelyTab({
           <button type="submit" disabled={paying || unresolvedPayment} className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{unresolvedPayment ? "Resume active payment below" : "Review payment"}<ArrowRight className="h-4 w-4" /></button>
         </form>
 
-        {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-4 lg:col-span-7 ${activeStatus.tone === "amber" ? "border-amber-500/30 bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(now - activePayment.startedAt)}</span></div><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <button type="button" onClick={() => void runPayment(activePayment)} disabled={paying || !confidentialRuntime} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{paying ? "Resuming existing payment…" : "Resume existing payment (no new burn)"}</button> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
+        {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-4 lg:col-span-7 ${activeStatus.tone === "amber" ? "border-amber-500/[0.3] bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(now - activePayment.startedAt)}</span></div><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <button type="button" onClick={() => void runPayment(activePayment)} disabled={paying || !privateVaultReady} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{paying ? "Resuming existing payment…" : "Resume existing payment (no new burn)"}</button> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
 
         {completedPayment && <section className="space-y-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-4 lg:col-span-7"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-sm font-semibold text-emerald-100"><CircleCheck className="h-4 w-4 text-emerald-300" />Payment settled</div><span className="font-mono text-[10px] text-slate-400">{completedPayment.completedAt ? new Date(completedPayment.completedAt).toLocaleString() : ""}</span></div><div className="grid gap-1 text-[11px] text-slate-300 sm:grid-cols-3"><span>Recipient amount <strong className="ml-1 font-mono text-white">{completedPayment.amountUsdc} USDC</strong></span><span>Destination <strong className="ml-1 font-medium text-white">{CCTP_EVM_TESTNET_ROUTES[completedPayment.destinationChain].label}</strong></span><span>Recipient <strong className="ml-1 font-mono text-white">{shortAddress(completedPayment.merchantAddress)}</strong></span></div>{completedSourceRows.length > 0 && <div className="rounded-lg border border-emerald-500/15 bg-[#090A0D] p-3"><div className="mb-2 text-[11px] font-medium text-emerald-100">Executed source snapshot</div><div className="space-y-1.5 text-[11px] text-slate-300">{completedSourceRows.map((row) => <div key={row.label} className="flex justify-between gap-3"><span>{row.label}</span><span className="font-mono tabular-nums text-white">${row.gross.toFixed(6)} debit <span className="text-slate-500">· ${row.fee.toFixed(6)} CCTP fee</span></span></div>)}<div className="flex justify-between gap-3 border-t border-white/[0.08] pt-1.5"><span>Total source debit</span><span className="font-mono font-semibold tabular-nums text-white">${completedDebit.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>CCTP fees</span><span className="font-mono tabular-nums text-white">${completedCctpFees.toFixed(6)} USDC</span></div></div></div>}<details className="border-t border-emerald-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-emerald-100">Transaction details ({paymentTransactionDetails(completedPayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(completedPayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={handleNewPayment} className="min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98]">New payment</button></section>}
 

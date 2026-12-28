@@ -5,6 +5,8 @@ import initSpp, {
   Client as SdkClient,
   DisclosureRequest,
   Storage as SdkStorage,
+  configureTelemetry,
+  dump_recent_logs,
   verifySelectiveDisclosure,
   type Account,
   type CircuitLockInput,
@@ -12,6 +14,7 @@ import initSpp, {
   type ContractConfigInput,
   type PrivatePool,
   type Storage as SppStorage,
+  type UserNoteSummary,
   type WalletSigner,
 } from "stellar-private-payments";
 import { hash, Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
@@ -53,6 +56,7 @@ export interface SppWalletSigner extends WalletSigner { readonly address: string
 export interface SppRuntime {
   readonly client: SppClient;
   readonly storage: SppStorage;
+  readonly sessionId: string;
   readonly account: Account;
   /** Same note owner, but signed and sourced by the fresh payout identity. */
   readonly withdrawalAccount: Account;
@@ -66,6 +70,47 @@ export interface SppRuntime {
 }
 
 /**
+ * In-memory access to the user's existing SPP holdings. The passphrase is kept
+ * only for the current unlocked browser session so Pay Privately can reopen
+ * the same encrypted SPP route; it is never persisted or included in logs.
+ */
+export interface SppVaultAccess {
+  readonly passphrase: string;
+  readonly fundingIdentity: FundingIdentity;
+  readonly payoutIdentity: PayoutIdentity;
+  /** True only for the current prepared/active payment-bound payout record. */
+  readonly payoutIdentityIsFresh: boolean;
+  readonly runtime: SppRuntime;
+  readonly balanceUnits7: bigint;
+  readonly noteCount: number;
+  readonly notes: readonly SppNoteSnapshot[];
+  readonly synchronizedAt: number;
+}
+
+/**
+ * Plain data copied out of the SDK's WASM note handles. Keeping the handles
+ * inside the adapter means a refresh cannot leak one native object per note.
+ */
+export interface SppNoteSnapshot {
+  readonly amount: bigint;
+  readonly createdAtLedger: number;
+  readonly id: string;
+  readonly leafIndex: number;
+  readonly pending: boolean;
+  readonly poolContractId: string;
+  readonly spent: boolean;
+}
+
+export interface SppVaultSnapshot {
+  readonly balanceUnits7: bigint;
+  readonly notes: readonly SppNoteSnapshot[];
+  readonly unspentUnits7: bigint;
+  readonly pendingUnits7: bigint;
+  readonly spentUnits7: bigint;
+  readonly zeroValueCount: number;
+}
+
+/**
  * Receiving session: the independent G account signs the pool call, while the
  * existing primary identity remains the private-note owner. The receiving
  * signer is deliberately not asked to derive or register privacy keys.
@@ -73,6 +118,7 @@ export interface SppRuntime {
 export interface SppReceivingRuntime {
   readonly client: SppClient;
   readonly storage: SppStorage;
+  readonly sessionId: string;
   readonly account: Account;
   readonly pool: PrivatePool;
   readonly address: string;
@@ -98,8 +144,307 @@ let deploymentPromise: Promise<ContractConfigInput> | null = null;
 let circuitLockPromise: Promise<CircuitLockInput> | null = null;
 let activeRuntime: SppRuntime | null = null;
 let activeReceivingRuntime: SppReceivingRuntime | null = null;
-let runtimeOpening: Promise<SppRuntime> | null = null;
+interface SppSession {
+  readonly id: string;
+  readonly client: SppClient;
+  readonly storage: SppStorage;
+}
+
+interface SppDiagnosticRecord {
+  at: string;
+  kind: string;
+  sessionId?: string;
+  operation?: string;
+  details?: Record<string, unknown>;
+}
+
+interface SppActiveOperation {
+  id: string;
+  operation: string;
+  startedAt: string;
+}
+
+interface SppGlobalLifecycleState {
+  nextSessionNumber: number;
+  nextOperationNumber?: number;
+  session?: SppSession;
+  opening?: Promise<SppSession>;
+  diagnosticsInstalled?: boolean;
+  telemetryConfigured?: boolean;
+  instrumentationStatus?: "inactive" | "initializing" | "active" | "failed";
+  instrumentationInitializedAt?: string;
+  firstSessionStartedAt?: string;
+  synchronizationMode?: "controlled-inline" | "background";
+  recentDiagnostics?: SppDiagnosticRecord[];
+  activeOperations?: SppActiveOperation[];
+}
+
+const SPP_GLOBAL_LIFECYCLE_KEY = "__tacendaSppLifecycleStateV1";
+const SPP_DIAGNOSTICS_KEY = "__tacendaSppDiagnosticsV1";
+const SPP_SDK_LOGS_KEY = "__tacendaSppSdkLogsV1";
+
+let activeSession: SppSession | null = null;
+let sessionOpening: Promise<SppSession> | null = null;
+let runtimeOpening: Promise<SppRuntime | SppReceivingRuntime> | null = null;
 let runtimeOpeningKey: string | null = null;
+const sppClientTails = new WeakMap<object, Promise<void>>();
+const sppSyncInFlight = new WeakMap<object, Promise<void>>();
+
+function globalSppLifecycleState(): SppGlobalLifecycleState {
+  if (typeof window === "undefined") throw new Error("SPP browser proving requires a browser context.");
+  const globalWindow = window as unknown as Record<string, unknown>;
+  const existing = globalWindow[SPP_GLOBAL_LIFECYCLE_KEY];
+  if (existing && typeof existing === "object") return existing as SppGlobalLifecycleState;
+  const state: SppGlobalLifecycleState = { nextSessionNumber: 1 };
+  globalWindow[SPP_GLOBAL_LIFECYCLE_KEY] = state;
+  return state;
+}
+
+function isAbortError(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" &&
+    ((error as { name?: unknown }).name === "AbortError" ||
+      String((error as { message?: unknown }).message || "").toLowerCase().includes("signal is aborted")));
+}
+
+function diagnosticError(error: unknown): Record<string, unknown> {
+  if (error instanceof Error) return { name: error.name, message: error.message, stack: error.stack };
+  return { value: String(error) };
+}
+
+function publishSppDiagnostics(state: SppGlobalLifecycleState): void {
+  if (typeof window === "undefined") return;
+  const globalWindow = window as unknown as Record<string, unknown>;
+  globalWindow[SPP_DIAGNOSTICS_KEY] = {
+    version: 1,
+    status: state.instrumentationStatus || "inactive",
+    instrumentationInitializedAt: state.instrumentationInitializedAt || null,
+    firstSessionStartedAt: state.firstSessionStartedAt || null,
+    listenerInstalled: state.diagnosticsInstalled === true,
+    sdkTelemetryConfigured: state.telemetryConfigured === true,
+    synchronizationMode: state.synchronizationMode || "controlled-inline",
+    sessionId: state.session?.id || null,
+    activeOperations: state.activeOperations || [],
+    recentDiagnostics: state.recentDiagnostics || [],
+  };
+}
+
+function publishSppSdkLogStatus(
+  status: "not-captured" | "capturing" | "captured" | "capture-failed",
+  details: Record<string, unknown> = {},
+): void {
+  if (typeof window === "undefined") return;
+  const globalWindow = window as unknown as Record<string, unknown>;
+  globalWindow[SPP_SDK_LOGS_KEY] = {
+    version: 1,
+    status,
+    ...details,
+  };
+}
+
+function sanitizeSppSdkLogs(logs: string): string {
+  return logs
+    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>")
+    .replace(/\b[GM][A-Z2-7]{55}\b/g, "<redacted-stellar-address>")
+    .replace(/\b[CW][A-Z2-7]{55}\b/g, "<redacted-stellar-contract>")
+    .replace(/((?:passphrase|private[ _-]?key|secret|seed|note(?:[ _-]?key|[ _-]?data)?)[^:\n]*:\s*)[^\s,}]+/gi, "$1<redacted>");
+}
+
+function initializeSppDiagnostics(): void {
+  if (typeof window === "undefined") return;
+  const state = globalSppLifecycleState();
+  state.instrumentationStatus ??= "inactive";
+  state.instrumentationInitializedAt ??= new Date().toISOString();
+  state.synchronizationMode ??= "controlled-inline";
+  state.activeOperations ??= [];
+  state.recentDiagnostics ??= [];
+  publishSppDiagnostics(state);
+  const globalWindow = window as unknown as Record<string, unknown>;
+  if (!globalWindow[SPP_SDK_LOGS_KEY]) {
+    publishSppSdkLogStatus("not-captured", {
+      capturedAt: null,
+      reason: "No SPP SDK log snapshot has been captured yet.",
+      logs: null,
+    });
+  }
+}
+
+function recordSppDiagnostic(
+  state: SppGlobalLifecycleState,
+  kind: string,
+  details: Record<string, unknown> = {},
+  sessionId?: string,
+  operation?: string,
+): void {
+  state.recentDiagnostics ??= [];
+  state.recentDiagnostics.push({
+    at: new Date().toISOString(),
+    kind,
+    ...(sessionId ? { sessionId } : {}),
+    ...(operation ? { operation } : {}),
+    details,
+  });
+  if (state.recentDiagnostics.length > 200) state.recentDiagnostics.splice(0, state.recentDiagnostics.length - 200);
+  publishSppDiagnostics(state);
+}
+
+function captureSppSdkLogs(state: SppGlobalLifecycleState, reason: string): void {
+  publishSppSdkLogStatus("capturing", { capturedAt: null, reason, logs: null });
+  void dump_recent_logs().then((logs) => {
+    const sanitizedLogs = sanitizeSppSdkLogs(logs);
+    publishSppSdkLogStatus("captured", { capturedAt: new Date().toISOString(), reason, logs: sanitizedLogs });
+    recordSppDiagnostic(state, "sdk-telemetry-captured", { reason, bytes: sanitizedLogs.length });
+  }).catch((error) => {
+    publishSppSdkLogStatus("capture-failed", { capturedAt: new Date().toISOString(), reason, error: diagnosticError(error), logs: null });
+    recordSppDiagnostic(state, "sdk-telemetry-capture-failed", { reason, error: diagnosticError(error) });
+  });
+}
+
+function configureSppTelemetry(state: SppGlobalLifecycleState): void {
+  if (state.telemetryConfigured) return;
+  try {
+    // Keep SDK diagnostics in its bounded ring buffer. Sensitive Tier-1 values
+    // remain disabled, and normal users do not receive a raw Rust log stream.
+    configureTelemetry({
+      level: "debug",
+      sink: "ringBuffer",
+      ringBufferBytes: 256 * 1024,
+      revealSensitive: false,
+    });
+    state.telemetryConfigured = true;
+    recordSppDiagnostic(state, "sdk-telemetry-configured", {
+      sink: "ringBuffer",
+      ringBufferBytes: 256 * 1024,
+      revealSensitive: false,
+    });
+  } catch (error) {
+    recordSppDiagnostic(state, "sdk-telemetry-configuration-failed", { error: diagnosticError(error) });
+  }
+}
+
+function installSppDiagnostics(state: SppGlobalLifecycleState): void {
+  if (state.diagnosticsInstalled || typeof window === "undefined") return;
+  state.diagnosticsInstalled = true;
+  state.activeOperations ??= [];
+  state.recentDiagnostics ??= [];
+  state.instrumentationStatus = state.instrumentationStatus === "active" ? "active" : "initializing";
+  publishSppDiagnostics(state);
+  window.addEventListener("unhandledrejection", (event) => {
+    if (!isAbortError(event.reason)) return;
+    const details = {
+      error: diagnosticError(event.reason),
+      activeOperations: state.activeOperations || [],
+      lastDiagnostics: (state.recentDiagnostics || []).slice(-8).map(({ at, kind, sessionId, operation }) => ({ at, kind, sessionId, operation })),
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+    };
+    recordSppDiagnostic(state, "unhandled-abort", details, state.session?.id, "unhandled asynchronous rejection");
+    // Diagnostic only: deliberately do not call preventDefault(). Genuine
+    // failures remain visible in development and production telemetry.
+    console.error("[Tacenda][SPP] unhandled abort diagnostic", {
+      sessionId: state.session?.id || "opening",
+      operation: "unhandled asynchronous rejection",
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+      error: diagnosticError(event.reason),
+      activeOperations: state.activeOperations || [],
+    });
+    captureSppSdkLogs(state, "unhandled-abort");
+  });
+  window.addEventListener("error", (event) => {
+    if (!isAbortError(event.error) && !isAbortError(event.message)) return;
+    const details = {
+      error: diagnosticError(event.error || event.message),
+      activeOperations: state.activeOperations || [],
+      lastDiagnostics: (state.recentDiagnostics || []).slice(-8).map(({ at, kind, sessionId, operation }) => ({ at, kind, sessionId, operation })),
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+    };
+    recordSppDiagnostic(state, "window-abort-error", details, state.session?.id, "window error");
+    // Diagnostic only: this listener does not hide the Next.js error overlay.
+    console.error("[Tacenda][SPP] runtime abort diagnostic", {
+      sessionId: state.session?.id || "opening",
+      operation: "window error",
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+      error: diagnosticError(event.error || event.message),
+      activeOperations: state.activeOperations || [],
+    });
+    captureSppSdkLogs(state, "window-abort-error");
+  });
+}
+
+async function runSppOperation<T>(session: SppSession, operation: string, work: () => Promise<T>): Promise<T> {
+  const lifecycle = globalSppLifecycleState();
+  lifecycle.nextOperationNumber = (lifecycle.nextOperationNumber || 0) + 1;
+  const operationId = `${session.id}-operation-${lifecycle.nextOperationNumber}`;
+  lifecycle.activeOperations ??= [];
+  lifecycle.activeOperations.push({ id: operationId, operation, startedAt: new Date().toISOString() });
+  recordSppDiagnostic(lifecycle, "operation-start", { operationId }, session.id, operation);
+  try {
+    const result = await work();
+    recordSppDiagnostic(lifecycle, "operation-complete", { operationId }, session.id, operation);
+    return result;
+  } catch (error) {
+    recordSppDiagnostic(lifecycle, "operation-failed", {
+      operationId,
+      abort: isAbortError(error),
+      error: diagnosticError(error),
+    }, session.id, operation);
+    console.error("[Tacenda][SPP] operation failed", {
+      sessionId: session.id,
+      operation,
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+      abort: isAbortError(error),
+      error: diagnosticError(error),
+    });
+    if (isAbortError(error)) {
+      throw new Error(`SPP ${operation} was cancelled before completion. No private settlement was submitted; retry the current stage.`, { cause: error });
+    }
+    throw error;
+  } finally {
+    lifecycle.activeOperations = (lifecycle.activeOperations || []).filter((entry) => entry.id !== operationId);
+    publishSppDiagnostics(lifecycle);
+  }
+}
+
+function sessionForClient(client: SppClient, sessionId: string): SppSession {
+  const lifecycle = globalSppLifecycleState();
+  const session = activeSession?.client === client
+    ? activeSession
+    : lifecycle.session?.client === client
+      ? lifecycle.session
+      : null;
+  if (!session || session.id !== sessionId) {
+    throw new Error("The SPP session changed before the operation completed; reopen the current route and retry.");
+  }
+  return session;
+}
+
+/**
+ * The SDK's inline SyncHandle starts a fresh catch-up for each caller and does
+ * not coalesce concurrent calls. Serialize all post-open calls made through
+ * this adapter on the shared client so a refresh cannot race a financial
+ * boundary or a runtime stop. This is an application boundary only; SDK errors
+ * still reject.
+ */
+function enqueueSppClientOperation<T>(
+  client: SppClient,
+  sessionId: string,
+  operation: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const previous = sppClientTails.get(client) || Promise.resolve();
+  const current = previous
+    .catch(() => undefined)
+    .then(() => runSppOperation(sessionForClient(client, sessionId), operation, work));
+  sppClientTails.set(client, current.then(() => undefined, () => undefined));
+  return current;
+}
+
+async function waitForSppClientIdle(client: SppClient): Promise<void> {
+  await (sppClientTails.get(client) || Promise.resolve());
+}
 
 function assertValidGAddress(address: string): void {
   if (!/^G[A-Z2-7]{55}$/.test(address)) {
@@ -182,30 +527,130 @@ async function openSppStorage(passphrase: string): Promise<SppStorage> {
   return storage;
 }
 
-async function disposeSppClient(
-  client: SppClient,
-  storage: SppStorage,
+function freeSppHandles(
   pool: PrivatePool | null,
   withdrawalPool: PrivatePool | null,
   fundingAccount: Account | null,
   withdrawalAccount: Account | null,
-): Promise<void> {
-  // The SDK owns native handles for the pool and accounts. Free those handles
-  // before disposing the client, then close OPFS last so no stale account or
-  // indexer handle can outlive the client/storage session.
-  try {
-    client.stopBackgroundSync();
-  } finally {
-    try {
-      pool?.free();
-      withdrawalPool?.free();
-      fundingAccount?.free();
-      withdrawalAccount?.free();
-      client.dispose();
-    } finally {
-      await storage.close();
-    }
+): void {
+  // Account and pool handles are owned by the individual route runtime. The
+  // Client/background-sync loop and its OPFS Storage are page-local shared
+  // resources and intentionally remain alive across route/account changes.
+  pool?.free();
+  withdrawalPool?.free();
+  fundingAccount?.free();
+  withdrawalAccount?.free();
+}
+
+/**
+ * Opens the SDK's page-local deployment session once. The upstream SDK's
+ * background indexer is an independently spawned task whose stop method only
+ * requests cancellation and has no awaitable join. Tacenda therefore keeps one
+ * long-lived client/storage session and uses the SDK's default inline mode plus
+ * explicit `client.sync()` at financial boundaries. This preserves note
+ * discovery and balance correctness without an idle task whose timed-out fetch
+ * cancellation can become an unhandled browser rejection.
+ */
+async function openSppSession(params: {
+  passphrase: string;
+  bootnodeUrl?: string;
+}): Promise<SppSession> {
+  const lifecycle = globalSppLifecycleState();
+  lifecycle.instrumentationStatus = lifecycle.instrumentationStatus === "active" ? "active" : "initializing";
+  lifecycle.instrumentationInitializedAt ??= new Date().toISOString();
+  lifecycle.synchronizationMode = "controlled-inline";
+  publishSppDiagnostics(lifecycle);
+  installSppDiagnostics(lifecycle);
+  if (lifecycle.session) {
+    activeSession = lifecycle.session;
+    console.info("[Tacenda][SPP] session:reuse", { sessionId: activeSession.id, reason: "module or route lifecycle reuse" });
+    return activeSession;
   }
+  if (activeSession) return activeSession;
+  if (lifecycle.opening) {
+    sessionOpening = lifecycle.opening;
+    return lifecycle.opening;
+  }
+  if (sessionOpening) return sessionOpening;
+
+  const opening = (async () => {
+    recordSppDiagnostic(lifecycle, "session-open-start", {
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storageWorkerUrl: SPP_STORAGE_WORKER_URL,
+      proverWorkerUrl: SPP_PROVER_WORKER_URL,
+    }, undefined, "SPP session open");
+    await ensureWasm();
+    configureSppTelemetry(lifecycle);
+    const [contractConfig, circuitLock, storage] = await Promise.all([
+      loadDeployment(), loadCircuitLock(), (async () => {
+        recordSppDiagnostic(lifecycle, "storage-open-start", {
+          workerUrl: SPP_STORAGE_WORKER_URL,
+          encrypted: true,
+        }, undefined, "OPFS encrypted storage open");
+        const opened = await openSppStorage(params.passphrase);
+        recordSppDiagnostic(lifecycle, "storage-open-complete", {
+          workerUrl: SPP_STORAGE_WORKER_URL,
+          encrypted: true,
+        }, undefined, "OPFS encrypted storage open");
+        return opened;
+      })(),
+    ]);
+    console.info("[Tacenda][SPP] storage:open:complete", { poolContract: SPP_USDC_POOL_CONTRACT_ID });
+    recordSppDiagnostic(lifecycle, "bootnode-check-start", { rpcUrl: STELLAR_TESTNET_RPC }, undefined, "historical-sync bootnode check");
+    const needsBootnode = await bootnodeRequired(STELLAR_TESTNET_RPC, storage, { contractConfig });
+    recordSppDiagnostic(lifecycle, "bootnode-check-complete", { rpcUrl: STELLAR_TESTNET_RPC, required: needsBootnode }, undefined, "historical-sync bootnode check");
+    const bootnodeUrl = params.bootnodeUrl || SPP_BOOTNODE_URL;
+    if (needsBootnode && !bootnodeUrl) {
+      throw new Error("SPP requires a historical-sync bootnode for this browser state; configure NEXT_PUBLIC_SPP_BOOTNODE_URL before continuing.");
+    }
+    recordSppDiagnostic(lifecycle, "client-open-start", { rpcUrl: STELLAR_TESTNET_RPC }, undefined, "SPP client open");
+    const client = await SdkClient.new({
+      rpcUrl: STELLAR_TESTNET_RPC,
+      storage,
+      contractConfig,
+      circuitLock,
+      circuitsBaseUrl: `${window.location.origin}${SPP_PUBLIC_ROOT}/circuits/`,
+      proverWorkerUrl: `${window.location.origin}${SPP_PROVER_WORKER_URL}`,
+      bootnodeUrl: bootnodeUrl || undefined,
+    });
+    recordSppDiagnostic(lifecycle, "client-open-complete", { rpcUrl: STELLAR_TESTNET_RPC }, undefined, "SPP client open");
+    const sessionId = `spp-session-${lifecycle.nextSessionNumber}`;
+    lifecycle.nextSessionNumber += 1;
+    const session = { id: sessionId, client, storage } satisfies SppSession;
+    // Do not start the SDK's independently spawned background loop here. The
+    // SDK defaults to inline synchronization, and every deposit/withdrawal
+    // boundary calls sppSync() explicitly before financial state changes.
+    lifecycle.synchronizationMode = "controlled-inline";
+    recordSppDiagnostic(lifecycle, "controlled-synchronization-enabled", {
+      mode: lifecycle.synchronizationMode,
+      reason: "SDK background indexer can expose timed-out fetch cancellation as an unhandled browser rejection; explicit sync remains required at financial boundaries.",
+    }, sessionId, "SPP controlled synchronization");
+    console.info("[Tacenda][SPP] client:controlled-sync:ready", {
+      sessionId,
+      mode: lifecycle.synchronizationMode,
+      poolContract: SPP_USDC_POOL_CONTRACT_ID,
+    });
+    activeSession = session;
+    lifecycle.session = session;
+    lifecycle.firstSessionStartedAt ??= new Date().toISOString();
+    lifecycle.instrumentationStatus = "active";
+    publishSppDiagnostics(lifecycle);
+    recordSppDiagnostic(lifecycle, "session-open-complete", {
+      synchronizationMode: lifecycle.synchronizationMode,
+    }, sessionId, "SPP session open");
+    return session;
+  })().catch((error) => {
+    lifecycle.instrumentationStatus = "failed";
+    publishSppDiagnostics(lifecycle);
+    recordSppDiagnostic(lifecycle, "session-open-failed", { error: diagnosticError(error) }, undefined, "SPP session open");
+    throw error;
+  }).finally(() => {
+    sessionOpening = null;
+    if (lifecycle.opening === opening) lifecycle.opening = undefined;
+  });
+  sessionOpening = opening;
+  lifecycle.opening = opening;
+  return opening;
 }
 
 /**
@@ -259,38 +704,13 @@ async function openSppRuntimeInternal(params: {
   ) {
     return activeRuntime;
   }
-  if (activeRuntime) await activeRuntime.stop();
-  if (activeReceivingRuntime) await activeReceivingRuntime.stop();
-  await ensureWasm();
-  const [contractConfig, circuitLock, storage] = await Promise.all([
-    loadDeployment(), loadCircuitLock(), openSppStorage(params.passphrase),
-  ]);
-  console.info("[Tacenda][SPP] storage:open:complete", {
-    fundingAddress: params.identity.address,
-    payoutAddress: params.payoutIdentity.address,
-    poolContract,
-  });
-  const needsBootnode = await bootnodeRequired(STELLAR_TESTNET_RPC, storage, { contractConfig });
-  const bootnodeUrl = params.bootnodeUrl || SPP_BOOTNODE_URL;
-  if (needsBootnode && !bootnodeUrl) {
-    throw new Error("SPP requires a historical-sync bootnode for this browser state; configure NEXT_PUBLIC_SPP_BOOTNODE_URL before continuing.");
-  }
-  const client = await SdkClient.new({
-    rpcUrl: STELLAR_TESTNET_RPC,
-    storage,
-    contractConfig,
-    circuitLock,
-    circuitsBaseUrl: `${window.location.origin}${SPP_PUBLIC_ROOT}/circuits/`,
-    proverWorkerUrl: `${window.location.origin}${SPP_PROVER_WORKER_URL}`,
-    bootnodeUrl: bootnodeUrl || undefined,
-  });
+  const session = await openSppSession(params);
+  const { client, storage } = session;
   let cleanupFundingAccount: Account | null = null;
   let cleanupWithdrawalAccount: Account | null = null;
   let cleanupPool: PrivatePool | null = null;
   let cleanupWithdrawalPool: PrivatePool | null = null;
   try {
-    await client.backgroundSync();
-    console.info("[Tacenda][SPP] client:background-sync:complete", { poolContract });
     const account = await client.account(
       { networkPassphrase: TESTNET_NETWORK_PASSPHRASE, userAddress: params.identity.address },
       createSppWalletSigner(params.identity),
@@ -339,6 +759,7 @@ async function openSppRuntimeInternal(params: {
     runtime = {
       client,
       storage,
+      sessionId: session.id,
       account,
       withdrawalAccount,
       pool,
@@ -349,8 +770,14 @@ async function openSppRuntimeInternal(params: {
       registrationRequired,
       stop: () => {
         stopPromise ??= (async () => {
+          await waitForSppClientIdle(runtime.client);
           if (activeRuntime === runtime) activeRuntime = null;
-          await disposeSppClient(client, storage, cleanupPool, cleanupWithdrawalPool, cleanupFundingAccount, cleanupWithdrawalAccount);
+          recordSppDiagnostic(globalSppLifecycleState(), "runtime-handles-freed", {
+            kind: "regular",
+            userAddress: params.identity.address,
+            payoutAddress: params.payoutIdentity.address,
+          }, runtime.sessionId, "regular SPP runtime stop");
+          freeSppHandles(cleanupPool, cleanupWithdrawalPool, cleanupFundingAccount, cleanupWithdrawalAccount);
         })();
         return stopPromise;
       },
@@ -358,7 +785,7 @@ async function openSppRuntimeInternal(params: {
     activeRuntime = runtime;
     return runtime;
   } catch (error) {
-    await disposeSppClient(client, storage, cleanupPool, cleanupWithdrawalPool, cleanupFundingAccount, cleanupWithdrawalAccount);
+    freeSppHandles(cleanupPool, cleanupWithdrawalPool, cleanupFundingAccount, cleanupWithdrawalAccount);
     throw error;
   }
 }
@@ -388,36 +815,12 @@ async function openSppReceivingRuntimeInternal(params: {
     activeReceivingRuntime.receivingAddress === params.receivingIdentity.address &&
     activeReceivingRuntime.poolContract === poolContract
   ) return activeReceivingRuntime;
-  if (activeReceivingRuntime) await activeReceivingRuntime.stop();
-  if (activeRuntime) await activeRuntime.stop();
-  await ensureWasm();
-  const [contractConfig, circuitLock, storage] = await Promise.all([
-    loadDeployment(), loadCircuitLock(), openSppStorage(params.passphrase),
-  ]);
-  console.info("[Tacenda][SPP] receiving-storage:open:complete", {
-    noteOwnerAddress: params.primaryIdentity.address,
-    receivingAddress: params.receivingIdentity.address,
-    poolContract,
-  });
-  const needsBootnode = await bootnodeRequired(STELLAR_TESTNET_RPC, storage, { contractConfig });
-  const bootnodeUrl = params.bootnodeUrl || SPP_BOOTNODE_URL;
-  if (needsBootnode && !bootnodeUrl) {
-    throw new Error("SPP requires a historical-sync bootnode for this browser state; configure NEXT_PUBLIC_SPP_BOOTNODE_URL before continuing.");
-  }
-  const client = await SdkClient.new({
-    rpcUrl: STELLAR_TESTNET_RPC,
-    storage,
-    contractConfig,
-    circuitLock,
-    circuitsBaseUrl: `${window.location.origin}${SPP_PUBLIC_ROOT}/circuits/`,
-    proverWorkerUrl: `${window.location.origin}${SPP_PROVER_WORKER_URL}`,
-    bootnodeUrl: bootnodeUrl || undefined,
-  });
+  const session = await openSppSession(params);
+  const { client, storage } = session;
   let cleanupOwnerAccount: Account | null = null;
   let cleanupAccount: Account | null = null;
   let cleanupPool: PrivatePool | null = null;
   try {
-    await client.backgroundSync();
     const ownerAccount = await client.account(
       { networkPassphrase: TESTNET_NETWORK_PASSPHRASE, userAddress: params.primaryIdentity.address },
       createSppWalletSigner(params.primaryIdentity),
@@ -450,6 +853,7 @@ async function openSppReceivingRuntimeInternal(params: {
     runtime = {
       client,
       storage,
+      sessionId: session.id,
       account,
       pool,
       address: params.receivingIdentity.address,
@@ -459,8 +863,14 @@ async function openSppReceivingRuntimeInternal(params: {
       registrationRequired: false,
       stop: () => {
         stopPromise ??= (async () => {
+          await waitForSppClientIdle(runtime.client);
           if (activeReceivingRuntime === runtime) activeReceivingRuntime = null;
-          await disposeSppClient(client, storage, cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
+          recordSppDiagnostic(globalSppLifecycleState(), "runtime-handles-freed", {
+            kind: "receiving",
+            noteOwnerAddress: params.primaryIdentity.address,
+            receivingAddress: params.receivingIdentity.address,
+          }, runtime.sessionId, "receiving SPP runtime stop");
+          freeSppHandles(cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
         })();
         return stopPromise;
       },
@@ -468,15 +878,39 @@ async function openSppReceivingRuntimeInternal(params: {
     activeReceivingRuntime = runtime;
     return runtime;
   } catch (error) {
-    await disposeSppClient(client, storage, cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
+    freeSppHandles(cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
     throw error;
   }
 }
 
 /**
  * The upstream SDK requires one OPFS-backed storage/client session per page.
- * Serialize opens so rapid React submit events cannot create competing workers.
+ * Serialize regular and receiving opens through the same coordinator so both
+ * entry points observe the same long-lived session and cannot race Storage.open.
  */
+function coordinateSppRuntimeOpen<T extends SppRuntime | SppReceivingRuntime>(
+  openingKey: string,
+  opener: () => Promise<T>,
+): Promise<T> {
+  if (runtimeOpening && runtimeOpeningKey === openingKey) {
+    return runtimeOpening as Promise<T>;
+  }
+  if (runtimeOpening) {
+    const previousOpening = runtimeOpening;
+    return previousOpening.then(
+      () => coordinateSppRuntimeOpen(openingKey, opener),
+      () => coordinateSppRuntimeOpen(openingKey, opener),
+    );
+  }
+  runtimeOpeningKey = openingKey;
+  const opening = opener().finally(() => {
+    runtimeOpening = null;
+    runtimeOpeningKey = null;
+  });
+  runtimeOpening = opening;
+  return opening;
+}
+
 export function openSppRuntime(params: {
   identity: PayoutIdentity;
   payoutIdentity: PayoutIdentity;
@@ -485,22 +919,8 @@ export function openSppRuntime(params: {
   bootnodeUrl?: string;
 }): Promise<SppRuntime> {
   const poolContract = configuredPool(params.poolContract);
-  const openingKey = `${params.identity.address}:${params.payoutIdentity.address}:${poolContract}`;
-  if (!runtimeOpening) {
-    runtimeOpeningKey = openingKey;
-    runtimeOpening = openSppRuntimeInternal(params).finally(() => {
-      runtimeOpening = null;
-      runtimeOpeningKey = null;
-    });
-  }
-  if (runtimeOpeningKey !== openingKey) {
-    const previousOpening = runtimeOpening;
-    return previousOpening.then(
-      () => openSppRuntime(params),
-      () => openSppRuntime(params),
-    );
-  }
-  return runtimeOpening;
+  const openingKey = `regular:${params.identity.address}:${params.payoutIdentity.address}:${poolContract}`;
+  return coordinateSppRuntimeOpen(openingKey, () => openSppRuntimeInternal(params));
 }
 
 export function openSppReceivingRuntime(params: {
@@ -510,12 +930,33 @@ export function openSppReceivingRuntime(params: {
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<SppReceivingRuntime> {
-  return openSppReceivingRuntimeInternal(params);
+  const poolContract = configuredPool(params.poolContract);
+  const openingKey = `receiving:${params.primaryIdentity.address}:${params.receivingIdentity.address}:${poolContract}`;
+  return coordinateSppRuntimeOpen(openingKey, () => openSppReceivingRuntimeInternal(params));
+}
+
+/** Explicit synchronization is a financial prerequisite for inbound deposit. */
+export async function sppSync(runtime: Pick<SppRuntime | SppReceivingRuntime, "client" | "sessionId">): Promise<void> {
+  const existing = sppSyncInFlight.get(runtime.client);
+  if (existing) return existing;
+  const current = enqueueSppClientOperation(
+    runtime.client,
+    runtime.sessionId,
+    "explicit note synchronization",
+    () => runtime.client.sync(),
+  );
+  sppSyncInFlight.set(runtime.client, current);
+  try {
+    await current;
+  } finally {
+    if (sppSyncInFlight.get(runtime.client) === current) sppSyncInFlight.delete(runtime.client);
+  }
 }
 
 export async function registerSppPublicKeys(runtime: SppRuntime): Promise<string> {
   if (!runtime.registrationRequired) throw new Error("The SPP privacy identity is already registered.");
-  const txHash = await runtime.account.registerPublicKeys();
+  const txHash = await enqueueSppClientOperation(runtime.client, runtime.sessionId, "register SPP privacy keys", () =>
+    runtime.account.registerPublicKeys());
   runtime.registrationRequired = false;
   return txHash;
 }
@@ -528,20 +969,72 @@ function assertAmount(amount: bigint): void {
   if (!Number.isSafeInteger(Number(amount)) || amount <= 0n) throw new Error("SPP USDC amount must be a positive seven-decimal integer amount.");
 }
 
-export async function sppBalance(runtime: SppRuntime): Promise<bigint> { assertRegistered(runtime); return runtime.pool.balance(); }
-export async function sppNotes(runtime: SppRuntime): Promise<unknown> { assertRegistered(runtime); return runtime.pool.notes(); }
+function copyAndFreeSppNotes(notes: UserNoteSummary[]): SppNoteSnapshot[] {
+  try {
+    return notes.map((note) => ({
+      amount: note.amount,
+      createdAtLedger: note.createdAtLedger,
+      id: note.id,
+      leafIndex: note.leafIndex,
+      pending: note.pending,
+      poolContractId: note.poolContractId,
+      spent: note.spent,
+    }));
+  } finally {
+    notes.forEach((note) => note.free());
+  }
+}
+
+function summarizeSppVault(balanceUnits7: bigint, notes: readonly SppNoteSnapshot[]): SppVaultSnapshot {
+  let unspentUnits7 = 0n;
+  let pendingUnits7 = 0n;
+  let spentUnits7 = 0n;
+  let zeroValueCount = 0;
+  for (const note of notes) {
+    if (note.amount === 0n) zeroValueCount += 1;
+    if (note.spent) spentUnits7 += note.amount;
+    else if (note.pending) pendingUnits7 += note.amount;
+    else unspentUnits7 += note.amount;
+  }
+  return { balanceUnits7, notes, unspentUnits7, pendingUnits7, spentUnits7, zeroValueCount };
+}
+
+/** Reads the live balance and note inventory under one serialized SDK-client boundary. */
+export async function sppVaultSnapshot(runtime: SppRuntime): Promise<SppVaultSnapshot> {
+  assertRegistered(runtime);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "Vault balance and note snapshot", async () => {
+    // Both SDK pool reads are genuine reads. In inline mode each also invokes
+    // the SDK's own ensure_synced path; no cached or locally fabricated value
+    // is substituted here.
+    const balanceUnits7 = await runtime.pool.balance();
+    const notes = copyAndFreeSppNotes(await runtime.pool.notes());
+    return summarizeSppVault(balanceUnits7, notes);
+  });
+}
+
+export async function sppBalance(runtime: SppRuntime): Promise<bigint> {
+  assertRegistered(runtime);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private balance read", () => runtime.pool.balance());
+}
+
+export async function sppNotes(runtime: SppRuntime): Promise<readonly SppNoteSnapshot[]> {
+  assertRegistered(runtime);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note inventory read", async () =>
+    copyAndFreeSppNotes(await runtime.pool.notes()));
+}
 export async function sppDeposit(runtime: SppRuntime, amountUnits7: bigint): Promise<unknown> {
-  assertRegistered(runtime); assertAmount(amountUnits7); return runtime.pool.deposit(amountUnits7);
+  assertRegistered(runtime); assertAmount(amountUnits7);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note deposit", () => runtime.pool.deposit(amountUnits7));
 }
 /** Deposits the desired private-note amount; the pool adds its fee to public ext_amount exactly once. */
 export async function sppReceivingDeposit(runtime: SppReceivingRuntime, noteAmountUnits7: bigint): Promise<unknown> {
   if (runtime.registrationRequired) throw new Error("The primary SPP privacy identity is not registered.");
   assertAmount(noteAmountUnits7);
-  return runtime.pool.deposit(noteAmountUnits7);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "delegated private note deposit", () => runtime.pool.deposit(noteAmountUnits7));
 }
 export async function sppPrivateTransfer(runtime: SppRuntime, recipientAddress: string, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertValidGAddress(recipientAddress); assertAmount(amountUnits7);
-  return runtime.pool.transfer(recipientAddress, amountUnits7);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note transfer", () => runtime.pool.transfer(recipientAddress, amountUnits7));
 }
 export async function sppPrivateTransferToKeys(
   runtime: SppRuntime,
@@ -554,14 +1047,16 @@ export async function sppPrivateTransferToKeys(
     throw new Error("SPP explicit private-transfer keys must each be 32-byte hexadecimal values.");
   }
   assertAmount(amountUnits7);
-  return runtime.pool.transferToKeys(notePublicKeyHex, encryptionPublicKeyHex, amountUnits7);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note transfer to keys", () =>
+    runtime.pool.transferToKeys(notePublicKeyHex, encryptionPublicKeyHex, amountUnits7));
 }
 export async function sppWithdrawToPayout(runtime: SppRuntime, payoutAddress: string, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertValidGAddress(payoutAddress); assertAmount(amountUnits7);
   if (runtime.withdrawalAccount.signerAddress !== payoutAddress || runtime.payoutAddress !== payoutAddress) {
     throw new Error("The SPP withdrawal signer and payout recipient must be the bound fresh payout identity.");
   }
-  return runtime.withdrawalPool.withdraw(amountUnits7, payoutAddress);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note withdrawal", () =>
+    runtime.withdrawalPool.withdraw(amountUnits7, payoutAddress));
 }
 export async function sppSelectiveDisclosure(runtime: SppRuntime, request: SppDisclosureRequest): Promise<unknown> {
   assertRegistered(runtime);
@@ -571,18 +1066,20 @@ export async function sppSelectiveDisclosure(runtime: SppRuntime, request: SppDi
   if (!request.authorityLabel.trim() || !request.purpose.trim() || !request.contextNonce.trim()) {
     throw new Error("SPP disclosure requires an authority label, purpose and context nonce.");
   }
-  const disclosure = new DisclosureRequest(
-    request.selectedCommitments,
-    request.authorityLabel,
-    request.authorityIdentityPayloadHex,
-    request.purpose,
-    request.contextNonce,
-  );
-  try {
-    return await runtime.pool.disclose(disclosure);
-  } finally {
-    disclosure.free();
-  }
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "selective disclosure", async () => {
+    const disclosure = new DisclosureRequest(
+      request.selectedCommitments,
+      request.authorityLabel,
+      request.authorityIdentityPayloadHex,
+      request.purpose,
+      request.contextNonce,
+    );
+    try {
+      return await runtime.pool.disclose(disclosure);
+    } finally {
+      disclosure.free();
+    }
+  });
 }
 
 export function normalizeSppOperationReceipt(raw: unknown): SppOperationReceipt {
@@ -604,3 +1101,7 @@ export async function verifySppSelectiveDisclosure(receiptJson: string, expected
     proverWorkerUrl: `${window.location.origin}${SPP_PROVER_WORKER_URL}`,
   });
 }
+
+// The diagnostic globals must exist before the first Vault/receiving action so
+// an empty log can be distinguished from an inactive instrumentation module.
+initializeSppDiagnostics();

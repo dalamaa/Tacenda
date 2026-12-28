@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "sh scripts/dev-single.sh",
-    "build": "next build",
+    "build": "sh scripts/build-single.sh",
     "start": "next start",
     "lint": "next lint",
     "test:pay": "node --test scripts/pay-regression.test.mjs",

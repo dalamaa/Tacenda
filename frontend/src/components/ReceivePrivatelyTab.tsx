@@ -133,8 +133,8 @@ export function ReceivePrivatelyTab({
     if (!checkoutInvoice) return;
     setSettleError(
       networkMode === "simulator"
-        ? "The legacy invoice preview is isolated and cannot submit network requests. Use the Confidential USDC Wallet in Live Testnet mode for real operations."
-        : "Muxed invoices and relayed deposits are not implemented in Milestone 1B. Use the Confidential USDC Wallet in the Vault tab."
+        ? "The legacy invoice preview is isolated and cannot submit network requests. Use the SPP Vault in Live Testnet mode for real operations."
+        : "Muxed invoices and relayed deposits are not implemented in Milestone 1B. Use the SPP Vault and the verified receiving test harness instead."
     );
     return;
   };
@@ -154,7 +154,7 @@ export function ReceivePrivatelyTab({
               Receive Privately — route design (not live)
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
-              A genuine validated Stellar muxed contract address and invoice deposit route are still pending. The verified live receive path today is the Vault's direct public-USDC deposit.
+              A genuine validated Stellar muxed contract address and invoice deposit route are still pending. The verified Testnet receiving path is the SPP harness, which deposits notes owned by the existing primary identity.
             </p>
           </div>
 
@@ -201,7 +201,7 @@ export function ReceivePrivatelyTab({
           </form>
 
           <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            Live receive status: <span className="font-medium text-slate-300">invoice route not implemented</span>. No hash, balance or synthetic payment evidence is created by this preview.
+            Live receive status: <span className="font-medium text-slate-300">main invoice route not implemented</span>. Use the <Link href="/receive-test" className="font-medium text-emerald-300 hover:text-emerald-200">verified SPP receiving harness</Link> for the existing Testnet route, then open the Vault tab to synchronize the resulting private notes. No hash, balance or synthetic payment evidence is created by this preview.
           </div>
         </div>
       </div>

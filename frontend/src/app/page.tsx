@@ -12,7 +12,9 @@ import { VaultHeader } from "@/components/VaultHeader";
 import { ReceivePrivatelyTab } from "@/components/ReceivePrivatelyTab";
 import { SpendPrivatelyTab } from "@/components/SpendPrivatelyTab";
 import { ConfidentialWalletPanel } from "@/components/ConfidentialWalletPanel";
+import { SppVaultPanel } from "@/components/SppVaultPanel";
 import { ConfidentialRuntime } from "@/lib/confidentialWallet";
+import { SPP_USDC_POOL_CONTRACT_ID, type SppVaultAccess } from "@/lib/spp";
 import {
   AuthProvider,
   BurnerPaymentReceipt,
@@ -71,6 +73,8 @@ export default function HomePage() {
   const [hasSessionDeductions, setHasSessionDeductions] = useState(false);
   const [confidentialRuntime, setConfidentialRuntime] =
     useState<ConfidentialRuntime | null>(null);
+  const [sppVaultAccess, setSppVaultAccess] =
+    useState<SppVaultAccess | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
 
   // Start in a clean disconnected state when localStorage is empty
@@ -340,14 +344,14 @@ export default function HomePage() {
           </div>
 
           <a
-            href={`https://stellar.expert/explorer/testnet/contract/${CONFIDENTIAL_TOKEN_CONTRACT_ID}`}
+            href={`https://stellar.expert/explorer/testnet/contract/${SPP_USDC_POOL_CONTRACT_ID || CONFIDENTIAL_TOKEN_CONTRACT_ID}`}
             target="_blank"
             rel="noreferrer"
             className="text-[11px] text-slate-500 hover:text-sky-400"
           >
             Contract:{" "}
             <span className="font-mono text-slate-400">
-              {CONFIDENTIAL_TOKEN_CONTRACT_ID.slice(0, 8)}…{CONFIDENTIAL_TOKEN_CONTRACT_ID.slice(-6)} (Confidential USDC)
+                {(SPP_USDC_POOL_CONTRACT_ID || CONFIDENTIAL_TOKEN_CONTRACT_ID).slice(0, 8)}…{(SPP_USDC_POOL_CONTRACT_ID || CONFIDENTIAL_TOKEN_CONTRACT_ID).slice(-6)} ({SPP_USDC_POOL_CONTRACT_ID ? "SPP USDC pool" : "legacy Confidential USDC"})
             </span>
           </a>
         </div>
@@ -364,6 +368,7 @@ export default function HomePage() {
             vaultBalanceUsdc={vaultBalanceUsdc}
             session={session}
             confidentialRuntime={confidentialRuntime}
+            sppVaultAccess={sppVaultAccess}
             onOpenWalletPicker={() => setPickerOpen(true)}
             onOpenVault={() => setActiveTab("vault")}
             networkMode={networkMode}
@@ -394,19 +399,36 @@ export default function HomePage() {
           </section>
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
-            <ConfidentialWalletPanel
-              session={session}
+            <SppVaultPanel
+              access={sppVaultAccess}
               networkMode={networkMode}
+              onAccessChange={setSppVaultAccess}
               onBalanceChange={setLiveVaultBalanceUsdc}
-              onRuntimeChange={setConfidentialRuntime}
-              onConnectPasskey={() =>
-                handleConnect("passkey", {
-                  chain: "stellar",
-                  label: "Passkey Smart Account",
-                })
-              }
-              connectionError={connectionError}
             />
+
+            <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-7">
+              <summary className="cursor-pointer text-sm font-semibold text-slate-200">
+                Legacy Confidential Token wallet (separate)
+              </summary>
+              <p className="mt-2 text-[11px] leading-5 text-slate-500">
+                Preserved for legacy recovery records and the existing OpenZeppelin confidential-token route. It is not the SPP Vault and is not required for Receive Privately or Pay Privately.
+              </p>
+              <div className="mt-4">
+                <ConfidentialWalletPanel
+                  session={session}
+                  networkMode={networkMode}
+                  onBalanceChange={() => undefined}
+                  onRuntimeChange={setConfidentialRuntime}
+                  onConnectPasskey={() =>
+                    handleConnect("passkey", {
+                      chain: "stellar",
+                      label: "Passkey Smart Account",
+                    })
+                  }
+                  connectionError={connectionError}
+                />
+              </div>
+            </details>
 
             {/* Connected Wallet Assets Breakdown */}
             <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-5">

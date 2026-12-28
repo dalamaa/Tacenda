@@ -1,0 +1,294 @@
+"use client";
+
+import React, { useRef, useState } from "react";
+import { AlertCircle, Lock, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  freshPayoutIdentityBinding,
+  hasFundingIdentity,
+  hasPayoutIdentity,
+  unlockFreshPayoutIdentity,
+  unlockFundingIdentity,
+  unlockPayoutIdentity,
+} from "@/lib/payoutIdentity";
+import {
+  openSppRuntime,
+  sppVaultSnapshot,
+  SPP_USDC_POOL_CONTRACT_ID,
+  type SppVaultAccess,
+} from "@/lib/spp";
+import { NetworkMode } from "@/lib/types";
+
+// This is the verified SPP note-owner identity used by the receiving deposits.
+// It is a public address binding, not a secret or a substitute for validation.
+export const VERIFIED_SPP_PRIMARY_ADDRESS = "GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX";
+
+interface SppVaultPanelProps {
+  access: SppVaultAccess | null;
+  networkMode: NetworkMode;
+  onAccessChange: (access: SppVaultAccess | null) => void;
+  onBalanceChange: (balanceUsdc: number) => void;
+}
+
+function formatUnits7(units: bigint): string {
+  const whole = units / 10_000_000n;
+  const fraction = (units % 10_000_000n).toString().padStart(7, "0");
+  return `${whole}.${fraction}`;
+}
+
+function publicAddress(address: string): string {
+  return `${address.slice(0, 8)}…${address.slice(-8)}`;
+}
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "The existing SPP Vault could not be opened.";
+}
+
+// Read-only provenance anchors from the two completed receiving deposits.
+// The SDK exposes createdAtLedger, not a source transaction field, so these
+// labels are correlations against independently recorded Testnet receipts.
+const KNOWN_RECEIVING_DEPOSIT_LEDGERS: Readonly<Record<number, "Client A" | "Client B">> = {
+  6492267: "Client A",
+  6493810: "Client B",
+};
+
+function noteStatus(note: SppVaultAccess["notes"][number]): string {
+  if (note.amount === 0n) return "zero-value";
+  if (note.pending) return "pending";
+  if (note.spent) return "spent";
+  return "unspent";
+}
+
+function noteOrigin(note: SppVaultAccess["notes"][number]): string {
+  return KNOWN_RECEIVING_DEPOSIT_LEDGERS[note.createdAtLedger] || "historical / source not exposed";
+}
+
+export function SppVaultPanel({
+  access,
+  networkMode,
+  onAccessChange,
+  onBalanceChange,
+}: SppVaultPanelProps) {
+  const [passphrase, setPassphrase] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const panelOperationInFlight = useRef(false);
+
+  const readCurrentBalance = async (current: SppVaultAccess): Promise<SppVaultAccess> => {
+    const snapshot = await sppVaultSnapshot(current.runtime);
+    return {
+      ...current,
+      balanceUnits7: snapshot.balanceUnits7,
+      noteCount: snapshot.notes.length,
+      notes: snapshot.notes,
+      synchronizedAt: Date.now(),
+    };
+  };
+
+  const unlock = async (): Promise<void> => {
+    if (panelOperationInFlight.current) return;
+    setError(null);
+    if (networkMode !== "testnet") {
+      setError("The SPP Vault is available on Stellar Testnet. Switch from the Demo Simulator first.");
+      return;
+    }
+    if (!SPP_USDC_POOL_CONTRACT_ID) {
+      setError("The approved Testnet SPP USDC pool is not configured.");
+      return;
+    }
+    if (!passphrase) {
+      setError("Enter the existing Vault recovery passphrase.");
+      return;
+    }
+    if (!hasFundingIdentity()) {
+      setError("The saved SPP primary identity is unavailable on this browser origin; no replacement was created.");
+      return;
+    }
+    panelOperationInFlight.current = true;
+    setBusy(true);
+    try {
+      const fundingIdentity = await unlockFundingIdentity(passphrase);
+      if (fundingIdentity.address !== VERIFIED_SPP_PRIMARY_ADDRESS) {
+        throw new Error("The saved SPP primary identity does not match the verified receiving note owner.");
+      }
+
+      const binding = freshPayoutIdentityBinding();
+      const currentFreshBinding = binding && binding.status !== "completed" ? binding : null;
+      const payoutIdentity = currentFreshBinding
+        ? await unlockFreshPayoutIdentity(passphrase, currentFreshBinding)
+        : hasPayoutIdentity()
+          ? await unlockPayoutIdentity(passphrase)
+          : (() => {
+              throw new Error("No saved SPP payout identity is available; no replacement was created.");
+            })();
+      if (payoutIdentity.address === fundingIdentity.address) {
+        throw new Error("The saved SPP funding and payout identities must remain independent.");
+      }
+
+      const runtime = await openSppRuntime({
+        identity: fundingIdentity,
+        payoutIdentity,
+        passphrase,
+        poolContract: SPP_USDC_POOL_CONTRACT_ID,
+      });
+      if (runtime.registrationRequired) {
+        await runtime.stop();
+        throw new Error("The existing SPP primary identity is not registered on Testnet; no registration transaction was submitted.");
+      }
+      const current = await readCurrentBalance({
+        passphrase,
+        fundingIdentity,
+        payoutIdentity,
+        payoutIdentityIsFresh: Boolean(currentFreshBinding),
+        runtime,
+        balanceUnits7: 0n,
+        noteCount: 0,
+        notes: [],
+        synchronizedAt: 0,
+      });
+      onAccessChange(current);
+      onBalanceChange(Number(current.balanceUnits7) / 10_000_000);
+      setPassphrase("");
+    } catch (unlockError) {
+      setError(errorMessage(unlockError));
+    } finally {
+      setBusy(false);
+      panelOperationInFlight.current = false;
+    }
+  };
+
+  const refresh = async (): Promise<void> => {
+    if (!access || panelOperationInFlight.current) return;
+    panelOperationInFlight.current = true;
+    setError(null);
+    setRefreshing(true);
+    try {
+      const current = await readCurrentBalance(access);
+      onAccessChange(current);
+      onBalanceChange(Number(current.balanceUnits7) / 10_000_000);
+    } catch (refreshError) {
+      setError(errorMessage(refreshError));
+    } finally {
+      setRefreshing(false);
+      panelOperationInFlight.current = false;
+    }
+  };
+
+  const lock = (): void => {
+    if (panelOperationInFlight.current) return;
+    const current = access;
+    onAccessChange(null);
+    onBalanceChange(0);
+    setError(null);
+    if (current) void current.runtime.stop();
+  };
+
+  return (
+    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-5 lg:col-span-7" data-testid="spp-vault-panel">
+      <div className="flex items-start justify-between gap-4">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+            <ShieldCheck className="h-4 w-4" />
+          </div>
+          <div>
+            <h2 className="text-sm font-semibold text-white">SPP Private Vault</h2>
+            <p className="mt-1 text-xs leading-5 text-slate-400">
+              Existing Stellar Private Payments holdings, synchronized from encrypted OPFS storage.
+            </p>
+          </div>
+        </div>
+        {access && (
+          <button
+            type="button"
+            onClick={() => void refresh()}
+            disabled={refreshing}
+            className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.05] disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+            {refreshing ? "Syncing…" : "Sync"}
+          </button>
+        )}
+      </div>
+
+      {access ? (
+        <div className="mt-5 space-y-3">
+          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] p-4">
+            <div className="text-[11px] text-emerald-200">Available private balance</div>
+            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+              {formatUnits7(access.balanceUnits7)} <span className="text-sm font-medium text-slate-400">USDC</span>
+            </div>
+            <div className="mt-2 text-[11px] text-slate-400">
+              {access.noteCount} synchronized private {access.noteCount === 1 ? "note" : "notes"} · seven-decimal SPP units
+            </div>
+          </div>
+          <div className="grid gap-2 text-[11px] sm:grid-cols-2">
+            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
+              <span className="block text-slate-500">Note owner</span>
+              <span className="mt-1 block font-mono text-emerald-200">{publicAddress(access.fundingIdentity.address)}</span>
+            </div>
+            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
+              <span className="block text-slate-500">{access.payoutIdentityIsFresh ? "Fresh withdrawal signer" : "Historical withdrawal signer"}</span>
+              <span className="mt-1 block font-mono text-sky-200">{publicAddress(access.payoutIdentity.address)}</span>
+              {!access.payoutIdentityIsFresh && <span className="mt-1 block leading-4 text-amber-200/80">Read-only recovery signer. Pay Privately requires a separate fresh payout identity.</span>}
+            </div>
+          </div>
+          <details className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
+            <summary className="cursor-pointer text-[11px] font-medium text-slate-300">Inspect synchronized note evidence</summary>
+            <div className="mt-2 text-[10px] leading-4 text-slate-500">
+              Client A/B labels correlate note creation ledgers with the recorded receiving receipts. The SDK does not expose a source transaction or change-note flag, so unknown historical notes are not reclassified.
+            </div>
+            <div className="mt-3 overflow-x-auto">
+              <table className="w-full min-w-[560px] text-left text-[10px]">
+                <thead className="text-slate-500"><tr><th className="pb-1 pr-3 font-medium">Origin evidence</th><th className="pb-1 pr-3 font-medium">Amount</th><th className="pb-1 pr-3 font-medium">Status</th><th className="pb-1 pr-3 font-medium">Created ledger</th><th className="pb-1 font-medium">Leaf</th></tr></thead>
+                <tbody className="divide-y divide-white/[0.05] text-slate-300">
+                  {access.notes.map((note) => <tr key={`${note.id}-${note.leafIndex}`}>
+                    <td className="py-1.5 pr-3">{noteOrigin(note)}</td>
+                    <td className="py-1.5 pr-3 font-mono tabular-nums">{formatUnits7(note.amount)} USDC</td>
+                    <td className="py-1.5 pr-3">{noteStatus(note)}</td>
+                    <td className="py-1.5 pr-3 font-mono tabular-nums">{note.createdAtLedger}</td>
+                    <td className="py-1.5 font-mono tabular-nums">{note.leafIndex}</td>
+                  </tr>)}
+                </tbody>
+              </table>
+            </div>
+          </details>
+          <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
+            <span className="text-[11px] text-slate-500">Receive notes, private balance and Pay Privately use this same note owner.</span>
+            <button type="button" onClick={lock} disabled={busy || refreshing} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">
+              <Lock className="h-3.5 w-3.5" />
+              Lock
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="mt-5">
+          <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-4">
+            <div className="text-xs font-medium text-white">Unlock the existing SPP Vault</div>
+            <p className="mt-1 text-[11px] leading-5 text-slate-500">
+              This unlocks the saved primary note owner and saved withdrawal signer. It does not create a wallet, register an identity or submit a transaction.
+            </p>
+            <label className="mt-3 block text-[11px] text-slate-400" htmlFor="spp-vault-passphrase">Existing Vault recovery passphrase</label>
+            <input
+              id="spp-vault-passphrase"
+              type="password"
+              value={passphrase}
+              onChange={(event) => setPassphrase(event.target.value)}
+              autoComplete="current-password"
+              className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 text-sm text-white outline-none focus:border-emerald-400/60"
+            />
+            <button type="button" onClick={() => void unlock()} disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
+              {busy ? "Unlocking and synchronizing…" : "Unlock SPP Vault"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2.5 text-[11px] leading-5 text-amber-100">
+          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+    </section>
+  );
+}

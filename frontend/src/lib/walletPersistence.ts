@@ -298,25 +298,19 @@ export async function signWithFreighter(xdr: string): Promise<string | null> {
  */
 async function connectEvmProvider(
   eth: Eip1193Provider | undefined,
-  chain?: Exclude<SettlementRail, "stellar" | "solana">,
-  requestPermissions = false
+  chain?: Exclude<SettlementRail, "stellar" | "solana">
 ): Promise<string | null> {
   if (!eth?.request) return null;
 
-  if (requestPermissions) {
-    try {
-      await eth.request({
-        method: "wallet_requestPermissions",
-        params: [{ eth_accounts: {} }],
-      });
-    } catch {
-      // Ignore if wallet doesn't support wallet_requestPermissions or user closes it
-    }
+  // Read the already-authorized account first. A separate permissions request
+  // followed by `eth_requestAccounts` is redundant for a connected wallet and
+  // can make an injected extension show a disconnect/reconnect prompt during a
+  // normal route change. The explicit connect action still requests access
+  // when no account is exposed.
+  let accounts = await eth.request({ method: "eth_accounts" });
+  if (!Array.isArray(accounts) || !accounts[0]) {
+    accounts = await eth.request({ method: "eth_requestAccounts" });
   }
-
-  const accounts = (await eth.request({
-    method: "eth_requestAccounts",
-  })) as string[];
 
   if (chain) {
     try {
@@ -329,7 +323,8 @@ async function connectEvmProvider(
     }
   }
 
-  return accounts?.[0] || null;
+  const account = Array.isArray(accounts) ? accounts[0] : null;
+  return typeof account === "string" ? account : null;
 }
 
 async function connectSolanaProvider(
@@ -409,8 +404,7 @@ export async function connectWalletWithPersistence(
     try {
       const evm = await connectEvmProvider(
         win.okxwallet || win.ethereum,
-        undefined,
-        true
+        undefined
       );
       if (evm) {
         detectedEvm = evm;
@@ -429,7 +423,7 @@ export async function connectWalletWithPersistence(
     const mmProvider =
       win.ethereum?.providers?.find((p) => p.isMetaMask) || win.ethereum;
     try {
-      const evm = await connectEvmProvider(mmProvider, undefined, true);
+      const evm = await connectEvmProvider(mmProvider, undefined);
       if (evm) {
         detectedEvm = evm;
         isRealWallet = true;

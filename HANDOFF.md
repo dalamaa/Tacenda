@@ -4,6 +4,121 @@ Checkpoint: 2026-12-28
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Final SPP Vault runtime correction — 2026-12-28
+
+The installed `stellar-private-payments@0.5.0` dependency and generated WASM remain unchanged. The reported line `4947` is the expected `AbortController.abort()` cleanup binding. Source tracing found the actionable upstream behavior: inline pool reads call `ensure_synced`, and the SDK does not coalesce concurrent catch-ups. Tacenda previously compounded this with an explicit sync before `pool.balance()` and `pool.notes()`.
+
+`frontend/src/lib/spp.ts` now serializes all post-open SPP-client operations, coalesces concurrent explicit `sppSync()` calls, waits for the operation queue before freeing route WASM handles, and converts/frees every `UserNoteSummary`. The main Vault calls a genuine serialized `pool.balance()` + `pool.notes()` snapshot without an extra redundant read sync. Deposits and withdrawals still retain explicit synchronization. Abort diagnostics remain non-suppressing and the Next overlay remains visible.
+
+The panel prevents duplicate unlock/refresh actions, exposes collapsed note evidence and labels only known ledger correlations: Client A deposit `2b053993…` at ledger `6492267` (two commitment events), Client B deposit `b3486563…` at ledger `6493810` (two commitment events). The SDK does not expose source transaction or change-note metadata, so the extra `0.0000040 USDC` in the user-reported `0.4998040` balance and any change classification remain unresolved until the live nine-note snapshot is captured. The four new notes are expected to correlate as two A and two B notes; this is not claimed as browser-read evidence yet.
+
+Pay preparation continues to require a current `prepared` fresh payout binding and exact encrypted storage key/address. A historical payout signer can remain available for read-only recovery, but it is explicitly marked historical and cannot be selected for a new payment. The Pay dialog shows read-only unspent-note candidates; exact withdrawal inputs are selected by the SDK only when authorization occurs. No payment was submitted.
+
+Evidence: `npm run test:spp` `6/6`, TypeScript, `git diff --check` and production build pass. Actual Chrome clean-reload verification is still required: preserve the existing origin/storage, reload `http://localhost:3001`, unlock Vault, record the nine-note snapshot and `0.4998040` balance, wait idle, navigate Vault → Pay → Vault, and separate pre-reload console history from newly generated errors. No storage reset, identity regeneration, receiving test or financial transaction is authorized.
+
+## Receive Privately Review → Validate SPP isolation correction — 2026-12-28
+
+The browser reproduction exposed a second path that the earlier controlled-inline change did not address: the receiving harness opened `openSppReceivingRuntime()` during read-only `Validate`, then raised a sentinel after the EVM balance check and freed the SPP route handles. That unnecessarily exercised WASM client/OPFS/account/pool initialization and teardown during payer validation, allowing SDK-owned asynchronous work to reach the generated `AbortController.abort()` binding. It did not submit an EVM or Stellar transaction, but it was the wrong boundary for read-only validation.
+
+`validateReviewedEvmSource()` now owns the strict EVM-only review/validation path. It preserves provider identity, payer, chain, USDC contract, fee quote, exact gross debit, utilization ceiling and raw balance checks, and reasserts the bound EVM context before success. The receiving page calls it directly. SPP runtime opening and explicit `sppSync()` remain in `Run Client A/B` immediately before the actual financial settlement; note-owner and independent receiving-signer checks are unchanged.
+
+Evidence: `receive-balance-regression.test.mjs` `15/15`; the new test executes the read-only runtime boundary with reviewed/live `260000` and planned `200026`, confirms no transaction submissions, and asserts the harness validation slice contains no SPP open/sync/client call. TypeScript and diff checks pass. The served `/receive-test` chunk matches `.next` byte-for-byte (`36cf0476c03f7c60b99bd5b09e349168329d57ee756c8cf96999a6fe633e5434`); the installed/build WASM hash is `6a6adbc034ceef1c997997519fca3b2127790923e59241f8c44a76dc1766b6f1`; one SDK `0.5.0` instance is installed; no Tacenda background-sync invocation remains.
+
+The actual Chrome profile is still not attached to this environment. Do not call runtime stabilization complete until the user hard-reloads `http://localhost:3001/receive-test`, repeats Review → Validate, verifies the read-only success and confirms no new `unhandledrejection`/Next.js AbortError. No browser storage or financial state was changed.
+
+## Runtime stabilization — 2026-12-28
+
+The first actual-browser capture returned undefined globals because the initial instrumentation was lazy: it only published after `openSppSession()` and only created SDK logs after an abort. This is corrected without changing SPP lifecycle behavior. Module load now exposes `window.__tacendaSppDiagnosticsV1` with status `inactive` before any SPP operation and `window.__tacendaSppSdkLogsV1` with status `not-captured` and a null log payload. Session startup updates the diagnostic status to `initializing`, `active` or `failed`; SDK logs remain non-sensitive and are captured only through the installed SDK ring buffer. The dev server bundle was verified to contain these markers on both `/` and `/receive-test`.
+
+The stabilization boundary is still not browser-verified. The installed SPP SDK documents `stopBackgroundSync()` as a non-awaitable cancellation request. Tacenda keeps one shared Client and encrypted OPFS Storage across regular and receiving routes, and records bounded session/operation diagnostics without revealing sensitive values or suppressing unhandled failures. No financial transaction was initiated.
+
+The user's existing Chrome/MetaMask/OPFS profile was not accessible from this session, so the repeated `AbortError` has not been attributed to a specific live SDK RPC, worker, storage or duplicate-init operation. The exact disconnect-wallet popup text is absent from Tacenda source, dependencies and readable installed extension assets; the app-owned redundant permission request was removed, while legitimate first-time access remains. Final popup ownership and runtime stability require the user's actual browser capture.
+
+For capture, use the existing `http://localhost:3001` tab without clearing storage. Enable DevTools Preserve log, hard-reload, and run this before any SPP action; it should return `inactive` / `not-captured`, not `undefined`:
+
+```js
+copy(JSON.stringify({
+  diagnostics: window.__tacendaSppDiagnosticsV1,
+  sdkLogs: window.__tacendaSppSdkLogsV1 || "SDK log snapshot not captured",
+}, null, 2))
+```
+
+Then unlock Vault or open the receiving SPP flow and run the same command again. The SPP status should become `active`, with `listenerInstalled: true` and `sdkTelemetryConfigured: true`; `failed` indicates the captured startup error. The SDK log payload is sanitized before exposure: private keys, 64-byte hex values, Stellar addresses/contracts and passphrase/secret/note fields are redacted.
+
+Also record the popup's owning surface while visible: page DOM/iframe, MetaMask UI, OKX UI, or extension service-worker/devtools console. Do not authorize any approval, burn, deposit or merchant payment until the capture shows no recurring unhandled errors through the required navigation/account-change sequence.
+
+## SPP WASM abort root cause and controlled synchronization correction — 2026-12-28
+
+The installed browser SDK is `stellar-private-payments@0.5.0`, upstream tag `sdk-v0.5.0`, commit `95f1e4590b3ef0bec5d836d2f51d2b47b42e290e`. The browser stack maps to the generated abort binding: `__wbg_abort_76dea11221098ae5` invokes `AbortController.abort()`, and `__wasm_bindgen_func_elem_11947` is the rejected WASM future callback. Upstream `Client.backgroundSync()` spawns `BackgroundSync::run()` independently and resolves its own promise immediately after spawning. The loop's browser RPC requests use a 30-second timeout race; `reqwest`'s WASM `AbortGuard` aborts the fetch when the losing request future is dropped. This is why the app-level `activeOperations` list was empty: it tracked only the startup promise, not the SDK-owned loop.
+
+Tacenda now selects the SDK's supported controlled/inline mode and does not call `client.backgroundSync()`. The shared Client and encrypted OPFS Storage remain long-lived. Pool reads use the SDK's inline `ensure_synced`; inbound deposits and outbound withdrawals retain explicit `sppSync()` before financial state changes. This is an evidence-backed upstream cancellation/error-surfacing correction, not global error suppression, arbitrary delay, storage reset, cryptographic change or financial-semantic change.
+
+Local evidence: SPP separation `5/5`, TypeScript, `git diff --check`, production build and the restarted dev bundle pass. The real Chrome/MetaMask/OPFS session is not attached, so the required post-correction browser stability run remains open. No transaction was submitted.
+
+## Receive Privately Client B replacement approval reconciliation — 2026-12-28
+
+Client B's original approval hash `0x752f93eecae3095cd616bbfb8d59f0dbd65e482ffd0cd9b777b1e203b671af74` is absent from both Arbitrum Sepolia RPC observers. MetaMask's Speed up replacement `0xd250bc1f98dd0b89d93e5b72cb7bb38fbdb470364364ae9d540c0f14f092dc42` is confirmed successful at block `341952751`, nonce `6`, from wallet `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`, approving the CCTP TokenMessenger `0x8FE6B999DC680CcFDD5Bf7EB0974218be2542DAA` to spend native Arbitrum Sepolia USDC `0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d`. The Approval event amount and current allowance are both exactly `300039` raw units. Latest and pending nonce are `7`.
+
+The supplied replacement burn `0x641c2f5a48c98f1cde9c2440d399381be2d7122dc1365bba7d71c61767dcc8c4` is confirmed: nonce `7`, block `341959052`, successful `depositForBurnWithHook`, gross `300039`, destination domain `27`, Fast finality `1000`, and R2 hook `GD2XLL2YIEJSX4A3VHA7W7YRIYWENIK7FNISQK7DX4U3E6CVE2KU74EB`. Iris destination mint `d41f566885616efb107747ded43d04e300e47fc2133c58a264b98e2f2e445b99` succeeded at Stellar ledger `6493807` and emitted `mint_and_forward` of `3000000` SAC units to R2. The existing SPP deposit `b348656361008721c36b4a08edf36687913820d7216d6ce5468bfcf3274d7239` succeeded at ledger `6493810`, transferring `3000000` SAC units into the pool and emitting two new encrypted commitments. The prior R2 “no USDC” observation checked Horizon's classic asset balance rather than the Soroban SAC.
+
+The EVM receipt observer now retains the submitted hash, searches the configured public RPC for a same-sender/same-destination/same-nonce/same-calldata replacement even when the obsolete original remains visible as pending, and continues tracking the replacement receipt. It records `replacementOf` and never automatically resubmits. The harness carries the confirmed burn as a resume-only checkpoint, reads already-selected `eth_accounts` before requesting wallet access, and persists source/mint/deposit settlement checkpoints without accepting a mismatched duplicate.
+
+Targeted verification: receiving regression `14/14`, including public-RPC-pending replacement recovery; SPP separation `5/5`; CCTP regression `8/8`; receiving boundary `4/4`; receive-request `1/1`; TypeScript, diff checks and production build pass. The development server is restored at port 3001.
+
+The SPP lifecycle instrumentation is deliberately non-suppressing. It reuses a page/HMR-surviving client and OPFS session and logs session ID, operation, Stellar RPC and storage-worker context for unhandled aborts. The reported browser aborts were not independently reproduced without the user's MetaMask/OPFS profile, so their exact originating operation remains an open browser-evidence item. No identities, keys, notes, OPFS or recovery records were cleared.
+
+Next action: do not run Client B again. In the existing browser, unlock the existing primary identity and inspect the two newly synchronized private notes read-only. After the separate runtime-stability verification passes, the only remaining live step is the merchant-payment authorization.
+
+## Receive Privately reliability corrections — 2026-12-28
+
+The two requested reliability corrections are implemented without changing the Pay Privately architecture or any deployed contract.
+
+EVM approval and burn submission still use the exact reviewed MetaMask provider and payer binding. After `eth_sendTransaction` returns, the hash is emitted and retained immediately. Confirmation now queries the route's configured public RPC for `eth_getTransactionReceipt` and `eth_getTransactionByHash`; only when that observer cannot locate the hash does it cross-check the same bound injected provider. The runtime retains explicit transaction states: `submitted`, `observed`, `pending`, `confirmed`, `reverted` and `unobserved`. An unobserved hash is reported as unobserved, not pending, and no retry/resubmission is automatic. The shared path covers both EVM approval and CCTP burn.
+
+SPP now has one page-local long-lived `Client` and OPFS `Storage` session. Regular Pay and receiving openers use the same lifecycle coordinator, and compatible route runtimes reuse the session rather than starting a new background sync. Runtime stop frees only its account/pool handles; it does not call the SDK's non-awaitable `stopBackgroundSync()` and immediately dispose/close OPFS. This preserves the existing primary note-owner keys, independent receiving signer boundaries, encrypted identity records, notes and recovery state. The change relies on actual installed SDK behavior; it does not invent an awaitable shutdown or add a sleep delay.
+
+Evidence after the correction:
+
+- `receive-balance-regression.test.mjs`: `12/12`.
+- `spp-separation.test.mjs`: `5/5`.
+- `npm run test:cctp`: `8/8`.
+- TypeScript compilation and `git diff --check`: pass.
+- Headless Chrome read-only smoke: `/receive-test` returned HTTP `200` and rendered the expected harness. It used an isolated profile without MetaMask or the user's existing OPFS state, so the actual provider/OPFS lifecycle interaction remains to be run in the existing browser.
+
+No Client B approval or burn was submitted by this correction. Manual next step: reload the existing `/receive-test`, select wallet 1 (`0x532647B5E7a59F53f531e0e2ae793db96C2aff98`) on Arbitrum Sepolia, run review and read-only validation, verify the displayed wallet/chain/balance/debit/provider binding, then click Run Client B once. Authorize only the exact approval if allowance remains below `300039`. Wait for the approval hash to be observed/confirmed before approving any burn. Preserve and report any hash on an unobserved, pending or reverted outcome.
+
+## Receive Privately Client B approval recovery and SPP abort investigation — 2026-12-28
+
+The supplied Arbitrum approval hash `0x48a06756a66f69ed994f33e9544048d01e34630ee1a857ed80429f96b6abe394` is absent from both the configured Arbitrum Sepolia RPC and PublicNode, with no receipt, no nonce increment (latest/pending remain `6`) and no allowance change (`69625`, below the required `300039`). Wallet state is ETH `9990988249184850` wei and USDC `19679191` units. No CCTP burn exists after the last confirmed nonce-5 burn. Treat the approval as non-canonical/dropped; it is not resumable.
+
+Receipt polling is injected-provider-only, uses a 180-second `eth_getTransactionReceipt` loop and does not retain per-poll `null`/RPC diagnostics. The current source and compiled bundle retain a submitted hash in the timeout error; the quoted hashless message is from the earlier browser bundle. The SPP AbortError trace maps to the SDK's AbortController cancellation during the adapter's `stopBackgroundSync` → immediate client disposal → OPFS close sequence. The upstream stop API requests exit but cannot be awaited, so repeated fresh receiving sessions and the un-serialized receiving opener can race an in-flight background sync/storage request. This is independent of EVM receipt polling. Browser telemetry is needed to prove which session emitted all 41 entries; storage and identities must not be reset.
+
+No new transaction or code fix was applied in this investigation. Local SPP, receiving-runtime, CCTP and TypeScript checks remain green. Retry sequence: select wallet 1 in MetaMask on Arbitrum Sepolia, perform read-only validation, confirm the exact wallet/chain/balance/provider diagnostic, then authorize only the approval if allowance is still insufficient. Re-read the allowance before any burn.
+
+## Receive Privately Client B authorization failure and error retention — 2026-12-28
+
+Client A completed through the approved receiving path (user-reported Base burn `0xbdf133c75c5fa2caf25e2ae445b65a336e5c28d08942d91ef6740c270493d602`, Stellar receipt `61a04f0b56a338eecf10ceacadfcef2f675d576f0fc8e50326f21b21e4466f8a`). Client B's read-only review passed for wallet `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`, Arbitrum Sepolia `421614`, reviewed/live balance `19679191` raw units and planned debit `300039` raw units.
+
+The failed run left no new approval or burn on chain. Read-only RPC shows wallet ETH `9990988249184850` wei, USDC `19679191` units, TokenMessenger allowance `69625` units, and both latest/pending nonce `6`. The latest confirmed payer transaction is nonce `5`, the prior successful `60375`-unit burn `0x7a28c8c7690aa64137f71174085775bb3d67a3c5c04407d548a8449b3a6d70e8`; no later wallet-owner Approval or CCTP burn event exists. Approval gas estimation is `38704` gas, so gas was sufficient.
+
+Root cause of the generic UI error: the harness converted any thrown value that was not an `instanceof Error` into `arbitrum receiving leg failed`, losing the provider/RPC code, message, data and any transaction context. Because nonce and allowance did not change, this run failed before a transaction hash was returned; an exact historical provider code/message is not recoverable from the chain. The targeted fix now wraps provider submission/receipt/post-approval failures with stage and hash, emits a hash immediately after submission, and displays structured failure/progress details in the temporary harness. It does not alter strict checks or auto-retry.
+
+Local evidence is green: `receive-balance-regression.test.mjs` `10/10`, CCTP regression `8/8`, TypeScript and diff checks. Repeat Client B read-only validation and then one Client B run. Do not repeat Client A. If an approval is actually mined, the next run will read the existing allowance and skip a duplicate approval; if a hash appears with polling failure, inspect that hash before any resume.
+
+## Receive Privately payer-binding correction — 2026-12-28
+
+The browser failure root cause is confirmed: the receiving harness reviewed wallet 2 (`0xbAf228755E5D97112F6EfBf79E03d179eE534fdA`) at `260000` raw Base Sepolia USDC units, while unbound execution selected wallet 1 (`0x532647B5E7a59F53f531e0e2ae793db96C2aff98`) and read `8359794`. The harness now captures the exact EIP-1193 provider, payer, chain, USDC contract, reviewed balance and gross debit in an `EvmSourceReview` and forwards it through `executeEvmToSppReceiving` to `executeEvmToConfidentialVault`.
+
+Execution uses the captured provider and payer for balance, allowance, approval and burn. It explicitly rejects account, provider, network, USDC-contract, balance or debit drift before any approval/burn. The SPP note-owner identity remains the existing `GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`; it is not treated as an EVM payer.
+
+Local targeted evidence is green: the actual receiving regression covers the old wallet-1 substitution, wrong-account rejection, provider replacement, network change, changed balance, accepted `260000`/`200026` read-only path and harness forwarding; existing receiving/SPP checks are `4/4`, request checks are `1/1`, CCTP, TypeScript and diff checks pass. No financial transaction was submitted. Browser revalidation is still required. Expected diagnostic: wallet `0xbAf228755E5D97112F6EfBf79E03d179eE534fdA`, reviewed/live `260000`, planned debit `200026`, chain `84532`, correct Base native USDC contract, `providerBound: true`.
+
+## Receive Privately provider-binding correction — 2026-12-28
+
+The provider error was a false strict-reference rejection. The harness and runtime each rediscovered MetaMask from the multi-wallet injected provider list, and the runtime rejected `currentInjectedProvider !== reviewedSource.provider`. Equivalent MetaMask wrappers can differ by JavaScript object reference. The shared selector now records `brand`, discovery path, provider slot, runtime-local object ID and stable selection key. Execution compares the reviewed/runtime identities, rejects a changed brand or slot, and uses the exact provider object captured during review for account, chain, balance, allowance, approval and burn calls.
+
+The receive harness now stores `providerIdentity` alongside the reviewed EVM payer, chain, native USDC contract, raw balance and exact gross debit. It displays `reviewed` and `runtime` identities plus `referenceEqual`, `stableIdentityEqual` and `brandEqual`. Local regression coverage proves equivalent-wrapper acceptance and changed-slot rejection without submitting transactions. Browser read-only revalidation remains pending; do not authorize a transaction until it shows wallet 2, raw balance `260000`, planned debit `200026`, chain `84532` and the provider comparison.
+
 ## Receive Privately independent receiving checkpoint
 
 The remaining receiving alternative is source-integrated but not live-verified. `frontend/src/lib/spp.ts` now opens a delegated SPP deposit session with `userAddress=existing primary` and `signerAddress=fresh receiving G`; `frontend/src/lib/cctp-runtime.ts` forwards inbound CCTP to that receiving G and deposits the full arrival; `frontend/src/lib/payoutIdentity.ts` persists each request-bound receiving key only in encrypted browser storage and supports encrypted recovery with the existing primary identity; `frontend/src/lib/receivingRequest.ts` creates a genuine-G application request without fake muxed addresses.
@@ -226,3 +341,11 @@ The next milestone is **focused fragmented multi-chain funding through the exist
 ## Explicitly prohibited scope expansion
 
 Do not add a custom controller, new proof circuit, privacy protocol, mixer, bridge, chain, token, merchant wallet requirement, unlimited allowance, server-held customer key, broad refactor, UI redesign, production deployment, Mainnet operation, push or merge without explicit authorization.
+
+## Main application SPP Vault integration — 2026-12-28
+
+The primary main-app Vault is now the existing SPP Vault at `http://localhost:3001/` → `Vault`. Enter the existing Vault recovery passphrase and choose `Unlock SPP Vault`. The panel validates the saved primary note owner `GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`, unlocks an existing payout signer, synchronizes the existing encrypted OPFS-backed SPP session, and displays the SDK's checked `pool.balance()` plus note count. It does not create identities, register keys or submit transactions.
+
+The same unlocked SPP access now drives the main header balance and Pay Privately's SPP readiness gates. The old OpenZeppelin `ConfidentialWalletPanel` remains under the collapsed `Legacy Confidential Token wallet (separate)` section and is not required for the SPP workflow. The receiving harness remains at `http://localhost:3001/receive-test`; it is evidence/recovery tooling, not a second wallet.
+
+Verification status: `npm run test:spp` `6/6`, TypeScript, production build and served-bundle marker checks passed. The previous Client A and Client B receiving evidence remains preserved. Actual Chrome unlock and the live displayed `0.4998000` USDC balance still require manual inspection in the user's existing `localhost:3001` profile because this session has no browser-profile connector. Do not clear browser storage or regenerate identities if that manual check fails; capture the panel error and SPP diagnostics instead.
