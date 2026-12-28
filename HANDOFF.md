@@ -4,6 +4,14 @@ Checkpoint: 2026-12-28
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Production deployment checkpoint — 2026-12-28
+
+The current production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/), with the receiving harness live at [`/receive-test`](https://tacenda-theta.vercel.app/receive-test). GitHub `main` and `milestone-receive-privately` both point to commit `328e084`. The deployed bundle contains the SPP Vault, controlled-inline lifecycle, diagnostic instrumentation, Base/Arbitrum Testnet markers and the verified SPP pool configuration.
+
+Production asset evidence is real and verified: both HTML routes returned `200`; 17 referenced CSS/JavaScript assets and all 12 committed SPP-v5 JavaScript/WASM/manifest assets returned `200` with expected content types; COOP/COEP headers are present; and no development HMR/React Refresh/Next overlay markers were found. The public SPP pool ID now has a safe source fallback because Vercel did not inline the corresponding public env variable. Server-side env values were not exposed or independently verified.
+
+Do not treat this as proof that the SPP `AbortError` is fixed. Vercel has a separate origin and cannot see the existing localhost encrypted identities, OPFS records or private balance. Actual Chrome/MetaMask unlock, synchronization, idle stability, navigation and clean-console evidence remain required. No new financial transaction was submitted.
+
 ## Final SPP Vault runtime correction — 2026-12-28
 
 The installed `stellar-private-payments@0.5.0` dependency and generated WASM remain unchanged. The reported line `4947` is the expected `AbortController.abort()` cleanup binding. Source tracing found the actionable upstream behavior: inline pool reads call `ensure_synced`, and the SDK does not coalesce concurrent catch-ups. Tacenda previously compounded this with an explicit sync before `pool.balance()` and `pool.notes()`.

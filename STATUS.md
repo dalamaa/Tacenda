@@ -6,6 +6,18 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
+## Production deployment checkpoint — 2026-12-28
+
+Status: **VERCEL PRODUCTION ALIAS SERVING THE CURRENT CHECKPOINT — ASSET AUDIT PASSED — SPP BROWSER RUNTIME STILL REQUIRES ACTUAL CUSTOMER-BROWSER VERIFICATION**.
+
+GitHub commit `328e084` (`Fallback to verified Testnet SPP pool configuration`) is the current fast-forward head of both `milestone-receive-privately` and `main`. The existing production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/). The new `/receive-test` route is live at [`https://tacenda-theta.vercel.app/receive-test`](https://tacenda-theta.vercel.app/receive-test), and the production bundles contain the SPP Vault, controlled-inline lifecycle, diagnostics and verified Testnet pool markers unique to this checkpoint.
+
+Read-only production audit passed: `/` and `/receive-test` returned `200 text/html`; all 17 referenced Next CSS/JavaScript assets returned `200` with CSS/JavaScript content types; the 12 committed SPP-v5 manifest, worker JavaScript and WASM assets returned `200` with JSON/JavaScript/WASM content types; and `Cross-Origin-Opener-Policy: same-origin` plus `Cross-Origin-Embedder-Policy: require-corp` were present. No `webpack-hmr`, React Refresh, Next development-overlay or original-stack-frame markers were found in the production HTML/bundles.
+
+The first production probe showed that Vercel did not inline `NEXT_PUBLIC_SPP_USDC_POOL_CONTRACT_ID`; the public adapter now preserves the environment override but defaults to the already verified Testnet pool in `frontend/public/spp-v5/deployments.json`, so Vault and Pay do not become unavailable solely because public env injection is absent. The source-required environment names remain `NEXT_PUBLIC_SPP_BOOTNODE_URL`, `NEXT_PUBLIC_CCTP_DESTINATION_RELAYER_URL`, `NEXT_PUBLIC_SMART_ACCOUNT_RELAYER_URL`, `CCTP_DESTINATION_RELAYER_PRIVATE_KEY`, `CCTP_BASE_SEPOLIA_RPC_URL`, `CCTP_ARBITRUM_SEPOLIA_RPC_URL` and `STELLAR_SPONSOR_SECRET`; their values were not exposed or independently read from Vercel. GitHub reports the Vercel Preview Comments check successful; unauthenticated Vercel deployment metadata is unavailable.
+
+This production result does not prove the SPP `AbortError` is fixed. No local encrypted identity, OPFS state or `0.4998040 USDC` balance exists on the Vercel origin, and no attached Chrome/MetaMask session performed Vault unlock, note synchronization, idle navigation or console capture there. No transaction was initiated.
+
 ## Final SPP Vault runtime correction — 2026-12-28
 
 Status: **NARROW RUNTIME CORRECTION IMPLEMENTED AND LOCALLY VERIFIED — ACTUAL CHROME CLEAN-RELOAD VERIFICATION REQUIRED — NO NEW FINANCIAL TRANSACTION**.
