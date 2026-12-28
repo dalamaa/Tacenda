@@ -1,10 +1,31 @@
 # Tacenda project status
 
-Checkpoint date: 2026-12-27
-Branch: `main`
+Checkpoint date: 2026-12-28
+Branch: `milestone-receive-privately`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
+
+## Receive Privately independent receiving checkpoint — 2026-12-28
+
+Status: **SOURCE INTEGRATION PASS / LIVE TEST BLOCKED — second independent payer unavailable**.
+
+The independent receiving architecture is supported by the installed `stellar-private-payments@0.5.0` SDK and the existing deployed SPP USDC pool. The new receiving session binds `userAddress` to the existing registered primary note owner and `signerAddress` to a fresh, genuine Stellar `G...` receiving identity. The receiving signer is not asked to derive or register privacy keys. CCTP forwards to the receiving G, then the delegated SPP deposit writes the private note for the primary owner. The application-layer request object carries the validated receiving G and never constructs an `M...` or `W...` value.
+
+Implemented source boundary on this branch:
+
+- `frontend/src/lib/payoutIdentity.ts` adds request-bound receiving identities, encrypted local persistence, and encrypted primary+receiving recovery backups.
+- `frontend/src/lib/receivingRequest.ts` creates a non-financial request object from a validated G address.
+- `frontend/src/lib/spp.ts` adds `openSppReceivingRuntime`, which uses the existing primary keys and a delegated receiving signer, plus full-arrival deposit and explicit-key transfer wrappers.
+- `frontend/src/lib/cctp-runtime.ts` adds `executeEvmToSppReceiving`, forwarding CCTP to the fresh G and passing the full seven-decimal arrival to SPP.
+
+Targeted non-financial verification passed: `npm run test:receive` `4/4`, `npm run test:receive-request` `1/1`, `npm run test:spp` `4/4`, `npm run test:cctp` `8/8`, TypeScript compilation and `git diff --check`.
+
+Read-only Testnet preflight found one known payer only: `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`. Current balances are Base `8.359794 USDC` plus `0.008996494222369313 ETH`, and Arbitrum `19.679191 USDC` plus `0.00999098824918485 ETH`. Circle currently quotes Fast inbound at `1.3` bps for both routes. The exact minimum source funding for the requested test is Base `0.200026 USDC` plus Base gas for Client A and Arbitrum `0.300039 USDC` plus Arbitrum gas for Client B; these must be two distinct payer identities. No second payer was found or reused, and no Phase 4 transaction was submitted.
+
+Fee semantics are verified and correct: the SPP SDK amount is the desired private-note amount, while the deployed pool adds its `1000` seven-decimal-unit fee to public `ext_amount`. Historical envelopes show `ext_amount` exactly equals each CCTP arrival and the private `public_amount` is one fee lower. The receiving executor mirrors the existing path by subtracting exactly one pool fee before `pool.deposit`; there is no confirmed double-fee defect and the Pay path was not changed.
+
+The live receiving test, primary-note ownership, public-graph inspection and SPP-to-SPP amount-confidentiality test remain **NOT VERIFIED**. Do not treat the source pass as live evidence.
 
 ## Durable working private-payment checkpoint — 2026-12-27
 

@@ -12,6 +12,8 @@
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
     "test:cctp": "node --test scripts/cctp-regression.test.mjs",
     "test:spp": "node --test scripts/spp-separation.test.mjs",
+    "test:receive": "node --test scripts/receive-private-regression.test.mjs",
+    "test:receive-request": "node --test scripts/receive-request-regression.test.mjs",
     "test:external": "node --test scripts/external-wallet-regression.test.mjs",
     "test:smart-account": "node --test scripts/smart-account-adapter.test.mjs"
   },

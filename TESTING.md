@@ -1,8 +1,29 @@
 # Tacenda Milestone 1B Testing
 
-Checkpoint date: 2026-12-27
+Checkpoint date: 2026-12-28
 Network: Stellar Testnet only
 Status: **PARTIAL — one complete fragmented SPP cross-chain payment is verified; three-run repeatability remains open**
+
+## Receive Privately independent receiving checkpoint — 2026-12-28
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Independent receiving SDK boundary | SOURCE PASS | `Client.account` supports `userAddress` distinct from `signerAddress`; the new runtime keeps the existing primary as note owner and fresh G as deposit signer. |
+| Genuine application-layer request | SOURCE PASS | `receivingRequest.ts` validates a real Stellar G with `StrKey.isValidEd25519PublicKey`; no fake muxed address is generated. |
+| Encrypted receiving identity | SOURCE PASS | Request-bound AES-GCM/PBKDF2 local record plus primary+receiving encrypted backup/restore; mismatch refuses replacement. |
+| CCTP → receiving G → SPP | SOURCE PASS | `executeEvmToSppReceiving` forwards to the fresh G, subtracts exactly one deployed pool fee, and calls `pool.deposit(noteAmount)` after `client.sync()`; public `ext_amount` remains the exact arrival. |
+| Explicit-key private transfer | SOURCE PASS | Installed SDK `0.5.0` exposes `transferToKeys(note_public_key_hex, encryption_public_key_hex, amount)`; wrapper validates two 32-byte keys. |
+| Targeted checks | PASS | `test:receive` 4/4, `test:receive-request` 1/1, `test:spp` 4/4, `test:cctp` 8/8, TypeScript and `git diff --check`. |
+| Two independent funded payers | BLOCKED | Only the existing payer `0x5326…ff98` was found. Do not reuse it for both clients. |
+| Live receiving and consolidation | NOT RUN | Requires a second distinct payer and manual wallet authorization; no new financial transaction was submitted. |
+
+Current read-only balances for the known payer: Base `8.359794 USDC` / `0.008996494222369313 ETH`; Arbitrum `19.679191 USDC` / `0.00999098824918485 ETH`. Current Fast inbound quote is `1.3` bps on both routes. Minimum gross source amounts for net arrivals are Base `0.200026 USDC` → `0.200000` and Arbitrum `0.300039 USDC` → `0.300000`, before native gas.
+
+Fee finding: no defect was confirmed. The SDK/deployed pool defines the `deposit` argument as the desired private-note amount and adds the `0.0001000 USDC` fee to public `ext_amount`. Historical deposit envelopes show public `ext_amount` exactly equal to CCTP arrival and private `public_amount` one fee lower. The independent receiving path mirrors the existing correct one-fee reservation.
+
+### Minimum live test, when the blocker is cleared
+
+Use two distinct funded EVM addresses: Client A on Base sends gross `0.200026 USDC` at the current Fast quote to fresh receiving G `R1`; Client B on Arbitrum sends gross `0.300039 USDC` to a different fresh receiving G `R2`. Confirm both Iris attestations and Stellar forwards, run two delegated SPP deposits with the existing primary note owner, verify two new notes and a `0.4998000 USDC` private balance increase (`0.2000000 - 0.0001000` plus `0.3000000 - 0.0001000`), then use the existing Pay flow for a fresh Base merchant at `0.490000 USDC`. Reconcile every source, forward, deposit, private withdrawal and destination receipt; stop on any partial stage and resume the confirmed hash rather than reburning.
 
 ## Final fragmented payment evidence — 2026-12-27
 

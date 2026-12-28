@@ -18,10 +18,11 @@ import {
 } from "./confidentialWallet";
 import { readPayoutAccount, payoutIdentityHasEnoughUsdc, type PayoutIdentity } from "./payoutIdentity";
 import type { ChainClient, Signer } from "stellar-confidential-token-sdk";
-import type { SppRuntime } from "./spp";
+import type { SppReceivingRuntime, SppRuntime } from "./spp";
 import {
   normalizeSppOperationReceipt,
   sppDeposit,
+  sppReceivingDeposit,
   sppWithdrawToPayout,
   SPP_USDC_POOL_FEE_UNITS,
 } from "./spp";
@@ -1008,6 +1009,68 @@ export async function executeEvmToSpp(params: {
       await params.sppRuntime.client.sync();
       const receipt = normalizeSppOperationReceipt(
         await sppDeposit(params.sppRuntime, amountUnits7 - SPP_USDC_POOL_FEE_UNITS),
+      );
+      return { hash: receipt.hash };
+    },
+  });
+}
+
+/**
+ * Inbound CCTP to an independent receiving G followed by a delegated SPP
+ * deposit. The recipient in the Circle hook is never the primary note-owner;
+ * the SPP account instead binds `userAddress=primary` and
+ * `signerAddress=receiving`. The CCTP arrival is reduced by exactly one pool
+ * fee before `deposit`: SPP treats the SDK amount as the desired private-note
+ * amount and adds its 0.0001000-USDC fee to public `ext_amount` itself.
+ */
+export async function executeEvmToSppReceiving(params: {
+  sourceChain: "base" | "arbitrum";
+  sourceId?: string;
+  amountUsdc: string;
+  approvedGrossAmountUsdc?: string;
+  approvedMaximumGrossAmountUsdc?: string;
+  approvedBalanceUnits6?: string;
+  approvedFeeBps?: string;
+  receivingStellarAddress: string;
+  sppRuntime: SppReceivingRuntime;
+  walletProvider?: "metamask" | "okx";
+  resumeSourceTxHash?: string;
+  resumeStellarMintTxHash?: string;
+  onStep?: (step: string) => void;
+  onProgress?: CctpProgressHandler;
+  onSourceBurn?: (burn: CctpSourceBurn) => void;
+}): Promise<CctpExecutionReceipt> {
+  if (params.sppRuntime.receivingAddress !== params.receivingStellarAddress) {
+    throw new Error("The CCTP forward recipient must be the bound independent receiving G address.");
+  }
+  if (params.sppRuntime.noteOwnerAddress === params.receivingStellarAddress) {
+    throw new Error("The receiving G address must not be the SPP note owner.");
+  }
+  if (params.sppRuntime.registrationRequired) {
+    throw new Error("The primary SPP privacy identity must be registered before starting inbound receiving.");
+  }
+  return executeEvmToConfidentialVault({
+    sourceChain: params.sourceChain,
+    sourceId: params.sourceId,
+    amountUsdc: params.amountUsdc,
+    approvedGrossAmountUsdc: params.approvedGrossAmountUsdc,
+    approvedMaximumGrossAmountUsdc: params.approvedMaximumGrossAmountUsdc,
+    approvedBalanceUnits6: params.approvedBalanceUnits6,
+    approvedFeeBps: params.approvedFeeBps,
+    stellarRecipient: params.receivingStellarAddress,
+    walletProvider: params.walletProvider,
+    resumeSourceTxHash: params.resumeSourceTxHash,
+    resumeStellarMintTxHash: params.resumeStellarMintTxHash,
+    onStep: params.onStep,
+    onProgress: params.onProgress,
+    onSourceBurn: params.onSourceBurn,
+    onStellarArrival: async (amountUnits7) => {
+      if (amountUnits7 <= SPP_USDC_POOL_FEE_UNITS) {
+        throw new Error("The inbound CCTP amount does not cover the deployed SPP pool deposit fee.");
+      }
+      await params.sppRuntime.client.sync();
+      const receipt = normalizeSppOperationReceipt(
+        await sppReceivingDeposit(params.sppRuntime, amountUnits7 - SPP_USDC_POOL_FEE_UNITS),
       );
       return { hash: receipt.hash };
     },

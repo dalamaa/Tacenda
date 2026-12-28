@@ -33,6 +33,7 @@ export const PAYOUT_IDENTITY_STORAGE_KEY = "tacenda:payout-identity:v1";
 export const FUNDING_IDENTITY_STORAGE_KEY = "tacenda:spp-funding-identity:v1";
 export const FRESH_PAYOUT_IDENTITY_META_KEY = "tacenda:spp-fresh-payout-meta:v1";
 const FRESH_PAYOUT_IDENTITY_PREFIX = "tacenda:spp-fresh-payout:v1:";
+const RECEIVING_IDENTITY_PREFIX = "tacenda:spp-receiving-identity:v1:";
 export const PAYOUT_IDENTITY_NETWORK_PASSPHRASE = Networks.TESTNET;
 const HORIZON_TESTNET = "https://horizon-testnet.stellar.org";
 const FRIENDBOT_TESTNET = "https://friendbot.stellar.org";
@@ -68,6 +69,7 @@ export interface ManagedStellarIdentity {
 
 export type PayoutIdentity = ManagedStellarIdentity;
 export type FundingIdentity = ManagedStellarIdentity;
+export type ReceivingIdentity = ManagedStellarIdentity;
 
 function assertBrowser(): void {
   if (typeof window === "undefined" || typeof localStorage === "undefined") {
@@ -234,6 +236,51 @@ export async function unlockFundingIdentity(passphrase: string): Promise<Funding
   return unlockManagedIdentity("funding", passphrase);
 }
 
+function receivingStorageKey(requestId: string): string {
+  if (!/^[A-Za-z0-9._~-]{1,128}$/.test(requestId)) {
+    throw new Error("The receiving request identifier must be a stable, non-secret application identifier.");
+  }
+  return `${RECEIVING_IDENTITY_PREFIX}${requestId}`;
+}
+
+export function hasReceivingIdentity(requestId: string): boolean {
+  return typeof localStorage !== "undefined" && Boolean(localStorage.getItem(receivingStorageKey(requestId)));
+}
+
+export async function createReceivingIdentity(
+  requestId: string,
+  passphrase: string,
+): Promise<ReceivingIdentity> {
+  assertBrowser();
+  if (!passphrase) throw new Error("A recovery passphrase is required for the receiving identity.");
+  const storageKey = receivingStorageKey(requestId);
+  if (localStorage.getItem(storageKey)) {
+    throw new Error("This payment request already has a receiving identity; unlock it instead of creating another one.");
+  }
+  const identity = makeManagedIdentity(Keypair.random().secret(), new Date().toISOString(), storageKey);
+  await saveManagedIdentity(storageKey, identity, passphrase);
+  return identity;
+}
+
+export async function unlockReceivingIdentity(
+  requestId: string,
+  passphrase: string,
+): Promise<ReceivingIdentity> {
+  assertBrowser();
+  if (!passphrase) throw new Error("A recovery passphrase is required for the receiving identity.");
+  return unlockManagedIdentityAtStorageKey(receivingStorageKey(requestId), undefined, passphrase);
+}
+
+export async function loadOrCreateReceivingIdentity(params: {
+  requestId: string;
+  passphrase: string;
+  mode: "create" | "unlock";
+}): Promise<ReceivingIdentity> {
+  return params.mode === "create"
+    ? createReceivingIdentity(params.requestId, params.passphrase)
+    : unlockReceivingIdentity(params.requestId, params.passphrase);
+}
+
 export async function loadOrCreatePayoutIdentity(params: {
   passphrase: string;
   mode: "create" | "unlock";
@@ -352,11 +399,25 @@ export interface SppIdentityBackupVerification {
   payoutAddress: string;
 }
 
+export interface SppReceivingIdentityBackupVerification {
+  requestId: string;
+  primaryAddress: string;
+  receivingAddress: string;
+}
+
 interface SppIdentityBackupEnvelope {
   version: 1;
   createdAt: string;
   funding: { address: string; encrypted: string };
   payout: { address: string; encrypted: string };
+}
+
+interface SppReceivingIdentityBackupEnvelope {
+  version: 1;
+  requestId: string;
+  createdAt: string;
+  primary: { address: string; encrypted: string };
+  receiving: { address: string; encrypted: string };
 }
 
 async function encryptedIdentityRecord(identity: ManagedStellarIdentity, passphrase: string): Promise<string> {
@@ -443,6 +504,95 @@ export async function restoreSppIdentityBackup(backup: string, passphrase: strin
   localStorage.setItem(storageKey, envelope.payout.encrypted);
   writeFreshPayoutMeta({ version: 1, storageKey, address: verified.payoutAddress, status: "prepared" });
   await unlockFreshPayoutIdentity(passphrase, { storageKey, address: verified.payoutAddress });
+  return verified;
+}
+
+/**
+ * Back up the note owner together with the independent receiving signer. Both
+ * records stay encrypted with the existing Vault passphrase; only the public
+ * addresses and request binding are exposed in the envelope.
+ */
+export async function createSppReceivingIdentityBackup(
+  primaryIdentity: FundingIdentity,
+  receivingIdentity: ReceivingIdentity,
+  requestId: string,
+  passphrase: string,
+): Promise<string> {
+  receivingStorageKey(requestId);
+  if (primaryIdentity.address === receivingIdentity.address) {
+    throw new Error("The SPP receiving backup requires distinct note-owner and receiving addresses.");
+  }
+  const envelope: SppReceivingIdentityBackupEnvelope = {
+    version: 1,
+    requestId,
+    createdAt: new Date().toISOString(),
+    primary: { address: primaryIdentity.address, encrypted: await encryptedIdentityRecord(primaryIdentity, passphrase) },
+    receiving: { address: receivingIdentity.address, encrypted: await encryptedIdentityRecord(receivingIdentity, passphrase) },
+  };
+  await verifySppReceivingIdentityBackup(JSON.stringify(envelope), passphrase);
+  return JSON.stringify(envelope);
+}
+
+export async function verifySppReceivingIdentityBackup(
+  backup: string,
+  passphrase: string,
+): Promise<SppReceivingIdentityBackupVerification> {
+  let envelope: SppReceivingIdentityBackupEnvelope;
+  try {
+    envelope = JSON.parse(backup) as SppReceivingIdentityBackupEnvelope;
+  } catch {
+    throw new Error("The SPP receiving identity backup is not valid JSON.");
+  }
+  if (
+    envelope?.version !== 1 ||
+    typeof envelope.requestId !== "string" ||
+    typeof envelope.primary?.address !== "string" ||
+    typeof envelope.primary?.encrypted !== "string" ||
+    typeof envelope.receiving?.address !== "string" ||
+    typeof envelope.receiving?.encrypted !== "string"
+  ) throw new Error("The SPP receiving identity backup has an unsupported shape.");
+  receivingStorageKey(envelope.requestId);
+  const verify = async (entry: { address: string; encrypted: string }, label: string): Promise<string> => {
+    const record = await decryptJson<EncryptedPayoutIdentity>(parseEncryptedBlob(entry.encrypted, `${label} SPP receiving identity backup`), passphrase);
+    const identity = makeManagedIdentity(record.secret, record.createdAt, `${RECEIVING_IDENTITY_PREFIX}backup-${label}`);
+    if (identity.address !== entry.address || record.address !== entry.address) {
+      throw new Error(`The ${label} SPP receiving identity backup address does not match its key.`);
+    }
+    return identity.address;
+  };
+  const primaryAddress = await verify(envelope.primary, "primary");
+  const receivingAddress = await verify(envelope.receiving, "receiving");
+  if (primaryAddress === receivingAddress) {
+    throw new Error("The SPP receiving identity backup contains the same address for both roles.");
+  }
+  return { requestId: envelope.requestId, primaryAddress, receivingAddress };
+}
+
+export async function restoreSppReceivingIdentityBackup(
+  backup: string,
+  passphrase: string,
+): Promise<SppReceivingIdentityBackupVerification> {
+  assertBrowser();
+  const verified = await verifySppReceivingIdentityBackup(backup, passphrase);
+  const envelope = JSON.parse(backup) as SppReceivingIdentityBackupEnvelope;
+  const existingPrimary = localStorage.getItem(FUNDING_IDENTITY_STORAGE_KEY);
+  if (!existingPrimary) {
+    throw new Error("Refusing to restore a receiving signer without the existing encrypted primary SPP identity.");
+  }
+  const primary = await unlockFundingIdentity(passphrase);
+  if (primary.address !== verified.primaryAddress) {
+    throw new Error("Refusing to replace a different existing primary SPP identity.");
+  }
+  const storageKey = receivingStorageKey(verified.requestId);
+  const existingReceiving = localStorage.getItem(storageKey);
+  if (existingReceiving) {
+    const existing = await unlockReceivingIdentity(verified.requestId, passphrase);
+    if (existing.address !== verified.receivingAddress) {
+      throw new Error("Refusing to replace a different receiving identity bound to this payment request.");
+    }
+  } else {
+    localStorage.setItem(storageKey, envelope.receiving.encrypted);
+  }
   return verified;
 }
 

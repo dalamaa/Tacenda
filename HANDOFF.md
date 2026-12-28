@@ -1,8 +1,20 @@
 # Tacenda handoff
 
-Checkpoint: 2026-12-27
-Branch: `main`
+Checkpoint: 2026-12-28
+Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
+
+## Receive Privately independent receiving checkpoint
+
+The remaining receiving alternative is source-integrated but not live-verified. `frontend/src/lib/spp.ts` now opens a delegated SPP deposit session with `userAddress=existing primary` and `signerAddress=fresh receiving G`; `frontend/src/lib/cctp-runtime.ts` forwards inbound CCTP to that receiving G and deposits the full arrival; `frontend/src/lib/payoutIdentity.ts` persists each request-bound receiving key only in encrypted browser storage and supports encrypted recovery with the existing primary identity; `frontend/src/lib/receivingRequest.ts` creates a genuine-G application request without fake muxed addresses.
+
+The installed SDK explicitly supports the boundary and `transferToKeys`, but the receiving signer need not register privacy keys because the primary note owner’s stored keys encrypt the output note. A private transfer to the primary is therefore unnecessary for the direct route. If a separate transfer is used, the SDK exposes only encrypted note outputs and a zero external amount; the exact SPP-to-SPP live confidentiality result remains unverified here.
+
+Read-only preflight found only the known payer `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`, with Base `8.359794 USDC` / `0.008996494222369313 ETH` and Arbitrum `19.679191 USDC` / `0.00999098824918485 ETH`. The current Fast quote is `1.3` bps. The exact requested test needs two distinct payers with at least Base `0.200026 USDC` plus gas and Arbitrum `0.300039 USDC` plus gas. No second payer was available, so no burn, forward, deposit, withdrawal or settlement was submitted.
+
+Fee semantics are verified rather than defective: SPP's SDK `deposit(amount)` argument is the desired private-note amount, and the deployed pool adds `1000` seven-decimal units to public `ext_amount`. Historical envelopes show public `ext_amount` equal to the CCTP arrival and private `public_amount` one fee lower. The receiving path reserves exactly one fee, matching the existing Pay path; no Pay change was needed.
+
+Targeted checks: `npm run test:receive` 4/4, `npm run test:receive-request` 1/1, `npm run test:spp` 4/4, `npm run test:cctp` 8/8, TypeScript and `git diff --check`. Browser storage, OPFS, existing notes and payment history were not cleared or modified. The next live step is exactly the two-payer receiving test in `TESTING.md`; it requires the second payer and manual wallet authorization.
 
 This file is the durable starting point for the next Codex session. Read it after `rules.md`, `STATUS.md` and `README.md`. It records the current implementation boundary, verified evidence, limitations and next milestone. Do not infer stronger claims from the existence of a working UI.
 

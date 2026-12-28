@@ -15,7 +15,7 @@ import initSpp, {
   type WalletSigner,
 } from "stellar-private-payments";
 import { hash, Keypair, TransactionBuilder } from "@stellar/stellar-sdk";
-import type { PayoutIdentity } from "./payoutIdentity";
+import type { FundingIdentity, PayoutIdentity, ReceivingIdentity } from "./payoutIdentity";
 import { STELLAR_TESTNET_RPC } from "./stellar";
 import {
   CONFIDENTIAL_USDC_ISSUER,
@@ -65,6 +65,24 @@ export interface SppRuntime {
   readonly stop: () => Promise<void>;
 }
 
+/**
+ * Receiving session: the independent G account signs the pool call, while the
+ * existing primary identity remains the private-note owner. The receiving
+ * signer is deliberately not asked to derive or register privacy keys.
+ */
+export interface SppReceivingRuntime {
+  readonly client: SppClient;
+  readonly storage: SppStorage;
+  readonly account: Account;
+  readonly pool: PrivatePool;
+  readonly address: string;
+  readonly noteOwnerAddress: string;
+  readonly receivingAddress: string;
+  readonly poolContract: string;
+  registrationRequired: boolean;
+  readonly stop: () => Promise<void>;
+}
+
 export interface SppOperationReceipt { hash: string; raw: unknown; }
 
 export interface SppDisclosureRequest {
@@ -79,6 +97,7 @@ let wasmReady = false;
 let deploymentPromise: Promise<ContractConfigInput> | null = null;
 let circuitLockPromise: Promise<CircuitLockInput> | null = null;
 let activeRuntime: SppRuntime | null = null;
+let activeReceivingRuntime: SppReceivingRuntime | null = null;
 let runtimeOpening: Promise<SppRuntime> | null = null;
 let runtimeOpeningKey: string | null = null;
 
@@ -241,6 +260,7 @@ async function openSppRuntimeInternal(params: {
     return activeRuntime;
   }
   if (activeRuntime) await activeRuntime.stop();
+  if (activeReceivingRuntime) await activeReceivingRuntime.stop();
   await ensureWasm();
   const [contractConfig, circuitLock, storage] = await Promise.all([
     loadDeployment(), loadCircuitLock(), openSppStorage(params.passphrase),
@@ -344,6 +364,116 @@ async function openSppRuntimeInternal(params: {
 }
 
 /**
+ * Open the supported delegated-deposit boundary. `userAddress` is the
+ * existing registered note owner; `signerAddress` is a fresh receiving G.
+ * The fresh signer therefore pays and authorizes the public deposit call, but
+ * the resulting note is encrypted for the primary owner's stored keys.
+ */
+async function openSppReceivingRuntimeInternal(params: {
+  primaryIdentity: FundingIdentity;
+  receivingIdentity: ReceivingIdentity;
+  passphrase: string;
+  poolContract?: string;
+  bootnodeUrl?: string;
+}): Promise<SppReceivingRuntime> {
+  assertValidGAddress(params.primaryIdentity.address);
+  assertValidGAddress(params.receivingIdentity.address);
+  if (params.primaryIdentity.address === params.receivingIdentity.address) {
+    throw new Error("The SPP note owner and receiving signer must be independent Stellar accounts.");
+  }
+  const poolContract = configuredPool(params.poolContract);
+  if (
+    activeReceivingRuntime &&
+    activeReceivingRuntime.noteOwnerAddress === params.primaryIdentity.address &&
+    activeReceivingRuntime.receivingAddress === params.receivingIdentity.address &&
+    activeReceivingRuntime.poolContract === poolContract
+  ) return activeReceivingRuntime;
+  if (activeReceivingRuntime) await activeReceivingRuntime.stop();
+  if (activeRuntime) await activeRuntime.stop();
+  await ensureWasm();
+  const [contractConfig, circuitLock, storage] = await Promise.all([
+    loadDeployment(), loadCircuitLock(), openSppStorage(params.passphrase),
+  ]);
+  console.info("[Tacenda][SPP] receiving-storage:open:complete", {
+    noteOwnerAddress: params.primaryIdentity.address,
+    receivingAddress: params.receivingIdentity.address,
+    poolContract,
+  });
+  const needsBootnode = await bootnodeRequired(STELLAR_TESTNET_RPC, storage, { contractConfig });
+  const bootnodeUrl = params.bootnodeUrl || SPP_BOOTNODE_URL;
+  if (needsBootnode && !bootnodeUrl) {
+    throw new Error("SPP requires a historical-sync bootnode for this browser state; configure NEXT_PUBLIC_SPP_BOOTNODE_URL before continuing.");
+  }
+  const client = await SdkClient.new({
+    rpcUrl: STELLAR_TESTNET_RPC,
+    storage,
+    contractConfig,
+    circuitLock,
+    circuitsBaseUrl: `${window.location.origin}${SPP_PUBLIC_ROOT}/circuits/`,
+    proverWorkerUrl: `${window.location.origin}${SPP_PROVER_WORKER_URL}`,
+    bootnodeUrl: bootnodeUrl || undefined,
+  });
+  let cleanupOwnerAccount: Account | null = null;
+  let cleanupAccount: Account | null = null;
+  let cleanupPool: PrivatePool | null = null;
+  try {
+    await client.backgroundSync();
+    const ownerAccount = await client.account(
+      { networkPassphrase: TESTNET_NETWORK_PASSPHRASE, userAddress: params.primaryIdentity.address },
+      createSppWalletSigner(params.primaryIdentity),
+    );
+    cleanupOwnerAccount = ownerAccount;
+    await deriveAndVerifyPrivacyKeys(ownerAccount, params.primaryIdentity.address, "funding");
+    const registrationRequired = !(await ownerAccount.isRegistered());
+    if (registrationRequired) {
+      throw new Error("The primary SPP privacy identity must already be registered before a delegated receiving signer can deposit.");
+    }
+    const account = await client.account(
+      {
+        networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
+        userAddress: params.primaryIdentity.address,
+        signerAddress: params.receivingIdentity.address,
+      },
+      createSppWalletSigner(params.receivingIdentity),
+    );
+    cleanupAccount = account;
+    const pool = await account.pool({ poolContract });
+    cleanupPool = pool;
+    const poolInfo = await pool.poolInfo();
+    const poolFee = poolInfo.fee;
+    poolInfo.free();
+    if (poolFee !== SPP_USDC_POOL_FEE_UNITS) {
+      throw new Error(`The deployed SPP USDC pool fee is ${poolFee} units; expected ${SPP_USDC_POOL_FEE_UNITS}.`);
+    }
+    let runtime!: SppReceivingRuntime;
+    let stopPromise: Promise<void> | null = null;
+    runtime = {
+      client,
+      storage,
+      account,
+      pool,
+      address: params.receivingIdentity.address,
+      noteOwnerAddress: params.primaryIdentity.address,
+      receivingAddress: params.receivingIdentity.address,
+      poolContract,
+      registrationRequired: false,
+      stop: () => {
+        stopPromise ??= (async () => {
+          if (activeReceivingRuntime === runtime) activeReceivingRuntime = null;
+          await disposeSppClient(client, storage, cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
+        })();
+        return stopPromise;
+      },
+    };
+    activeReceivingRuntime = runtime;
+    return runtime;
+  } catch (error) {
+    await disposeSppClient(client, storage, cleanupPool, null, cleanupOwnerAccount, cleanupAccount);
+    throw error;
+  }
+}
+
+/**
  * The upstream SDK requires one OPFS-backed storage/client session per page.
  * Serialize opens so rapid React submit events cannot create competing workers.
  */
@@ -373,6 +503,16 @@ export function openSppRuntime(params: {
   return runtimeOpening;
 }
 
+export function openSppReceivingRuntime(params: {
+  primaryIdentity: FundingIdentity;
+  receivingIdentity: ReceivingIdentity;
+  passphrase: string;
+  poolContract?: string;
+  bootnodeUrl?: string;
+}): Promise<SppReceivingRuntime> {
+  return openSppReceivingRuntimeInternal(params);
+}
+
 export async function registerSppPublicKeys(runtime: SppRuntime): Promise<string> {
   if (!runtime.registrationRequired) throw new Error("The SPP privacy identity is already registered.");
   const txHash = await runtime.account.registerPublicKeys();
@@ -393,9 +533,28 @@ export async function sppNotes(runtime: SppRuntime): Promise<unknown> { assertRe
 export async function sppDeposit(runtime: SppRuntime, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertAmount(amountUnits7); return runtime.pool.deposit(amountUnits7);
 }
+/** Deposits the desired private-note amount; the pool adds its fee to public ext_amount exactly once. */
+export async function sppReceivingDeposit(runtime: SppReceivingRuntime, noteAmountUnits7: bigint): Promise<unknown> {
+  if (runtime.registrationRequired) throw new Error("The primary SPP privacy identity is not registered.");
+  assertAmount(noteAmountUnits7);
+  return runtime.pool.deposit(noteAmountUnits7);
+}
 export async function sppPrivateTransfer(runtime: SppRuntime, recipientAddress: string, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertValidGAddress(recipientAddress); assertAmount(amountUnits7);
   return runtime.pool.transfer(recipientAddress, amountUnits7);
+}
+export async function sppPrivateTransferToKeys(
+  runtime: SppRuntime,
+  notePublicKeyHex: string,
+  encryptionPublicKeyHex: string,
+  amountUnits7: bigint,
+): Promise<unknown> {
+  assertRegistered(runtime);
+  if (!/^0x[0-9a-f]{64}$/i.test(notePublicKeyHex) || !/^0x[0-9a-f]{64}$/i.test(encryptionPublicKeyHex)) {
+    throw new Error("SPP explicit private-transfer keys must each be 32-byte hexadecimal values.");
+  }
+  assertAmount(amountUnits7);
+  return runtime.pool.transferToKeys(notePublicKeyHex, encryptionPublicKeyHex, amountUnits7);
 }
 export async function sppWithdrawToPayout(runtime: SppRuntime, payoutAddress: string, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertValidGAddress(payoutAddress); assertAmount(amountUnits7);
