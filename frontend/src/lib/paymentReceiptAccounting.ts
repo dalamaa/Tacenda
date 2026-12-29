@@ -1,11 +1,11 @@
 export interface ExecutedSourceRow {
   sourceId: string;
-  chainId: "base" | "arbitrum";
+  chainId: "base" | "arbitrum" | "stellar";
   label: string;
   grossUnits6: string;
   netUnits6: string;
   feeUnits6: string;
-  evidence: "verified-receipt" | "reviewed-same-network-plan";
+  evidence: "verified-receipt" | "reviewed-same-network-plan" | "verified-private-settlement";
 }
 
 interface ReceiptLike {
@@ -32,7 +32,7 @@ interface PaymentLike {
   paymentMethod?: string;
   settlementMode?: string;
   sources?: SourceLike[];
-  planSnapshot?: { sources?: SourceLike[] };
+  planSnapshot?: { sources?: SourceLike[]; sppWithdrawalFeeUsdc?: string };
   completedReceipts?: ReceiptLike[];
 }
 
@@ -43,8 +43,10 @@ function parseUnits6(value: unknown): bigint | null {
   return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
 }
 
-function rowLabel(chainId: "base" | "arbitrum"): string {
-  return chainId === "base" ? "Base Sepolia" : "Arbitrum Sepolia";
+function rowLabel(chainId: "base" | "arbitrum" | "stellar"): string {
+  if (chainId === "base") return "Base Sepolia";
+  if (chainId === "arbitrum") return "Arbitrum Sepolia";
+  return "Stellar confidential vault";
 }
 
 function addRow(
@@ -93,6 +95,29 @@ export function buildExecutedSourceRows(payment: PaymentLike): ExecutedSourceRow
   }
 
   for (const receipt of payment.completedReceipts || []) {
+    if (!isStandard && receipt.sourceChain === "stellar") {
+      const net = parseUnits6(receipt.amountUsdc);
+      const cctpFee = parseUnits6(receipt.feeUsdc) ?? 0n;
+      const privateSource = planSources.find((source) => source.chainId === "stellar");
+      const reviewedGross = parseUnits6(privateSource?.grossAmountUsdc || privateSource?.amountUsdc);
+      const gross = reviewedGross !== null && net !== null && reviewedGross >= net
+        ? reviewedGross
+        : net !== null
+          ? net + cctpFee + (parseUnits6(payment.planSnapshot?.sppWithdrawalFeeUsdc) ?? 0n)
+          : null;
+      if (net !== null && gross !== null && net > 0n && gross >= net) {
+        addRow(rows, seen, {
+          sourceId: receipt.sourceId || "stellar-private-withdrawal",
+          chainId: "stellar",
+          label: rowLabel("stellar"),
+          grossUnits6: gross.toString(),
+          netUnits6: net.toString(),
+          feeUnits6: (gross - net).toString(),
+          evidence: "verified-private-settlement",
+        });
+      }
+      continue;
+    }
     if (
       (receipt.sourceChain !== "base" && receipt.sourceChain !== "arbitrum") ||
       receipt.legType === "merchant-settlement" ||

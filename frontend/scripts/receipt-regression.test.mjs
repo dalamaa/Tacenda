@@ -70,3 +70,36 @@ test("Standard receipt accounting includes the same-network source without dupli
   assert.equal(rows.reduce((sum, row) => sum + BigInt(row.feeUnits6), 0n), 75n);
   assert.equal(rows.filter((row) => row.evidence === "reviewed-same-network-plan").length, 1);
 });
+
+test("Private-only receipt includes the SPP withdrawal fee without inventing a deposit", async () => {
+  const { buildExecutedSourceRows } = await loadAccountingModule();
+  const rows = buildExecutedSourceRows({
+    paymentMethod: "private",
+    settlementMode: "spp",
+    destinationChain: "base",
+    planSnapshot: {
+      sources: [{
+        id: "stellar-vault",
+        chainId: "stellar",
+        label: "Stellar confidential vault",
+        amountUsdc: "0.490100",
+        grossAmountUsdc: "0.490100",
+      }],
+      sppWithdrawalFeeUsdc: "0.000100",
+    },
+    completedReceipts: [{
+      sourceId: "merchant-settlement",
+      sourceChain: "stellar",
+      sourceTxHash: "55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31",
+      amountUsdc: "0.490000",
+      feeUsdc: "0.000000",
+    }],
+  });
+
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].label, "Stellar confidential vault");
+  assert.equal(rows[0].grossUnits6, "490100");
+  assert.equal(rows[0].netUnits6, "490000");
+  assert.equal(rows[0].feeUnits6, "100");
+  assert.equal(rows[0].evidence, "verified-private-settlement");
+});

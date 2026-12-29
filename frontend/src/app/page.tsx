@@ -77,6 +77,7 @@ export default function HomePage() {
     useState<SppVaultAccess | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [connectionBusy, setConnectionBusy] = useState(false);
+  const [newPaymentRequest, setNewPaymentRequest] = useState(0);
 
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
@@ -368,6 +369,7 @@ export default function HomePage() {
             onOpenWalletPicker={() => setPickerOpen(true)}
             onOpenVault={() => setActiveTab("vault")}
             networkMode={networkMode}
+            newPaymentRequest={newPaymentRequest}
             onRefreshPortfolio={async () => {
               const fresh = await fetchDiscoveredPortfolio(session);
               setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
@@ -380,7 +382,7 @@ export default function HomePage() {
               networkMode={networkMode}
               onAccessChange={setSppVaultAccess}
               onBalanceChange={setLiveVaultBalanceUsdc}
-              onStartPayment={() => setActiveTab("spend")}
+              onStartPayment={() => { setActiveTab("spend"); setNewPaymentRequest((current) => current + 1); }}
             />
 
             <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-7">

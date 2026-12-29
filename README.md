@@ -2,7 +2,7 @@
 
 > Receive privately, pay privately, and prove when needed — with Stellar as the confidential settlement layer.
 
-## Final hackathon submission checkpoint — 2026-12-28
+## Final settlement checkpoint — 2026-12-29
 
 Tacenda is a Testnet-only application for people who receive or spend stablecoins across chains but want the settlement step to pass through Stellar confidential state. A customer can inspect a supported wallet, allocate exact Base Sepolia and Arbitrum Sepolia USDC fragments, and choose a Standard destination payment or the verified SPP private-settlement route. The main application now presents the three customer actions as **Pay**, **Receive** and **Vault**.
 
@@ -13,7 +13,11 @@ Tacenda is a Testnet-only application for people who receive or spend stablecoin
 - **Receiving:** the existing two-client SPP Testnet walkthrough is linked from the main Receive screen at [`/receive-test`](http://localhost:3001/receive-test). The main invoice preview remains clearly unavailable and creates no synthetic evidence.
 - **Vault:** the existing local SPP holdings remain at the preserved localhost origin. The reported `0.4998040 USDC` balance and nine-note snapshot must be unlocked in that browser; this repository does not contain the passphrase or browser storage.
 
-The requested final withdrawal of `0.490000 USDC` to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia was prepared in the customer-facing private-payment path, including a fresh payout-identity requirement, but was **not authorized or submitted by this session**. No withdrawal hash or settlement claim is invented here. The pure-Vault plan no longer requires an unrelated connected EVM wallet; any SPP withdrawal and outbound CCTP burn still require explicit customer confirmation in the preserved browser.
+### Verified private-only withdrawal
+
+The customer-authorized private-only payment to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia delivered exactly `0.490000 USDC`. The evidence graph is [SPP withdrawal](https://stellar.expert/explorer/testnet/tx/3ab2c316b460dcce15cb326808677f8d8e61b4791b99f13abe338ad16e17d11f) → [outbound Stellar CCTP burn](https://stellar.expert/explorer/testnet/tx/55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31) → [complete Circle attestation](https://iris-api-sandbox.circle.com/v2/messages/27?transactionHash=55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31) → [Base CCTP mint](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd). The mint directly credited the recipient; there was no second merchant transfer. The SPP pool fee was `0.0001000 USDC`, outbound CCTP `feeExecuted` was zero, and the reviewed total source debit was `0.4901000 USDC`, leaving an expected `0.0097040 USDC` from the reported `0.4998040 USDC` private balance.
+
+The fresh payout identity was the Stellar burn transaction source (`GBX7A57…NL6U`), while the preserved primary note owner was not the burn signer. This is a narrower tested separation, not anonymity: public amounts, timing, pool activity and the payout-to-recipient graph remain correlation risks. The local Vault balance and encrypted browser records remain origin-local and were not reset.
 
 ### Testnet contracts and evidence
 
@@ -41,7 +45,7 @@ Do not copy `.env` values into the repository or recording. Public configuration
 
 ### Limitations and rubric map
 
-The SPP browser SDK is pinned and experimental; the reported generated-WASM `AbortError` still requires clean-console verification in the customer’s actual Chrome profile. The Vercel origin cannot access localhost OPFS, encrypted identities or the private balance. The main invoice route is unavailable, the receiving walkthrough is a controlled Testnet harness, and the final `0.490000 USDC` withdrawal remains unverified until customer authorization. Public addresses, amounts, timing, CCTP burn/mint records and pool activity remain correlation risks; Tacenda makes no anonymity or universal unlinkability claim.
+The SPP browser SDK is pinned and experimental; the reported generated-WASM `AbortError` still requires clean-console verification in the customer’s actual Chrome profile. The Vercel origin cannot access localhost OPFS, encrypted identities or the private balance. The main invoice route is unavailable and the receiving walkthrough is a controlled Testnet harness. The verified `0.490000 USDC` withdrawal still has public address, amount, timing, CCTP burn/mint and pool-activity correlation risks; Tacenda makes no anonymity or universal unlinkability claim.
 
 The official [Stellar Hacks: Full Orbit submission page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail) scores **Working product (30)**, **Innovation (25)**, **Market fit (25)** and **Code quality (20)**. Tacenda maps its evidence as follows:
 

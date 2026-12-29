@@ -1,18 +1,29 @@
 # Tacenda project status
 
-Checkpoint date: 2026-12-28
+Checkpoint date: 2026-12-29
 Branch: `milestone-receive-privately`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
-## Final hackathon completion sprint — 2026-12-28
+## Final settlement verification and UX checkpoint — 2026-12-29
 
-Status: **FINAL SUBMISSION PREPARATION — PRIVATE WITHDRAWAL READY FOR CUSTOMER AUTHORIZATION, NOT SUBMITTED**.
+Status: **REAL AND VERIFIED ON TESTNET — RECEIPT CORRECTED — NO NEW FINANCIAL TRANSACTION**.
 
-The final requested withdrawal is `0.490000 USDC` to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia. The existing private balance target remains `0.4998040 USDC`; no identity, browser storage, OPFS note, recovery checkpoint or financial transaction was changed by this sprint. The customer-facing Private payment path now permits a Vault-only plan to proceed to review without requiring an unrelated EVM wallet. EVM provider binding remains mandatory whenever Base/Arbitrum sources are selected, and SPP withdrawal, payout allowance/burn and CCTP settlement remain explicit authorization boundaries.
+The customer-authorized private-only withdrawal to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia delivered exactly `0.490000 USDC` at `2026-12-29T05:53:32Z` (`11:53:32 PM` America/Chicago on Dec 28). Read-only evidence is:
 
-The fresh payout identity requirement is preserved. A historical signer is not silently reused for a new payment. The exact withdrawal, Circle attestation, Base mint and final merchant transfer remain **unverified** until the customer uses the preserved localhost browser profile and approves the displayed prompts. There is no transaction hash to report for this phase and no claim of settlement.
+| Stage | Evidence | Result |
+| --- | --- | --- |
+| SPP withdrawal | [Stellar transaction](https://stellar.expert/explorer/testnet/tx/3ab2c316b460dcce15cb326808677f8d8e61b4791b99f13abe338ad16e17d11f) | SPP pool `CC6ULC…` transferred `0.4900000 USDC` to fresh payout identity `GBX7A57…NL6U`; source account was the fresh payout identity, not the primary note owner. |
+| Payout authorization | [Stellar allowance transaction](https://stellar.expert/explorer/testnet/tx/a870558a4df7f95558a38f4cd031560a88469cb12cdb81c93b06f11e1c589bfd) | Successful exact SAC allowance boundary before the outbound burn. |
+| Outbound Stellar burn | [Stellar CCTP burn](https://stellar.expert/explorer/testnet/tx/55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31) | Successful `deposit_for_burn`; payout identity `GBX7A57…NL6U` was the transaction source. |
+| Circle attestation | [Iris message](https://iris-api-sandbox.circle.com/v2/messages/27?transactionHash=55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31) | Complete, Standard finality `2000`; message amount `490000` raw units and `feeExecuted: 0`. |
+| Base destination mint | [Base transaction](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) | Successful CCTP mint credited the reviewed recipient directly with exactly `0.490000 USDC`; no separate merchant transfer was needed. |
+| Duplicate protection | [Base nonce read](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) | CCTP nonce `0xd8d630…20f79` is consumed (`usedNonces = true`); one Stellar burn and one destination mint were observed. |
+
+Accounting is `0.4901000 USDC` reviewed source debit = `0.4900000 USDC` SPP withdrawal/merchant credit + `0.0001000 USDC` SPP pool withdrawal fee. Outbound CCTP `feeExecuted` was zero. From the reported starting private balance `0.4998040 USDC`, the expected remaining private balance is `0.0097040 USDC`; the local encrypted Vault balance itself remains browser-origin state and was not read or altered by this repository session. The fresh payout identity requirement was satisfied. The public graph has a deterministic payout-identity → Stellar burn → Base recipient path; it does not expose the original note owner as the Stellar burn signer, but amount, timing, pool activity and public transaction records remain correlation risks. No anonymity or unlinkability claim is made.
+
+The customer-facing correction preserves the existing active-payment/history lifecycle, makes Vault “Start a payment” clear completed receipts before opening the editable form, disables funding-order selection for one selected source, corrects private-only fee reserve accounting to `0.000100`, and adds an actual-checkpoint progress indicator with route-aware labels. No SPP cryptography, identity storage, note data or financial logic was reset.
 
 The essential customer-facing cleanup is complete: the main app navigation is now **Pay / Receive / Vault**; the Receive screen links to the existing verified `/receive-test` walkthrough and labels the unavailable invoice preview; the Vault exposes a direct **Start a payment** handoff; and the private-only route no longer has an unnecessary external-wallet dependency. The rendered dev page was inspected at `1440x900` with the normal dark theme and compact application layout. No redesign or SPP cryptographic/lifecycle change was made.
 
