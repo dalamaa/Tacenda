@@ -50,7 +50,7 @@ Use two distinct funded EVM addresses: Client A on Base sends gross `0.200026 US
 | SPP deposits | [`ccb3d0…18fc`](https://stellar.expert/explorer/testnet/tx/ccb3d0623ae7964eb9e266bff809b05fd62357209aaa5c003fbc0256c44818fc), [`fb0048…25e1`](https://stellar.expert/explorer/testnet/tx/fb004811d2ab503c8f439daa1b554fa4964de52205fa62d5fe51f7aac28425e1) | Both successful; `0.000100 USDC` pool fee per deposit |
 | SPP withdrawal and payout identity | [`b9be32…c380`](https://stellar.expert/explorer/testnet/tx/b9be324054e11da8beddb90e99b4fd5056dbc089dda0daa21a086c570bd2c380) | Exact `0.5000000 USDC` withdrawal to fresh payout `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V` |
 | Stellar outbound CCTP | [`6087d4…9f15`](https://stellar.expert/explorer/testnet/tx/6087d46ea8fd00ab2e921227df43c77b5d3f0f9c16924eda4385c99c51945f15) | Circle Iris complete; destination domain 6; amount `500000`; fee `0` |
-| Base destination settlement | [`0x84a4c2…ba25`](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25) | Successful receipt; exactly `0.500000 USDC` to the fresh recipient |
+| Base destination settlement | [`0x84a4c2…ba25`](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25) | Successful receipt; exactly `0.500000 USDC` to `0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4`, the existing Standard merchant rather than a fresh recipient |
 
 This is one verified execution, not a repeatability claim. The actual source total was `0.500366 USDC`, actual Circle fees were `0.000064 USDC`, and net Stellar arrival was `0.500302 USDC`; the difference from the earlier quote-plan ceiling is recorded as execution evidence rather than rewritten history. No Arbitrum destination relayer funding was used.
 
@@ -65,7 +65,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Two-source allocator feasibility | REAL AND VERIFIED read-only | Current wallet reads: Base `8.799785 USDC`, Arbitrum `19.739566 USDC`; a `0.500000 USDC` target at `5%` per-source utilization produces non-empty Base and Arbitrum allocations using the existing smallest-first planner. |
 | Circle source/destination quotes | REAL AND VERIFIED read-only | Fast Base/Arbitrum → Stellar `1.3` bps; Standard Stellar → Base/Arbitrum `0` bps from Circle Iris sandbox fee endpoints. |
 | Source allowance preflight | REAL AND VERIFIED read-only | Base TokenMessenger allowance `0`, so an exact `0.439989 USDC` approval is expected; Arbitrum allowance `0.130000 USDC` covers the corrected exact `0.060375 USDC` debit, so no Arbitrum approval is expected unless it changes before execution. |
-| Native gas preflight | REAL AND VERIFIED read-only | Funding wallet has `0.008997538234 ETH` on Base and `0.009993585005 ETH` on Arbitrum. The configured destination relayer has `0.000998042605 ETH` on Base and `0` on Arbitrum; destination is therefore Base for the proposed run. |
+| Native gas snapshot | READ-ONLY evidence; route-wide preflight incomplete | Funding wallet has `0.008997538234 ETH` on Base and `0.009993585005 ETH` on Arbitrum. The configured destination relayer has `0.000998042605 ETH` on Base and `0` on Arbitrum; the Base destination relayer check is explicit, but the customer-paid approval/burn/merchant stages do not yet aggregate native gas before the first irreversible step. |
 | Browser 5% Dust-Sweep control | IMPLEMENTED; TypeScript check passed | The existing planner already clamps to 5-point increments; the Pay UI now exposes `5%` alongside the existing ceilings. Active-browser selection remains unverified until the user performs the preflight. |
 | Fresh payout identity and encrypted backup | SUPERSEDED BY FINAL EVIDENCE | The completed payment used a fresh payout identity bound to the exact withdrawal and outbound burn; local backup integrity is source-verified and manual export/restore remains available. |
 | Live fragmented payment | REAL AND VERIFIED — one execution | See the final fragmented payment evidence above. |
@@ -157,7 +157,7 @@ Tacenda is a cross-chain privacy application with Stellar confidential settlemen
 | Confidential vault → Base/Arbitrum merchant | IMPLEMENTED BUT UNVERIFIED | Withdraws from Stellar, burns through CCTP, waits for attestation and uses the application gas relayer for open destination `receiveMessage`; a valid merchant EVM address and funded destination relayer are required. |
 | Fragmented funding | REAL AND VERIFIED — one execution | The final payment used smallest-fragment-first planning with a strict `5%` ceiling and adaptive increase disabled. Three-run repeatability and partial-failure coverage remain open. |
 | Stellar muxed invoice receive | UNSUPPORTED | Current preview does not create a genuine validated `W...` muxed contract address or an invoice deposit transaction. |
-| Prove When Needed | IMPLEMENTED BUT UNVERIFIED | Navigation and privacy-boundary explanation exist; transaction-specific selective disclosure is not wired. |
+| Transaction-scoped selective disclosure | RESEARCHED FUTURE FEATURE | The current Pay/Receive/Vault product does not expose this capability; account-scoped auditor access is not transaction-scoped disclosure. |
 
 Privacy graph review: source funding, burn/mint, Stellar arrival, confidential deposit/transfer/withdrawal, smart-account deployment/funding, sponsorship, merchant settlement, timing, amounts and invoice reuse all remain relevant links. Address and protocol records are directly exposed; repeated address/amount/timing relationships may be deterministic or probabilistic. Confidential balance protection is not an anonymity claim.
 
@@ -270,7 +270,7 @@ execution, not three independent workflow executions, so the repeatability requi
 
 - Merge is now above deposit and withdrawal; Vault displays spendable, receiving and total confidential holdings separately; deposit, withdrawal and transfer have separate amount inputs.
 - Pay Privately now exposes destination chain/address, amount, discovered sources, fee quote, funding plan, authorization readiness, execution progress and collapsed advanced privacy details. It is implemented but awaits manual wallet authorization and Testnet reconciliation.
-- Remaining UX work: a genuine Receive Privately invoice route, transaction-specific Prove When Needed disclosure, smart-account presentation and recovery UI for partial cross-chain execution.
+- Remaining future work: a genuine Receive Privately invoice route, transaction-specific selective disclosure, smart-account presentation and recovery UI for partial cross-chain execution.
 
 ## Required manual evidence matrix
 

@@ -4,6 +4,14 @@ Checkpoint: 2026-12-28
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Documentation baseline handoff — 2026-12-29
+
+The authoritative next-conversation handoff is [`docs/NEXT_MILESTONE_HANDOFF.md`](docs/NEXT_MILESTONE_HANDOFF.md). The application source checkpoint is `2a7727bc46e60218a0812f6f73bc924e9c41406f`; the documentation-only baseline commit and `submission-baseline-2026-12-29` tag are created after the package is staged. The public README no longer contains internal numerical judge estimates.
+
+The next authorized milestone is gas-aware portfolio discovery, payment preflight and funding allocation. Do not begin it during this handoff. Preserve the existing localhost origin, browser storage, OPFS, encrypted identities, private notes, payment records and wallet credentials. Do not modify the ten unrelated staged experimental paths listed in the next-milestone handoff, and do not initiate transactions, deployments, mainnet activity or feature work during handoff review.
+
+The evidence package separates historical successful Testnet executions from current-deployment browser verification. Stellar remains the private settlement core; Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet are the only approved executable external routes. Gas awareness remains an engineering finding, not an implemented submission claim. The deadline is January 1, 2027 at 11:00 AM UTC-6.
+
 ## Final settlement verification and UX checkpoint — 2026-12-29
 
 The requested private-only withdrawal is now **REAL AND VERIFIED ON TESTNET**. The recipient `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia received exactly `0.490000 USDC` in [Base CCTP mint `0xfaba5d75…`](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) at `2026-12-29T05:53:32Z`. The graph is [SPP withdrawal `3ab2c316…`](https://stellar.expert/explorer/testnet/tx/3ab2c316b460dcce15cb326808677f8d8e61b4791b99f13abe338ad16e17d11f) → [Stellar burn `55f9f1d3…`](https://stellar.expert/explorer/testnet/tx/55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31) → [Iris attestation](https://iris-api-sandbox.circle.com/v2/messages/27?transactionHash=55f9f1d39ac8b21a6ade2a1cba3f85f4e7af8aba5ed133905acf98fe701eba31). The CCTP nonce is consumed, and read-only evidence found one burn and one destination mint.
@@ -18,7 +26,7 @@ The submission surface is frozen. The main application now presents **Pay**, **R
 
 At the time of this 2026-12-28 checkpoint, the final withdrawal was still customer-authorized work: existing private balance `0.4998040 USDC`, requested `0.490000 USDC`, Base Sepolia recipient `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f`, and a fresh independent payout identity. The subsequent 2026-12-29 evidence above supersedes that pending status. Preserve the current localhost origin, encrypted identities, OPFS notes and checkpoints; do not create a replacement identity or clear storage.
 
-The actual rendered localhost page was inspected at `1440x900`: dark theme, standard header and compact Pay/Receive/Vault navigation. Focused TypeScript and regression checks pass. Commit `54359252ce4847dfab8f46d4e0f1d4c45fd284bb` is pushed to both `main` and `milestone-receive-privately`. Vercel deployment [`7sxqdEYHiBod2e4geuQV5bm3t393`](https://vercel.com/lammics-9899/tacenda/7sxqdEYHiBod2e4geuQV5bm3t393) succeeded and the public alias [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/) serves the new navigation, customer copy, Next assets and SPP worker/WASM assets. The remaining blockers are customer-browser authorization and clean-console verification of the pinned experimental SPP SDK in the preserved Chrome profile; Vercel cannot see localhost OPFS or private holdings. The final README contains the product narrative, verified contract/transaction evidence, setup, demo sequence, limitations and the official Working product / Innovation / Market fit / Code quality rubric map. Do not begin a new milestone after this checkpoint.
+The actual rendered localhost page was inspected at `1440x900`: dark theme, standard header and compact Pay/Receive/Vault navigation. Focused TypeScript and regression checks pass. The authoritative current commit is `2a7727bc46e60218a0812f6f73bc924e9c41406f`, pushed to both `main` and `milestone-receive-privately`. GitHub reports the current Vercel deployment [`EphNz6H1uh17Cy5up1anSwBj4QJJ`](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ) as successful and the public alias [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/) is HTTP reachable. The remaining blockers are customer-browser authorization and clean-console verification of the pinned experimental SPP SDK in the preserved Chrome profile; Vercel cannot see localhost OPFS or private holdings. The final evidence package is in `docs/`; it includes the product narrative, verified contract/transaction evidence, setup, demo sequence, limitations and the official Working product / Innovation / Market fit / Code quality rubric map. Do not begin a new milestone after this checkpoint.
 
 ## Milestone 7B.1 — final Standard payment verification — 2026-12-28
 
@@ -251,7 +259,7 @@ Tacenda is a Stellar-centered cross-chain privacy application with three pillars
 
 1. Receive Privately: receive supported value into a genuine Stellar confidential balance where the selected Stellar address primitive and payer operation support it.
 2. Pay Privately: allocate real USDC from supported connected wallets, settle through Stellar confidential state and deliver the requested amount to a merchant on Base Sepolia or Arbitrum Sepolia.
-3. Prove When Needed: provide protocol-supported, transaction-scoped disclosure when implemented; account-scoped auditor access is not transaction-scoped disclosure.
+3. Future selective disclosure: provide protocol-supported, transaction-scoped disclosure only when implemented and verified; account-scoped auditor access is not transaction-scoped disclosure.
 
 The current live Testnet route is an application-managed SPP funding identity and independent payout identity around Circle CCTP. Customers use the existing checkout and Vault surfaces; they do not manage a second wallet manually. The application stores Stellar signing material only in passphrase-encrypted browser storage. Server relayers pay narrowly scoped fees or destination gas and never receive customer spending keys.
 
@@ -289,7 +297,7 @@ Evidence chain:
 | Outbound Stellar CCTP burn | [6087d4…9f15](https://stellar.expert/explorer/testnet/tx/6087d46ea8fd00ab2e921227df43c77b5d3f0f9c16924eda4385c99c51945f15) |
 | Base destination mint | [0x84a4c2…ba25](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25) |
 
-The destination receipt succeeded and transferred exactly `0.500000 USDC` to the fresh recipient. No Arbitrum destination relayer funding was used. This is one complete execution and does not satisfy the constitution’s three-execution repeatability standard.
+The destination receipt succeeded and transferred exactly `0.500000 USDC` to `0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4`, the existing Standard merchant rather than a fresh recipient. No Arbitrum destination relayer funding was used. This is one complete execution and does not satisfy the constitution’s three-execution repeatability standard.
 
 Strict-utilization verdict for this historical execution: **FAIL**. The exact Base ceiling was `439989` units (`0.439989 USDC`) from the live `8.799785 USDC` balance, but the reviewed debit was `439990` and the confirmed burn was `439991`. The receipt and signer-separation evidence remain valid; strict-cap compliance does not.
 
@@ -397,7 +405,7 @@ No tracked private keys, passphrases, encrypted customer backups, browser-storag
 - The prior checkout encountered duplicate execution/allowance behavior; the guard and exact allowance confirmation are corrected, but this must not be described as an entirely error-free historical checkout.
 - Timing, amount, address histories, public CCTP entry/exit and the small Testnet pool permit correlation.
 - Receive Privately does not yet expose a genuine validated muxed contract invoice route.
-- Prove When Needed does not yet expose full transaction-scoped selective disclosure.
+- Transaction-scoped selective disclosure is future work and is not part of the current Pay/Receive/Vault product.
 - Passkey smart-account live authorization and some browser persistence/reload gates remain separate from the completed SPP payment evidence.
 - Testnet Circle issuer/revocation and deployment-admin trust warnings remain documented in `STATUS.md`.
 
