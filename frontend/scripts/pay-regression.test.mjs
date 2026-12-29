@@ -95,6 +95,9 @@ test("Pay preserves reviewed provider bindings and shares fragmented funding acr
   assert.match(spendSource, /sourceReviewsRef/);
   assert.match(spendSource, /paymentMethod === "standard"/);
   assert.match(spendSource, /computedSources\.length > 0/);
+  assert.match(spendSource, /privateOnlyPlanReady/);
+  assert.match(spendSource, /const needsEvmProvider = useStandard \|\| working\.sources\.length > 0/);
+  assert.match(spendSource, /SPP payout identity/);
   assert.match(spendSource, /executeStandardEvmCctp/);
   assert.match(spendSource, /prepareEvmProviderBinding/);
   assert.match(runtimeSource, /executeStandardEvmPayment/);

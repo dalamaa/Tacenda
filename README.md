@@ -2,6 +2,56 @@
 
 > Receive privately, pay privately, and prove when needed — with Stellar as the confidential settlement layer.
 
+## Final hackathon submission checkpoint — 2026-12-28
+
+Tacenda is a Testnet-only application for people who receive or spend stablecoins across chains but want the settlement step to pass through Stellar confidential state. A customer can inspect a supported wallet, allocate exact Base Sepolia and Arbitrum Sepolia USDC fragments, and choose a Standard destination payment or the verified SPP private-settlement route. The main application now presents the three customer actions as **Pay**, **Receive** and **Vault**.
+
+### What is actually verified
+
+- **Private fragmented payment:** Base Sepolia + Arbitrum Sepolia → Circle CCTP → Stellar SPP → fresh payout identity → Base Sepolia. The verified merchant receipt is exactly `0.500000 USDC`; the evidence graph is documented below.
+- **Standard fragmented payment:** Arbitrum CCTP burn `0.582086 USDC` plus the reviewed Base contribution `0.417989 USDC` → one exact Base merchant transfer of `1.000000 USDC`. This route did not use SPP or the Vault.
+- **Receiving:** the existing two-client SPP Testnet walkthrough is linked from the main Receive screen at [`/receive-test`](http://localhost:3001/receive-test). The main invoice preview remains clearly unavailable and creates no synthetic evidence.
+- **Vault:** the existing local SPP holdings remain at the preserved localhost origin. The reported `0.4998040 USDC` balance and nine-note snapshot must be unlocked in that browser; this repository does not contain the passphrase or browser storage.
+
+The requested final withdrawal of `0.490000 USDC` to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia was prepared in the customer-facing private-payment path, including a fresh payout-identity requirement, but was **not authorized or submitted by this session**. No withdrawal hash or settlement claim is invented here. The pure-Vault plan no longer requires an unrelated connected EVM wallet; any SPP withdrawal and outbound CCTP burn still require explicit customer confirmation in the preserved browser.
+
+### Testnet contracts and evidence
+
+| Component | Verified identifier |
+| --- | --- |
+| SPP USDC pool | `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX` |
+| Confidential USDC token | `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW` |
+| Circle Testnet USDC SAC | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
+| Stellar CCTP TokenMessengerMinter | `CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP` |
+| Stellar CCTP forwarder | `CA66Q2WFBND6V4UEB7RD4SAXSVIWMD6RA4X3U32ELVFGXV5PJK4T4VSZ` |
+
+Key verified transactions include the private SPP deposits [`ccb3d062…`](https://stellar.expert/explorer/testnet/tx/ccb3d0623ae7964eb9e266bff809b05fd62357209aaa5c003fbc0256c44818fc) and [`fb004811…`](https://stellar.expert/explorer/testnet/tx/fb004811d2ab503c8f439daa1b554fa4964de52205fa62d5fe51f7aac28425e1), SPP withdrawal [`b9be3240…`](https://stellar.expert/explorer/testnet/tx/b9be324054e11da8beddb90e99b4fd5056dbc089dda0daa21a086c570bd2c380), outbound Stellar burn [`6087d46e…`](https://stellar.expert/explorer/testnet/tx/6087d46ea8fd00ab2e921227df43c77b5d3f0f9c16924eda4385c99c51945f15), and the Standard route’s Arbitrum burn [`0x6139bc…`](https://sepolia.arbiscan.io/tx/0x6139bc597234c91c94125203f2cbd654e25e239808f7607b28c56894f7b02d1a), Base mint [`0x856203…`](https://sepolia.basescan.org/tx/0x856203a097909f55e623f25ed150607dbda32f1c6fe187dcd082c72350340e35), and merchant transfer [`0x33669c…`](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86).
+
+### Run and demo
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Open `http://localhost:3001`. Use **Receive → receiving walkthrough** for the verified receiving demo, **Vault** to unlock the existing SPP identity and inspect synchronized notes, and **Pay** to review either Standard or Private. For the final private-withdrawal demonstration, preserve the existing localhost storage, unlock the Vault, confirm the fresh payout signer, enter `0.490000`, Base Sepolia and the requested recipient, review the displayed fees and signer, then authorize only the wallet prompts you intend to submit. Record the SPP withdrawal, Stellar burn, Circle attestation, Base mint and merchant receipt before calling it settled.
+
+Do not copy `.env` values into the repository or recording. Public configuration is documented by identifier only; server-side relayer keys and local encrypted identities remain private.
+
+### Limitations and rubric map
+
+The SPP browser SDK is pinned and experimental; the reported generated-WASM `AbortError` still requires clean-console verification in the customer’s actual Chrome profile. The Vercel origin cannot access localhost OPFS, encrypted identities or the private balance. The main invoice route is unavailable, the receiving walkthrough is a controlled Testnet harness, and the final `0.490000 USDC` withdrawal remains unverified until customer authorization. Public addresses, amounts, timing, CCTP burn/mint records and pool activity remain correlation risks; Tacenda makes no anonymity or universal unlinkability claim.
+
+The official [Stellar Hacks: Full Orbit submission page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail) scores **Working product (30)**, **Innovation (25)**, **Market fit (25)** and **Code quality (20)**. Tacenda maps its evidence as follows:
+
+- **Working product:** deployed Testnet app, verified Standard and private transaction graphs, exact receipts, focused regression tests and run instructions.
+- **Innovation:** SPP confidential settlement combined with Circle CCTP and a fresh app-managed payout identity for cross-chain payment privacy.
+- **Market fit:** a concrete workflow for freelancers, remote workers and stablecoin users who need to pay a merchant from fragmented balances without exposing the direct funding-to-payout path as the settlement design.
+- **Code quality:** pinned dependencies, fail-closed authorization/recovery, integer accounting, preserved checkpoints, public source, explicit evidence labels and documented limitations.
+
+The public production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/). Deployment status and the final Git commit are recorded in `STATUS.md` and `HANDOFF.md`.
+
 ## Working private-payment checkpoint — 2026-12-27
 
 Tacenda has one independently reconciled fragmented Testnet payment through the intended route:

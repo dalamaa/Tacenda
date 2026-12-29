@@ -62,7 +62,7 @@ export function ReceivePrivatelyTab({
   networkMode,
 }: ReceivePrivatelyTabProps) {
   const [amountInput, setAmountInput] = useState("10.00");
-  const [memoInput, setMemoInput] = useState("UI Design Milestone");
+  const [memoInput, setMemoInput] = useState("Order reference");
   const [creating, setCreating] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -134,7 +134,7 @@ export function ReceivePrivatelyTab({
     setSettleError(
       networkMode === "simulator"
         ? "The legacy invoice preview is isolated and cannot submit network requests. Use the SPP Vault in Live Testnet mode for real operations."
-        : "Muxed invoices and relayed deposits are not implemented in Milestone 1B. Use the SPP Vault and the verified receiving test harness instead."
+        : "Invoice settlement is not available in this release. Use the verified receiving flow below instead."
     );
     return;
   };
@@ -151,7 +151,7 @@ export function ReceivePrivatelyTab({
         <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-white">
-              Receive Privately — route design (not live)
+              Receive USDC privately
             </h2>
             <p className="mt-0.5 text-xs text-slate-400">
               A genuine validated Stellar muxed contract address and invoice deposit route are still pending. The verified Testnet receiving path is the SPP harness, which deposits notes owned by the existing primary identity.
@@ -185,7 +185,7 @@ export function ReceivePrivatelyTab({
                 value={memoInput}
                 onChange={(e) => setMemoInput(e.target.value)}
                 className="min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
-                placeholder="e.g. UI Design Milestone"
+                placeholder="e.g. Order reference"
               />
             </div>
 
@@ -196,12 +196,12 @@ export function ReceivePrivatelyTab({
             >
               {creating
                 ? "Generating preview…"
-                : "Unavailable in Milestone 1B"}
+                : "Invoice preview unavailable"}
             </button>
           </form>
 
           <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            Live receive status: <span className="font-medium text-slate-300">main invoice route not implemented</span>. Use the <Link href="/receive-test" className="font-medium text-emerald-300 hover:text-emerald-200">verified SPP receiving harness</Link> for the existing Testnet route, then open the Vault tab to synchronize the resulting private notes. No hash, balance or synthetic payment evidence is created by this preview.
+            <span className="font-medium text-emerald-200">Verified Testnet receiving flow:</span> use the <Link href="/receive-test" className="font-medium text-emerald-300 hover:text-emerald-200">receiving walkthrough</Link>, then open Vault to synchronize the resulting private notes. The invoice preview above is unavailable and does not create a hash, balance or synthetic payment evidence.
           </div>
         </div>
       </div>

@@ -5,7 +5,6 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   Lock,
-  ShieldCheck,
   Wallet,
 } from "lucide-react";
 import { VaultHeader } from "@/components/VaultHeader";
@@ -53,7 +52,7 @@ import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 const INITIAL_INVOICES: MuxedInvoice[] = [];
 
 export default function HomePage() {
-  const [activeTab, setActiveTab] = useState<"receive" | "spend" | "prove" | "vault">(
+  const [activeTab, setActiveTab] = useState<"receive" | "spend" | "vault">(
     "receive"
   );
   const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
@@ -304,18 +303,6 @@ export default function HomePage() {
           <div className="inline-flex rounded-xl border border-white/[0.08] bg-[#111318] p-1">
             <button
               type="button"
-              onClick={() => setActiveTab("receive")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-                activeTab === "receive"
-                  ? "bg-white/10 text-white"
-                  : "text-slate-400 hover:text-slate-200"
-              }`}
-            >
-              <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
-              Receive Privately
-            </button>
-            <button
-              type="button"
               onClick={() => setActiveTab("spend")}
               className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
                 activeTab === "spend"
@@ -324,19 +311,19 @@ export default function HomePage() {
               }`}
             >
               <ArrowUpRight className="h-3.5 w-3.5 text-sky-400" />
-              Pay Privately
+              Pay
             </button>
             <button
               type="button"
-              onClick={() => setActiveTab("prove")}
+              onClick={() => setActiveTab("receive")}
               className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
-                activeTab === "prove"
+                activeTab === "receive"
                   ? "bg-white/10 text-white"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-violet-400" />
-              Prove When Needed
+              <ArrowDownLeft className="h-3.5 w-3.5 text-emerald-400" />
+              Receive
             </button>
             <button
               type="button"
@@ -386,26 +373,6 @@ export default function HomePage() {
               setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
             }}
           />
-        ) : activeTab === "prove" ? (
-          <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-            <div className="flex items-start gap-3">
-              <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-violet-500/30 bg-violet-500/10 text-violet-300">
-                <ShieldCheck className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-sm font-semibold text-white">Prove When Needed</h2>
-                <p className="mt-1 max-w-2xl text-xs leading-5 text-slate-400">
-                  Keep disclosure transaction-specific. The current release can verify confidential-token state and show confirmed receipts; official selective disclosure for a chosen payment is still being integrated.
-                </p>
-              </div>
-            </div>
-            <details className="mt-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
-              <summary className="cursor-pointer text-xs font-medium text-slate-200">Advanced privacy boundary</summary>
-              <p className="mt-2 text-[11px] leading-5 text-slate-500">
-                Balances and private transfer amounts are commitment-backed inside the confidential token. Addresses, timing, operation types, deposits, withdrawals and cross-chain burn/mint metadata remain observable. Tacenda makes no anonymity or universal unlinkability claim.
-              </p>
-            </details>
-          </section>
         ) : (
           <div className="grid gap-6 lg:grid-cols-12">
             <SppVaultPanel
@@ -413,6 +380,7 @@ export default function HomePage() {
               networkMode={networkMode}
               onAccessChange={setSppVaultAccess}
               onBalanceChange={setLiveVaultBalanceUsdc}
+              onStartPayment={() => setActiveTab("spend")}
             />
 
             <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-5 lg:col-span-7">
@@ -579,7 +547,7 @@ export default function HomePage() {
       {/* Sticky Bottom Mobile Navigation Bar (< md screens, 48px+ touch targets) */}
       <nav
         aria-label="Mobile navigation"
-        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-4 border-t border-white/[0.1] bg-[#090A0D]/95 backdrop-blur-md md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-40 grid grid-cols-3 border-t border-white/[0.1] bg-[#090A0D]/95 backdrop-blur-md md:hidden"
       >
         <button
           type="button"
@@ -600,16 +568,6 @@ export default function HomePage() {
         >
           <ArrowUpRight className="h-4 w-4" />
           <span>Pay</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab("prove")}
-          className={`flex min-h-[56px] flex-col items-center justify-center gap-1 text-[11px] font-medium transition ${
-            activeTab === "prove" ? "text-violet-400" : "text-slate-400"
-          }`}
-        >
-          <ShieldCheck className="h-4 w-4" />
-          <span>Prove</span>
         </button>
         <button
           type="button"

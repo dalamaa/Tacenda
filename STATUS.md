@@ -6,6 +6,18 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: 2026-12-29
 Network/budget: Testnet only / $0
 
+## Final hackathon completion sprint — 2026-12-28
+
+Status: **FINAL SUBMISSION PREPARATION — PRIVATE WITHDRAWAL READY FOR CUSTOMER AUTHORIZATION, NOT SUBMITTED**.
+
+The final requested withdrawal is `0.490000 USDC` to `0x9AF1473a4364E4BcA96bF8E4cAA7a1506100dB3f` on Base Sepolia. The existing private balance target remains `0.4998040 USDC`; no identity, browser storage, OPFS note, recovery checkpoint or financial transaction was changed by this sprint. The customer-facing Private payment path now permits a Vault-only plan to proceed to review without requiring an unrelated EVM wallet. EVM provider binding remains mandatory whenever Base/Arbitrum sources are selected, and SPP withdrawal, payout allowance/burn and CCTP settlement remain explicit authorization boundaries.
+
+The fresh payout identity requirement is preserved. A historical signer is not silently reused for a new payment. The exact withdrawal, Circle attestation, Base mint and final merchant transfer remain **unverified** until the customer uses the preserved localhost browser profile and approves the displayed prompts. There is no transaction hash to report for this phase and no claim of settlement.
+
+The essential customer-facing cleanup is complete: the main app navigation is now **Pay / Receive / Vault**; the Receive screen links to the existing verified `/receive-test` walkthrough and labels the unavailable invoice preview; the Vault exposes a direct **Start a payment** handoff; and the private-only route no longer has an unnecessary external-wallet dependency. The rendered dev page was inspected at `1440x900` with the normal dark theme and compact application layout. No redesign or SPP cryptographic/lifecycle change was made.
+
+Targeted evidence for this sprint: TypeScript compilation; Pay, Dust-Sweep, receipt, receiving and SPP regression tests (`25/25` combined); one dev server on `127.0.0.1:3001`; main page `200 text/html`; and an actual rendered screenshot showing Pay/Receive/Vault and the receiving status. A production build was not run while the development server was active. The final Git/Vercel checkpoint is still pending this documentation commit.
+
 ## Milestone 7B.1 — final Standard payment verification — 2026-12-28
 
 Status: **REAL AND VERIFIED — RECEIPT CORRECTED — NO NEW FINANCIAL TRANSACTION**.

@@ -969,7 +969,9 @@ export function SpendPrivatelyTab({
   const plannedProtocolFees = Number(plannedSourceFeesUnits + plannedSppDepositFeesUnits + plannedSppWithdrawalFeeUnits) / 1_000_000;
   const enoughBalance = computedSources.length > 0 && requiredConfidentialUnits !== null && plannedSettlementUnits >= requiredConfidentialUnits;
   const standardPlanReady = paymentMethod === "standard" && computedSources.length > 0 && computedSources.every((source) => source.chainId === "base" || source.chainId === "arbitrum");
-  const paymentPlanReady = networkMode === "testnet" && session.connected && !session.isSampleWallet && validTargetUnits !== null && requiredConfidentialUnits !== null && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null && (paymentMethod === "private" || standardPlanReady);
+  const privateOnlyPlanReady = paymentMethod === "private" && privateVaultReady && computedSources.length > 0 && computedSources.every((source) => source.chainId === "stellar");
+  const externalWalletReady = session.connected && !session.isSampleWallet;
+  const paymentPlanReady = networkMode === "testnet" && (externalWalletReady || privateOnlyPlanReady) && validTargetUnits !== null && requiredConfidentialUnits !== null && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null && (paymentMethod === "private" || standardPlanReady);
   const planFingerprint = JSON.stringify({
     destinationChain,
     paymentMethod,
@@ -1181,7 +1183,7 @@ export function SpendPrivatelyTab({
       setPayError("The Demo Simulator is isolated. Switch to a connected Live Testnet wallet before reviewing a payment.");
       return;
     }
-    if (!session.connected) {
+    if (!session.connected && !privateOnlyPlanReady) {
       setPayError("Connect the existing wallet before reviewing a payment.");
       return;
     }
@@ -1195,7 +1197,10 @@ export function SpendPrivatelyTab({
     try {
       const bindings: Partial<Record<"base" | "arbitrum", EvmSourceReview>> = {};
       const authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = {};
-      const wallet = resolveEvmProviderContext(session);
+      const hasEvmSources = computedSources.some((item) => item.chainId === "base" || item.chainId === "arbitrum");
+      const wallet = hasEvmSources
+        ? resolveEvmProviderContext(session)
+        : { walletProviderName: "SPP payout identity" } satisfies EvmProviderContext;
       for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
         const captured = await prepareEvmSourceAuthorizationReview({
           sourceChain: source.chainId as "base" | "arbitrum",
@@ -1211,11 +1216,13 @@ export function SpendPrivatelyTab({
       const destinationSource = computedSources.find((source) => source.chainId === destinationChain);
       const destinationReview = destinationSource
         ? bindings[destinationChain]
-        : await prepareEvmProviderBinding({
+        : hasEvmSources
+          ? await prepareEvmProviderBinding({
             chain: destinationChain,
             walletProvider: wallet.walletProvider,
             walletProviderKey: wallet.walletProviderKey,
-          });
+            })
+          : null;
       sourceReviewsRef.current = bindings;
       destinationReviewRef.current = destinationReview || null;
       setAuthorizationReview(authorization);
@@ -1359,18 +1366,21 @@ export function SpendPrivatelyTab({
       commitActivePayment(working);
     }
     try {
-      // Reconnect explicitly refreshes the EIP-6963 binding before recovery.
-      // resolveEvmProviderContext still requires the same provider brand and
-      // reviewed account before replacing a stale key in the checkpoint.
-      await requestEip6963Providers();
-      wallet = resolveEvmProviderContext(session, working);
-      if (working.walletProviderKey !== wallet.walletProviderKey && wallet.walletProviderKey) {
-        working = {
-          ...working,
-          walletProviderKey: wallet.walletProviderKey,
-          walletProviderName: wallet.walletProviderName,
-        };
-        commitActivePayment(working);
+      const needsEvmProvider = useStandard || working.sources.length > 0;
+      if (needsEvmProvider) {
+        // Reconnect explicitly refreshes the EIP-6963 binding before recovery.
+        // resolveEvmProviderContext still requires the same provider brand and
+        // reviewed account before replacing a stale key in the checkpoint.
+        await requestEip6963Providers();
+        wallet = resolveEvmProviderContext(session, working);
+        if (working.walletProviderKey !== wallet.walletProviderKey && wallet.walletProviderKey) {
+          working = {
+            ...working,
+            walletProviderKey: wallet.walletProviderKey,
+            walletProviderName: wallet.walletProviderName,
+          };
+          commitActivePayment(working);
+        }
       }
       if (useStandard && working.pendingStandardCctp) {
         const pending = working.pendingStandardCctp;
@@ -1681,12 +1691,14 @@ export function SpendPrivatelyTab({
         return;
       }
     }
-    let wallet: EvmProviderContext;
-    try {
-      wallet = resolveEvmProviderContext(session);
-    } catch (error) {
-      setPayError(error instanceof Error ? error.message : "Reconnect the intended EVM wallet before authorizing funding; no transaction was submitted.");
-      return;
+    let wallet: EvmProviderContext = { walletProviderName: "SPP payout identity" };
+    if (computedSources.some((source) => source.chainId === "base" || source.chainId === "arbitrum")) {
+      try {
+        wallet = resolveEvmProviderContext(session);
+      } catch (error) {
+        setPayError(error instanceof Error ? error.message : "Reconnect the intended EVM wallet before authorizing funding; no transaction was submitted.");
+        return;
+      }
     }
     for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
       const reviewedSource = sourceReviewsRef.current[source.chainId as "base" | "arbitrum"];

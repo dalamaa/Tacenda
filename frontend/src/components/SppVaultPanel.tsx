@@ -27,6 +27,7 @@ interface SppVaultPanelProps {
   networkMode: NetworkMode;
   onAccessChange: (access: SppVaultAccess | null) => void;
   onBalanceChange: (balanceUsdc: number) => void;
+  onStartPayment?: () => void;
 }
 
 function formatUnits7(units: bigint): string {
@@ -67,6 +68,7 @@ export function SppVaultPanel({
   networkMode,
   onAccessChange,
   onBalanceChange,
+  onStartPayment,
 }: SppVaultPanelProps) {
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -229,7 +231,7 @@ export function SppVaultPanel({
             <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
               <span className="block text-slate-500">{access.payoutIdentityIsFresh ? "Fresh withdrawal signer" : "Historical withdrawal signer"}</span>
               <span className="mt-1 block font-mono text-sky-200">{publicAddress(access.payoutIdentity.address)}</span>
-              {!access.payoutIdentityIsFresh && <span className="mt-1 block leading-4 text-amber-200/80">Read-only recovery signer. Pay Privately requires a separate fresh payout identity.</span>}
+              {!access.payoutIdentityIsFresh && <span className="mt-1 block leading-4 text-amber-200/80">Read-only recovery signer. Private payments require a separate fresh payout identity.</span>}
             </div>
           </div>
           <details className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
@@ -253,11 +255,18 @@ export function SppVaultPanel({
             </div>
           </details>
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
-            <span className="text-[11px] text-slate-500">Receive notes, private balance and Pay Privately use this same note owner.</span>
-            <button type="button" onClick={lock} disabled={busy || refreshing} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">
-              <Lock className="h-3.5 w-3.5" />
-              Lock
-            </button>
+            <span className="text-[11px] text-slate-500">Receive notes and private payments use this same note owner.</span>
+            <div className="flex items-center gap-2">
+              {onStartPayment && (
+                <button type="button" onClick={onStartPayment} className="inline-flex min-h-[34px] items-center rounded-lg bg-sky-500 px-2.5 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">
+                  Start a payment
+                </button>
+              )}
+              <button type="button" onClick={lock} disabled={busy || refreshing} className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[11px] font-medium text-slate-300 hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">
+                <Lock className="h-3.5 w-3.5" />
+                Lock
+              </button>
+            </div>
           </div>
         </div>
       ) : (
