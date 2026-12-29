@@ -12,6 +12,12 @@ The complete receipt is now: Base same-network contribution `0.417989`, Arbitrum
 
 No SPP, Vault, private note or confidential operation was involved in this Standard payment. The history record was not duplicated; only its source breakdown was corrected in `paymentReceiptAccounting.ts` using exact six-decimal integer accounting. Deferred Milestone 7E defects are the false OKX-unavailable message before continuation, recovery timer, obsolete post-attestation bridge estimate, developer-facing receipt wording and the Standard-mode `Pay Privately` navigation label. Receipt `1/1`, Pay `6/6`, wallet `4/4`, TypeScript and diff checks pass. This is the handoff point for Milestone 7C — Vault; do not begin it in this checkpoint.
 
+## Milestone 7B.1 Vercel deployment verification — 2026-12-28
+
+Vercel completed the deployment for `e60e8bca4d90762df82cfeaab8bc0669acb4d3d1`; the public production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/), with deployment record [`BATJMEzc8QtFCyr7qwPJkXv9dAUH`](https://vercel.com/lammics-9899/tacenda/BATJMEzc8QtFCyr7qwPJkXv9dAUH). The alias now serves the updated page bundle: `/` is `200 text/html`, its 17 referenced Next CSS/JavaScript assets are `200` with expected types, and the committed SPP manifest/core WASM/worker assets are `200` with JSON/JavaScript/WASM types. The new Standard payment markers are present and no Next development overlay/HMR/original-stack-frame markers are present.
+
+This proves deployment and public asset serving, not a clean SPP browser runtime. Vercel has a different origin from the preserved localhost Vault, so local identities, OPFS notes, recovery records and the private balance do not appear there. Do not describe the SPP `AbortError` as fixed from this deployment audit; actual Vault unlock, synchronization, idle stability, navigation and console capture remain manual. No production wallet prompt or transaction was initiated.
+
 ## Urgent wallet connection regression correction — 2026-12-28
 
 The current connection regression is corrected at the lifecycle boundary. Explicit OKX/MetaMask connection errors were previously swallowed in `connectWalletWithPersistence()`, which returned `DISCONNECTED_SESSION`; the page then showed `Connect Wallet` with no actionable error because `connectionError` was only passed to the Vault-only panel. This also masked a provider-not-found result caused by a late/missed EIP-6963 announcement.

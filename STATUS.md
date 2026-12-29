@@ -26,6 +26,16 @@ This was Standard execution only: the verified graph contains the Arbitrum CCTP 
 
 Deferred Milestone 7E UX defects: false OKX-unavailable message before successful continuation, incorrect elapsed timer after recovery, obsolete bridge waiting estimate after attestation, developer-facing receipt terminology and the `Pay Privately` navigation label in Standard mode. Receipt `1/1`, Pay `6/6`, wallet `4/4`, TypeScript and `git diff --check` pass. This checkpoint is ready for Milestone 7C — Vault; Milestone 7C has not begun.
 
+## Milestone 7B.1 Vercel deployment verification — 2026-12-28
+
+Status: **DEPLOYMENT COMPLETE AND PUBLIC ALIAS UPDATED — BROWSER RUNTIME LIMITATION REMAINS EXPLICIT**.
+
+Vercel reported commit `e60e8bca4d90762df82cfeaab8bc0669acb4d3d1` as `success` with “Deployment has completed.” The deployment record is [`BATJMEzc8QtFCyr7qwPJkXv9dAUH`](https://vercel.com/lammics-9899/tacenda/BATJMEzc8QtFCyr7qwPJkXv9dAUH), and the public production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/).
+
+Read-only production verification after the rollout found `/` `200 text/html`, all 17 referenced Next CSS/JavaScript assets `200` with CSS/JavaScript content types, and the committed SPP manifest, core WASM and worker JavaScript/WASM assets `200` with JSON/JavaScript/WASM types. The served page bundle contains the new Standard payment markers (`same-network`, `Standard payment`, `Continue payment`, `Payment settled`, `OKX Wallet`); no webpack HMR, React Refresh, Next development-overlay, original-stack-frame or Next error markers were found. COOP/COEP headers remain present.
+
+This deployment audit does not claim that the SPP `AbortError` is fixed. Vercel is a separate browser origin and cannot see the preserved localhost encrypted identities, OPFS records or `0.4998040 USDC` private balance. No production wallet authorization or financial transaction was initiated, and rendered Vault unlock/synchronization/idle console behavior still requires the customer's actual browser.
+
 ## Urgent wallet connection regression correction — 2026-12-28
 
 Status: **TARGETED LIFECYCLE CORRECTION IMPLEMENTED AND LOCALLY VERIFIED — REAL OKX/METAMASK/PHANTOM BROWSER RUN REMAINS MANUAL — NO FINANCIAL TRANSACTION**.
