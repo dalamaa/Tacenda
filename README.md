@@ -50,7 +50,7 @@ The official [Stellar Hacks: Full Orbit submission page](https://dorahacks.io/ha
 - **Market fit:** a concrete workflow for freelancers, remote workers and stablecoin users who need to pay a merchant from fragmented balances without exposing the direct funding-to-payout path as the settlement design.
 - **Code quality:** pinned dependencies, fail-closed authorization/recovery, integer accounting, preserved checkpoints, public source, explicit evidence labels and documented limitations.
 
-The public production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/). Deployment status and the final Git commit are recorded in `STATUS.md` and `HANDOFF.md`.
+The final checkpoint is commit `54359252ce4847dfab8f46d4e0f1d4c45fd284bb`, pushed to `main` and `milestone-receive-privately`. Vercel deployment [`7sxqdEYHiBod2e4geuQV5bm3t393`](https://vercel.com/lammics-9899/tacenda/7sxqdEYHiBod2e4geuQV5bm3t393) succeeded. The public production alias is [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/). Deployment status and the remaining runtime limitations are recorded in `STATUS.md` and `HANDOFF.md`.
 
 ## Working private-payment checkpoint — 2026-12-27
 
