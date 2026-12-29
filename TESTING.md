@@ -4,6 +4,21 @@ Checkpoint date: 2026-12-28
 Network: Stellar Testnet only
 Status: **PARTIAL — one complete fragmented SPP cross-chain payment is verified; three-run repeatability remains open**
 
+## Final Standard payment verification — 2026-12-28
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| Existing approval reuse | PASS | Approval `0xfcf40e74501f69a5642e38ff12600f849dab2db57833e864cfda25d1661fa2e3` succeeded for `1.200000 USDC`; no new approval event; remaining allowance `0.617914 USDC`. |
+| Arbitrum CCTP burn | REAL AND VERIFIED | `0x6139bc597234c91c94125203f2cbd654e25e239808f7607b28c56894f7b02d1a`; gross `0.582086 USDC`; one payer-bound burn found. |
+| Circle attestation / Base mint | REAL AND VERIFIED | Iris complete, Fast finality, fee `0.000075`, net `0.582011`; Base mint `0x856203a097909f55e623f25ed150607dbda32f1c6fe187dcd082c72350340e35`. |
+| Merchant receipt | REAL AND VERIFIED | Base transfer `0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86`; exactly `1.000000 USDC` to the reviewed recipient; one matching transfer found. |
+| Complete source accounting | PASS | Base same-network `0.417989` + Arbitrum gross `0.582086` = `1.000075` gross; less `0.000075` fee = exact `1.000000` merchant net. |
+| Strict five-percent allocation | PASS | Base pre-mint `8.359794`, exact floor cap `0.417989`, contribution `0.417989`; Arbitrum pre-burn `19.379152`, cap `0.968957`, burn `0.582086`. |
+| SPP/Vault involvement | PASS — not involved | Standard receipt contains only EVM/CCTP evidence; no SPP pool, Vault note, private transfer or confidential operation is present. |
+| Targeted implementation checks | PASS | Receipt regression `1/1`, Pay `6/6`, wallet connection `4/4`, TypeScript and `git diff --check`. |
+
+The receipt correction preserves the completed payment and history record. It derives the destination same-network row from the immutable reviewed plan and the CCTP row from the confirmed receipt, with exact integer units; it does not create a synthetic transaction or submit anything. Deferred UX issues are tracked for Milestone 7E. Milestone 7C — Vault is the next authorized milestone and has not started.
+
 ## Receive Privately independent receiving checkpoint — 2026-12-28
 
 | Check | Result | Evidence / boundary |

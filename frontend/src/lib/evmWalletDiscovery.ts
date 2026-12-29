@@ -1,0 +1,150 @@
+"use client";
+
+export interface DiscoveredEvmProvider {
+  provider: Eip1193Provider;
+  brand: "metamask" | "okx" | "unknown";
+  key: string;
+  name: string;
+  discoveryPath: string;
+  providerIndex: number | null;
+  uuid?: string;
+  rdns?: string;
+}
+
+export interface Eip1193Provider {
+  request(args: { method: string; params?: unknown[] }): Promise<unknown>;
+  isMetaMask?: boolean;
+  providers?: Eip1193Provider[];
+}
+
+interface Eip6963ProviderInfo {
+  uuid?: string;
+  name?: string;
+  rdns?: string;
+  icon?: string;
+}
+
+interface Eip6963AnnounceDetail {
+  info?: Eip6963ProviderInfo;
+  provider?: Eip1193Provider;
+}
+
+interface InjectedWindow {
+  ethereum?: Eip1193Provider;
+  okxwallet?: Eip1193Provider;
+}
+
+const eip6963Providers = new Map<string, DiscoveredEvmProvider>();
+let eip6963ListenerInstalled = false;
+const EIP6963_ANNOUNCEMENT_WAIT_MS = 250;
+
+function classifyProvider(
+  provider: Eip1193Provider,
+  info: Eip6963ProviderInfo | undefined,
+  path: string,
+): "metamask" | "okx" | "unknown" {
+  const haystack = `${info?.name || ""} ${info?.rdns || ""}`.toLowerCase();
+  // Some OKX EIP-1193 wrappers expose `isMetaMask` for compatibility. The
+  // explicit OKX identity is stronger than that compatibility flag and must
+  // win, otherwise explicit OKX selection can reject both OKX snapshots while
+  // the error still displays their human-readable name as "OKX Wallet".
+  if (path === "window.okxwallet" || haystack.includes("okx") || haystack.includes("okex")) return "okx";
+  if (provider.isMetaMask || haystack.includes("metamask")) return "metamask";
+  return "unknown";
+}
+
+function providerKey(info: Eip6963ProviderInfo, provider: Eip1193Provider, path: string, index: number | null): string {
+  if (info.uuid) return `eip6963:${info.uuid}`;
+  if (info.rdns) return `eip6963:${info.rdns}`;
+  if (path === "window.okxwallet") return "window.okxwallet";
+  if (path === "window.ethereum.providers" && index !== null) return `window.ethereum.providers:${index}`;
+  if (path === "window.ethereum") return provider.isMetaMask ? "window.ethereum:metamask" : "window.ethereum";
+  return `${path}:${index ?? "direct"}`;
+}
+
+function registerProvider(
+  provider: Eip1193Provider,
+  info: Eip6963ProviderInfo | undefined,
+  path: string,
+  index: number | null,
+): DiscoveredEvmProvider {
+  const key = providerKey(info || {}, provider, path, index);
+  const discovered: DiscoveredEvmProvider = {
+    provider,
+    brand: classifyProvider(provider, info, path),
+    key,
+    name: info?.name || (path === "window.okxwallet" ? "OKX Wallet" : provider.isMetaMask ? "MetaMask" : "Injected EVM wallet"),
+    discoveryPath: path,
+    providerIndex: index,
+    ...(info?.uuid ? { uuid: info.uuid } : {}),
+    ...(info?.rdns ? { rdns: info.rdns } : {}),
+  };
+  if (path.startsWith("eip6963:")) eip6963Providers.set(key, discovered);
+  return discovered;
+}
+
+function installEip6963Listener(): void {
+  if (typeof window === "undefined" || eip6963ListenerInstalled) return;
+  eip6963ListenerInstalled = true;
+  window.addEventListener("eip6963:announceProvider", (event) => {
+    const detail = (event as CustomEvent<Eip6963AnnounceDetail>).detail;
+    if (!detail?.provider?.request) return;
+    registerProvider(detail.provider, detail.info, "eip6963:announceProvider", null);
+  });
+}
+
+/** Ask installed extensions to announce their EIP-6963 provider without opening a wallet prompt. */
+export async function requestEip6963Providers(): Promise<void> {
+  if (typeof window === "undefined") return;
+  installEip6963Listener();
+  // Announcements are not a durable connection state. Refresh the cache on
+  // every explicit discovery pass so a disabled/re-enabled extension cannot
+  // leave a stale provider object selected, while direct injected providers
+  // remain available as a fallback in listDiscoveredEvmProviders().
+  eip6963Providers.clear();
+  window.dispatchEvent(new Event("eip6963:requestProvider"));
+  await new Promise<void>((resolve) => window.setTimeout(resolve, EIP6963_ANNOUNCEMENT_WAIT_MS));
+}
+
+export function listDiscoveredEvmProviders(): DiscoveredEvmProvider[] {
+  if (typeof window === "undefined") return [];
+  installEip6963Listener();
+  const injected = window as unknown as InjectedWindow;
+  const providers: DiscoveredEvmProvider[] = [...eip6963Providers.values()];
+  const seen = new Set<Eip1193Provider>(providers.map((item) => item.provider));
+  const add = (provider: Eip1193Provider | undefined, path: string, index: number | null): void => {
+    if (!provider?.request || seen.has(provider)) return;
+    seen.add(provider);
+    providers.push(registerProvider(provider, undefined, path, index));
+  };
+  add(injected.okxwallet, "window.okxwallet", null);
+  if (injected.ethereum?.providers) {
+    injected.ethereum.providers.forEach((provider, index) => add(provider, "window.ethereum.providers", index));
+  }
+  add(injected.ethereum, "window.ethereum", null);
+  return providers;
+}
+
+export function selectDiscoveredEvmProvider(
+  preferred?: "metamask" | "okx",
+  preferredKey?: string,
+  requirePreferred = false,
+  candidates?: DiscoveredEvmProvider[],
+): DiscoveredEvmProvider | null {
+  const providers = candidates || listDiscoveredEvmProviders();
+  if (preferredKey) {
+    const exact = providers.find((item) => item.key === preferredKey);
+    if (exact) return exact;
+    // A persisted provider key is an explicit wallet binding. Falling back to
+    // another injected provider here can open the wrong extension during
+    // recovery (for example Phantom/MetaMask instead of the selected OKX
+    // provider). The caller must reconnect the intended wallet instead.
+    return null;
+  }
+  if (preferred) {
+    const matching = providers.find((item) => item.brand === preferred);
+    if (matching) return matching;
+    if (requirePreferred) return null;
+  }
+  return providers[0] || null;
+}

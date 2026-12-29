@@ -14,6 +14,10 @@ The tested privacy property is narrower than anonymity: the fresh payout identit
 
 This is one verified fragmented execution, not a claim of error-free checkout or three-run repeatability. The earlier `0.130000 USDC` single-source evidence remains preserved in the historical records; no new architecture is part of this checkpoint.
 
+### Standard fragmented payment verification — 2026-12-28
+
+The separate Standard route has one independently reconciled Base Sepolia payment: merchant `0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4` received exactly `1.000000 USDC` in [one merchant transfer](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86). The [Arbitrum CCTP burn](https://sepolia.arbiscan.io/tx/0x6139bc597234c91c94125203f2cbd654e25e239808f7607b28c56894f7b02d1a) was `0.582086 USDC` gross, Circle's verified fee was `0.000075`, and the [Base mint](https://sepolia.basescan.org/tx/0x856203a097909f55e623f25ed150607dbda32f1c6fe187dcd082c72350340e35) delivered `0.582011` net. The destination-chain contribution was `0.417989`, so the corrected receipt is `1.000075` gross source debit, `0.000075` fee and `1.000000` net. This Standard execution did not use SPP or Vault. It is one verified execution; repeatability and remaining UX defects are tracked in `STATUS.md` and `HANDOFF.md`.
+
 ### Strict allocation correction — 2026-12-27
 
 The preserved fragmented payment settled correctly, but its strict five-percent Base ceiling was exceeded: the exact cap was `0.439989 USDC`, while the reviewed debit was `0.439990` and the confirmed burn was `0.439991`. That historical execution is therefore a strict-cap **FAIL**, not rewritten as a pass.

@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "next lint",
     "test:pay": "node --test scripts/pay-regression.test.mjs",
+    "test:receipt": "node --test scripts/receipt-regression.test.mjs",
     "test:dust": "node --test scripts/dust-sweep-regression.test.mjs",
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
     "test:cctp": "node --test scripts/cctp-regression.test.mjs",
@@ -15,6 +16,7 @@
     "test:receive": "node --test scripts/receive-private-regression.test.mjs",
     "test:receive-request": "node --test scripts/receive-request-regression.test.mjs",
     "test:external": "node --test scripts/external-wallet-regression.test.mjs",
+    "test:wallet-connection": "node --test scripts/wallet-connection-regression.test.mjs",
     "test:smart-account": "node --test scripts/smart-account-adapter.test.mjs"
   },
   "dependencies": {

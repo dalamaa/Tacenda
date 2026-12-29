@@ -98,6 +98,23 @@ test("the preserved live balances produce the corrected 0.500000 USDC plan", () 
   assert.equal(result.reduce((sum, row) => sum + row.netAmountUnits6 - 100n, 0n), 500_100n);
 });
 
+test("Standard fragmented Base settlement keeps the source cap and debits the exact fee-aware total", () => {
+  const result = dustSweep.buildDustSweepPlan({
+    sources: [base(6_000_000n), arbitrum(5_000_000n)],
+    requiredUnits: 10_000_000n,
+    sourceFeesBps: { base: 0, arbitrum: 1.3 },
+    priority: "smallest",
+    utilizationPercent: 100,
+  });
+  assert.deepEqual(result.map((row) => [row.id, row.amountUnits6, row.netAmountUnits6, row.feeUnits6]), [
+    ["arbitrum-usdc", 5_000_000n, 4_999_350n, 650n],
+    ["base-usdc", 5_000_650n, 5_000_650n, 0n],
+  ]);
+  assert.equal(result.reduce((sum, row) => sum + row.amountUnits6, 0n), 10_000_650n);
+  assert.equal(result.reduce((sum, row) => sum + row.netAmountUnits6, 0n), 10_000_000n);
+  assert.equal(result.reduce((sum, row) => sum + row.feeUnits6, 0n), 650n);
+});
+
 test("adaptive off never increases a failed five-percent plan", () => {
   const result = dustSweep.buildAdaptiveDustSweepPlan({
     sources: [base(8_799_785n)],

@@ -42,6 +42,8 @@ interface VaultHeaderProps {
   pickerOpen?: boolean;
   onSetPickerOpen?: (open: boolean) => void;
   onLinkSolana?: () => void;
+  connectionBusy?: boolean;
+  connectionError?: string | null;
 }
 
 export function VaultHeader({
@@ -57,6 +59,8 @@ export function VaultHeader({
   pickerOpen,
   onSetPickerOpen,
   onLinkSolana,
+  connectionBusy = false,
+  connectionError,
 }: VaultHeaderProps) {
   const [localDecrypted, setLocalDecrypted] = useState(true);
   const [localPickerOpen, setLocalPickerOpen] = useState(false);
@@ -99,6 +103,7 @@ export function VaultHeader({
     chain: SettlementRail,
     label: string
   ) => {
+    if (connectionBusy) return;
     setModalOpen(false);
     setAssetsOpen(false);
     void Promise.resolve(onConnect(provider, { chain, label })).catch(() => {
@@ -134,6 +139,20 @@ export function VaultHeader({
 
           {/* Right Controls */}
           <div className="flex flex-wrap items-center justify-end gap-2">
+            {(connectionBusy || connectionError) && (
+              <div
+                role={connectionBusy ? "status" : "alert"}
+                aria-live="polite"
+                className={`max-w-[min(28rem,72vw)] truncate rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                  connectionBusy
+                    ? "border-sky-500/25 bg-sky-500/[0.08] text-sky-200"
+                    : "border-amber-500/30 bg-amber-500/[0.08] text-amber-100"
+                }`}
+                title={connectionBusy ? "Connecting to the selected wallet…" : connectionError || undefined}
+              >
+                {connectionBusy ? "Connecting to selected wallet…" : connectionError}
+              </div>
+            )}
             {/* Testnet / Live Demo Simulator Toggle */}
             <div className="hidden items-center rounded-lg border border-white/[0.08] bg-[#111318] p-0.5 text-[11px] sm:flex">
               <button
@@ -364,10 +383,11 @@ export function VaultHeader({
               <button
                 type="button"
                 onClick={() => setModalOpen(true)}
+                disabled={connectionBusy}
                 className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
               >
                 <Wallet className="h-3.5 w-3.5" />
-                Connect Wallet
+                {connectionBusy ? "Connecting…" : "Connect Wallet"}
               </button>
             )}
           </div>

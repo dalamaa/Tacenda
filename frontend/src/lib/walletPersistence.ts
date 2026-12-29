@@ -12,6 +12,12 @@ import {
   WalletSession,
 } from "./types";
 import { createPasskeySmartAccount, connectPasskeySmartAccount } from "./smartAccountAdapter";
+import {
+  listDiscoveredEvmProviders,
+  requestEip6963Providers,
+  selectDiscoveredEvmProvider,
+  type DiscoveredEvmProvider,
+} from "./evmWalletDiscovery";
 
 const SESSION_STORAGE_KEY = "tacenda_wallet_session_v1";
 const SESSION_DEDUCTIONS_STORAGE_KEY = "tacenda_session_deductions_v1";
@@ -93,6 +99,95 @@ type InjectedWindow = {
   phantom?: { solana?: SolanaProvider; ethereum?: Eip1193Provider };
   solana?: SolanaProvider;
 };
+
+type WalletConnectionDiagnosticPhase =
+  | "start"
+  | "discovery"
+  | "provider-selected"
+  | "connected"
+  | "failed";
+
+interface WalletConnectionDiagnostic {
+  at: string;
+  phase: WalletConnectionDiagnosticPhase;
+  requestedProvider: AuthProvider;
+  discovered?: Array<{
+    brand: string;
+    name: string;
+    discoveryPath: string;
+    providerIndex: number | null;
+    key: string;
+    uuid?: string;
+    rdns?: string;
+    isMetaMask: boolean;
+  }>;
+  selected?: {
+    brand: string;
+    name: string;
+    discoveryPath: string;
+    providerIndex: number | null;
+    key: string;
+    uuid?: string;
+    rdns?: string;
+    isMetaMask: boolean;
+  };
+  error?: {
+    name: string;
+    code?: string | number;
+    message: string;
+  };
+}
+
+interface WalletConnectionDiagnosticsSnapshot {
+  version: 1;
+  history: WalletConnectionDiagnostic[];
+}
+
+function sanitizedConnectionError(error: unknown): NonNullable<WalletConnectionDiagnostic["error"]> {
+  const candidate = error && typeof error === "object" ? error as { name?: unknown; code?: unknown; message?: unknown } : {};
+  const rawMessage = typeof error === "string" ? error : candidate.message;
+  const message = String(rawMessage || "Wallet connection failed")
+    .replace(/0x[0-9a-f]{40,}/gi, "[redacted]")
+    .slice(0, 240);
+  return {
+    name: String(candidate.name || "Error").slice(0, 80),
+    ...(typeof candidate.code === "string" || typeof candidate.code === "number"
+      ? { code: candidate.code }
+      : {}),
+    message,
+  };
+}
+
+function publishWalletConnectionDiagnostic(
+  diagnostic: Omit<WalletConnectionDiagnostic, "at">,
+): void {
+  if (typeof window === "undefined") return;
+  const current = window.__tacendaWalletDiagnosticsV1 as WalletConnectionDiagnosticsSnapshot | undefined;
+  const next: WalletConnectionDiagnosticsSnapshot = {
+    version: 1,
+    history: [...(current?.history || []), { ...diagnostic, at: new Date().toISOString() }].slice(-20),
+  };
+  window.__tacendaWalletDiagnosticsV1 = next;
+}
+
+function selectedProviderDiagnostic(item: DiscoveredEvmProvider) {
+  return {
+    brand: item.brand,
+    name: item.name,
+    discoveryPath: item.discoveryPath,
+    providerIndex: item.providerIndex,
+    key: item.key,
+    ...(item.uuid ? { uuid: item.uuid } : {}),
+    ...(item.rdns ? { rdns: item.rdns } : {}),
+    isMetaMask: item.provider.isMetaMask === true,
+  };
+}
+
+declare global {
+  interface Window {
+    __tacendaWalletDiagnosticsV1?: WalletConnectionDiagnosticsSnapshot;
+  }
+}
 
 export function loadPersistedSession(): WalletSession | null {
   if (typeof window === "undefined") return null;
@@ -327,6 +422,65 @@ async function connectEvmProvider(
   return typeof account === "string" ? account : null;
 }
 
+async function connectExplicitEvmWallet(
+  requestedProvider: "okx" | "metamask",
+  label: string,
+): Promise<{ address: string; selection: DiscoveredEvmProvider }> {
+  // Keep the displayed discovery list and the strict selection decision tied
+  // to one immutable snapshot. This prevents a diagnostic from describing a
+  // different provider set than the predicate that rejected it.
+  const discovered = listDiscoveredEvmProviders();
+  const selection = selectDiscoveredEvmProvider(requestedProvider, undefined, true, discovered);
+  if (!selection) {
+    const available = discovered
+      .map((item) => `${item.name} (${item.discoveryPath})`)
+      .join(", ");
+    const suffix = available ? ` Discovered providers: ${available}.` : " No compatible provider was announced.";
+    const error = new Error(
+      `${label} was not found. Keep the intended extension enabled and retry its explicit wallet selection.${suffix}`,
+    );
+    publishWalletConnectionDiagnostic({
+      phase: "failed",
+      requestedProvider,
+      error: sanitizedConnectionError(error),
+    });
+    throw error;
+  }
+
+  publishWalletConnectionDiagnostic({
+    phase: "provider-selected",
+    requestedProvider,
+    selected: selectedProviderDiagnostic(selection),
+  });
+
+  try {
+    const address = await connectEvmProvider(selection.provider);
+    if (!address) {
+      throw new Error(`${label} did not expose an EVM account after connection.`);
+    }
+    publishWalletConnectionDiagnostic({
+      phase: "connected",
+      requestedProvider,
+      selected: selectedProviderDiagnostic(selection),
+    });
+    return { address, selection };
+  } catch (error) {
+    const details = sanitizedConnectionError(error);
+    publishWalletConnectionDiagnostic({
+      phase: "failed",
+      requestedProvider,
+      selected: selectedProviderDiagnostic(selection),
+      error: details,
+    });
+    const message = details.message || "The wallet rejected the connection request.";
+    const wrapped = new Error(
+      `${label} connection failed: ${message} Re-select ${label} to retry; no payment transaction was submitted.`,
+    );
+    if (details.code !== undefined) Object.assign(wrapped, { code: details.code });
+    throw wrapped;
+  }
+}
+
 async function connectSolanaProvider(
   sol: SolanaProvider | undefined
 ): Promise<string | null> {
@@ -345,8 +499,8 @@ export async function connectInjectedEvm(
   chain?: Exclude<SettlementRail, "stellar" | "solana">
 ): Promise<string | null> {
   if (typeof window === "undefined") return null;
-  const win = window as unknown as InjectedWindow;
-  return connectEvmProvider(win.okxwallet || win.ethereum, chain);
+  await requestEip6963Providers();
+  return connectEvmProvider(selectDiscoveredEvmProvider(undefined, undefined, false)?.provider, chain);
 }
 
 /**
@@ -373,8 +527,17 @@ export async function connectWalletWithPersistence(
   let detectedEvm: string | null = null;
   let detectedSolana: string | null = null;
   let passkeyCredentialId: string | undefined;
+  let selectedEvmProvider: DiscoveredEvmProvider | null = null;
   let activeChain: SettlementRail = options?.chain || "stellar";
   let isRealWallet = false;
+
+  publishWalletConnectionDiagnostic({ phase: "start", requestedProvider: provider });
+  await requestEip6963Providers();
+  publishWalletConnectionDiagnostic({
+    phase: "discovery",
+    requestedProvider: provider,
+    discovered: listDiscoveredEvmProviders().map(selectedProviderDiagnostic),
+  });
 
   if (provider === "freighter" || provider === "varial") {
     activeChain = "stellar";
@@ -397,40 +560,17 @@ export async function connectWalletWithPersistence(
     }
   } else if (provider === "okx") {
     activeChain = "base";
-    const win =
-      typeof window !== "undefined"
-        ? (window as unknown as InjectedWindow)
-        : {};
-    try {
-      const evm = await connectEvmProvider(
-        win.okxwallet || win.ethereum,
-        undefined
-      );
-      if (evm) {
-        detectedEvm = evm;
-        isRealWallet = true;
-      }
-    } catch {
-      // Fallback if OKX Wallet is not installed or user rejects
-    }
+    const connected = await connectExplicitEvmWallet("okx", "OKX Wallet");
+    selectedEvmProvider = connected.selection;
+    detectedEvm = connected.address;
+    isRealWallet = true;
     resolvedLabel = options?.label || "OKX Wallet";
   } else if (provider === "metamask") {
     activeChain = "base";
-    const win =
-      typeof window !== "undefined"
-        ? (window as unknown as InjectedWindow)
-        : {};
-    const mmProvider =
-      win.ethereum?.providers?.find((p) => p.isMetaMask) || win.ethereum;
-    try {
-      const evm = await connectEvmProvider(mmProvider, undefined);
-      if (evm) {
-        detectedEvm = evm;
-        isRealWallet = true;
-      }
-    } catch {
-      // Fallback if MetaMask is not installed or user rejects
-    }
+    const connected = await connectExplicitEvmWallet("metamask", "MetaMask");
+    selectedEvmProvider = connected.selection;
+    detectedEvm = connected.address;
+    isRealWallet = true;
     resolvedLabel = options?.label || "MetaMask";
   } else if (provider === "reown") {
     const evmChain: Exclude<SettlementRail, "stellar" | "solana"> =
@@ -490,6 +630,10 @@ export async function connectWalletWithPersistence(
     connected: true,
     provider,
     walletLabel: resolvedLabel,
+    ...(selectedEvmProvider ? {
+      evmProviderKey: selectedEvmProvider.key,
+      evmProviderName: selectedEvmProvider.name,
+    } : {}),
     smartAccountAddress,
     evmAddress: detectedEvm,
     solanaAddress: detectedSolana,

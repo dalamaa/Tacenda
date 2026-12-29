@@ -36,6 +36,8 @@ import {
   CCTP_STELLAR_DOMAIN,
   CCTP_STELLAR_TESTNET,
   buildEvmDepositForBurnWithHook,
+  buildEvmDepositForBurn,
+  buildEvmUsdcTransferData,
   buildStellarForwarderHook,
   evmAddressToBytes32,
   feeUnitsForBps,
@@ -49,6 +51,11 @@ import {
   selectCctpFeeQuote,
   waitForCctpAttestation,
 } from "./cctp.mjs";
+import {
+  requestEip6963Providers,
+  selectDiscoveredEvmProvider,
+  type DiscoveredEvmProvider,
+} from "./evmWalletDiscovery";
 import { STELLAR_TESTNET_RPC } from "./stellar";
 import { decodeFunctionData, encodeFunctionData, type Hex } from "viem";
 
@@ -66,6 +73,8 @@ export interface EvmProviderIdentity {
   providerIndex: number | null;
   objectId: string;
   stableKey: string;
+  walletKey?: string;
+  walletName?: string;
 }
 
 export interface EvmProviderSelection {
@@ -99,6 +108,8 @@ export interface CctpExecutionReceipt {
   amountUsdc: string;
   feeUsdc: string;
   stage: "source-burned" | "settled" | "shielded";
+  paymentMethod?: "standard" | "private";
+  legType?: "funding" | "merchant-settlement";
 }
 
 export interface CctpExecutionProgress {
@@ -400,9 +411,11 @@ function makeProviderSelection(
   provider: Eip1193Provider,
   discoveryPath: string,
   providerIndex: number | null,
+  discovered?: DiscoveredEvmProvider,
 ): EvmProviderSelection {
-  const brand = providerBrand(provider, discoveryPath);
-  const stableKey = `${brand}:${discoveryPath}:${providerIndex ?? "direct"}`;
+  const brand = discovered?.brand || providerBrand(provider, discoveryPath);
+  const walletKey = discovered?.key;
+  const stableKey = walletKey || `${brand}:${discoveryPath}:${providerIndex ?? "direct"}`;
   return {
     provider,
     identity: {
@@ -411,35 +424,28 @@ function makeProviderSelection(
       providerIndex,
       objectId: providerObjectId(provider),
       stableKey,
+      ...(walletKey ? { walletKey } : {}),
+      ...(discovered?.name ? { walletName: discovered.name } : {}),
     },
   };
 }
 
-function discoverInjectedProvider(preferred?: "metamask" | "okx", requirePreferred = false): EvmProviderSelection {
+function discoverInjectedProvider(preferred?: "metamask" | "okx", requirePreferred = false, preferredKey?: string): EvmProviderSelection {
   if (typeof window === "undefined") throw new Error("External wallet execution requires a browser wallet.");
-  const injected = window as unknown as InjectedWindow;
-  if (preferred === "okx" && injected.okxwallet) return makeProviderSelection(injected.okxwallet, "window.okxwallet", null);
-  if (preferred === "metamask" && injected.ethereum?.providers) {
-    const metaMaskIndex = injected.ethereum.providers.findIndex((item) => item.isMetaMask);
-    if (metaMaskIndex >= 0) return makeProviderSelection(injected.ethereum.providers[metaMaskIndex], "window.ethereum.providers", metaMaskIndex);
-  }
-  if (preferred === "metamask" && injected.ethereum?.isMetaMask) {
-    return makeProviderSelection(injected.ethereum, "window.ethereum", null);
-  }
+  const discovered = selectDiscoveredEvmProvider(preferred, preferredKey, requirePreferred);
+  if (discovered) return makeProviderSelection(discovered.provider, discovered.discoveryPath, discovered.providerIndex, discovered);
   if (requirePreferred) {
     throw new Error(`The reviewed ${preferred ?? "EVM"} provider is no longer available; recalculate and explicitly review the payment again; no approval or burn was submitted.`);
   }
-  const provider = injected.okxwallet || injected.ethereum;
-  if (!provider?.request) throw new Error("Install MetaMask or OKX Wallet to authorize the external-chain leg.");
-  return makeProviderSelection(provider, injected.okxwallet ? "window.okxwallet" : "window.ethereum", null);
+  throw new Error("Install MetaMask or OKX Wallet to authorize the external-chain leg.");
 }
 
-export function selectEvmProvider(preferred: "metamask" | "okx" = "metamask"): EvmProviderSelection {
-  return discoverInjectedProvider(preferred, true);
+export function selectEvmProvider(preferred: "metamask" | "okx" = "metamask", preferredKey?: string): EvmProviderSelection {
+  return discoverInjectedProvider(preferred, true, preferredKey);
 }
 
-function getInjectedProvider(preferred?: "metamask" | "okx"): Eip1193Provider {
-  return discoverInjectedProvider(preferred).provider;
+function getInjectedProvider(preferred?: "metamask" | "okx", preferredKey?: string): Eip1193Provider {
+  return discoverInjectedProvider(preferred, false, preferredKey).provider;
 }
 
 function compareEvmProviders(reviewed: EvmSourceReview, runtime: EvmProviderSelection): EvmProviderComparison {
@@ -496,16 +502,41 @@ function chainIdHex(chainId: number): string {
   return `0x${chainId.toString(16)}`;
 }
 
+const EVM_PROVIDER_REQUEST_TIMEOUT_MS = 45_000;
+
+async function requestEvmProvider(
+  provider: Eip1193Provider,
+  args: { method: string; params?: unknown[] },
+  operation: string,
+): Promise<unknown> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  const request = Promise.resolve().then(() => provider.request(args));
+  const deadline = new Promise<never>((_, reject) => {
+    timeout = setTimeout(() => {
+      reject(new Error(`The selected wallet did not respond while ${operation} was in progress. Reconnect the selected wallet and continue; no transaction was submitted.`));
+    }, EVM_PROVIDER_REQUEST_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([request, deadline]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 async function switchEvmChain(provider: Eip1193Provider, chainId: number): Promise<void> {
-  await provider.request({
+  await requestEvmProvider(provider, {
     method: "wallet_switchEthereumChain",
     params: [{ chainId: chainIdHex(chainId) }],
-  });
+  }, "switching to the selected Testnet network");
 }
 
 async function requestEvmAccount(provider: Eip1193Provider): Promise<string> {
-  const accounts = (await provider.request({ method: "eth_requestAccounts" })) as string[];
-  const account = accounts?.[0];
+  let accounts = await requestEvmProvider(provider, { method: "eth_accounts" }, "checking the selected wallet connection") as unknown;
+  if (!Array.isArray(accounts) || !accounts[0]) {
+    accounts = await requestEvmProvider(provider, { method: "eth_requestAccounts" }, "connecting the selected wallet") as unknown;
+  }
+  const available = Array.isArray(accounts) ? accounts.map((account) => String(account)) : [];
+  const account = available[0];
   if (!account || !/^0x[0-9a-f]{40}$/i.test(account)) throw new Error("The external wallet did not provide a valid EVM address.");
   return account;
 }
@@ -514,9 +545,9 @@ async function requestReviewedEvmAccount(provider: Eip1193Provider, reviewedPaye
   // Read the already-selected account first so a reviewed execution does not
   // reopen a wallet connection prompt. Request access only when no account is
   // exposed yet.
-  let accounts = await provider.request({ method: "eth_accounts" }) as unknown;
+  let accounts = await requestEvmProvider(provider, { method: "eth_accounts" }, "checking the selected wallet connection") as unknown;
   if (!Array.isArray(accounts) || !accounts[0]) {
-    accounts = await provider.request({ method: "eth_requestAccounts" }) as unknown;
+    accounts = await requestEvmProvider(provider, { method: "eth_requestAccounts" }, "connecting the selected wallet") as unknown;
   }
   const available = Array.isArray(accounts) ? accounts.map((account) => String(account)) : [];
   const selected = available[0];
@@ -553,7 +584,7 @@ async function sendEvmTransaction(
   from: string,
   to: string,
   data: string,
-  stage: "CCTP approval" | "CCTP burn",
+  stage: "CCTP approval" | "CCTP burn" | "USDC transfer",
   publicRpcUrl: string,
   onSubmitted?: (hash: string) => void,
   onObservation?: (observation: EvmTransactionObservation) => void,
@@ -901,6 +932,125 @@ async function readEvmBalance(
   return BigInt(result);
 }
 
+async function simulateEvmTransaction(
+  provider: Eip1193Provider,
+  from: string,
+  to: string,
+  data: string,
+  stage: string,
+): Promise<void> {
+  try {
+    const callResult = await provider.request({
+      method: "eth_call",
+      params: [{ from, to, data }, "latest"],
+    });
+    if (typeof callResult !== "string") throw new Error("The wallet returned no eth_call result.");
+    const gasEstimate = await provider.request({
+      method: "eth_estimateGas",
+      params: [{ from, to, data }],
+    });
+    if (typeof gasEstimate !== "string" || !/^0x[0-9a-f]+$/i.test(gasEstimate)) {
+      throw new Error("The wallet returned no usable gas estimate.");
+    }
+  } catch (error) {
+    throw evmExecutionError(`${stage} simulation`, error);
+  }
+}
+
+export interface EvmSourceAuthorizationReview {
+  review: EvmSourceReview;
+  allowanceUnits6: string;
+  requiresApproval: boolean;
+  expectedWalletConfirmations: number;
+}
+
+/**
+ * Capture the provider, account, network, live USDC balance and current
+ * TokenMessenger allowance at the review boundary. This is read-only apart
+ * from switching to the selected source network when the wallet is already
+ * connected. The returned provider binding is deliberately kept in memory by
+ * the caller and is never persisted to browser storage.
+ */
+export async function prepareEvmSourceAuthorizationReview(params: {
+  sourceChain: "base" | "arbitrum";
+  grossDebitUnits6: string;
+  expectedBalanceUnits6?: string;
+  checkAllowance?: boolean;
+  requireBalance?: boolean;
+  walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
+}): Promise<EvmSourceAuthorizationReview> {
+  const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  // EIP-6963 announcements are not guaranteed to remain in memory after a
+  // page reload. Re-request them before resolving a persisted provider key so
+  // recovery never falls through to a different injected wallet.
+  await requestEip6963Providers();
+  const selection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+  const provider = selection.provider;
+  const payerAddress = await requestEvmAccount(provider);
+  const currentChain = await provider.request({ method: "eth_chainId" });
+  let currentChainId: number | null = null;
+  try {
+    currentChainId = Number(BigInt(String(currentChain)));
+  } catch {
+    currentChainId = null;
+  }
+  if (currentChainId !== route.chainId) await switchEvmChain(provider, route.chainId);
+  const confirmedChain = await provider.request({ method: "eth_chainId" });
+  if (Number(BigInt(String(confirmedChain))) !== route.chainId) {
+    throw new Error(`Switch the wallet to ${route.label} before reviewing this source; no transaction was submitted.`);
+  }
+  const grossDebitUnits6 = BigInt(params.grossDebitUnits6);
+  const requireBalance = params.requireBalance !== false;
+  if (grossDebitUnits6 < 0n || (requireBalance && grossDebitUnits6 <= 0n)) {
+    throw new Error("The reviewed USDC debit must be greater than zero.");
+  }
+  const balanceUnits6 = await readEvmBalance(provider, route.usdc, payerAddress);
+  if (params.expectedBalanceUnits6 !== undefined && balanceUnits6.toString() !== params.expectedBalanceUnits6) {
+    throw new Error(`The live ${route.label} USDC balance changed before review. Refresh the portfolio and review the payment again; no transaction was submitted.`);
+  }
+  if (requireBalance && balanceUnits6 < grossDebitUnits6) {
+    throw new Error(`The live ${route.label} USDC balance is below the reviewed debit; no transaction was submitted.`);
+  }
+  const allowanceUnits6 = params.checkAllowance === false || !requireBalance
+    ? 0n
+    : await readEvmAllowance(provider, route.usdc, payerAddress, route.tokenMessenger);
+  const requiresApproval = requireBalance && params.checkAllowance !== false && allowanceUnits6 < grossDebitUnits6;
+  return {
+    review: {
+      provider,
+      providerIdentity: selection.identity,
+      payerAddress,
+      chainId: route.chainId,
+      usdcContract: route.usdc,
+      balanceUnits6: balanceUnits6.toString(),
+      grossDebitUnits6: grossDebitUnits6.toString(),
+    },
+    allowanceUnits6: allowanceUnits6.toString(),
+    requiresApproval,
+    expectedWalletConfirmations: params.checkAllowance === false ? 1 : requiresApproval ? 2 : 1,
+  };
+}
+
+/** Capture only the reviewed wallet/account/network binding for a destination
+ * consolidation transfer. The destination balance is intentionally not bound:
+ * an earlier CCTP leg may mint additional USDC before the final transfer. */
+export async function prepareEvmProviderBinding(params: {
+  chain: "base" | "arbitrum";
+  walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
+}): Promise<EvmSourceReview> {
+  const captured = await prepareEvmSourceAuthorizationReview({
+    sourceChain: params.chain,
+    grossDebitUnits6: "0",
+    checkAllowance: false,
+    requireBalance: false,
+    walletProvider: params.walletProvider,
+    walletProviderKey: params.walletProviderKey,
+  });
+  return captured.review;
+}
+
 /**
  * Validate a reviewed EVM source without opening Stellar/OPFS state.
  *
@@ -918,12 +1068,13 @@ export async function validateReviewedEvmSource(params: {
   approvedFeeBps?: string;
   reviewedSource: EvmSourceReview;
   walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
   onProviderCheck?: (comparison: EvmProviderComparison) => void;
   onBalanceCheck?: (check: EvmSourceBalanceCheck) => void;
   onBalanceValidated?: (check: EvmSourceBalanceCheck) => void;
 }): Promise<EvmSourceBalanceCheck> {
   const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
-  const runtimeSelection = discoverInjectedProvider(params.walletProvider, true);
+  const runtimeSelection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
   const providerComparison = compareEvmProviders(params.reviewedSource, runtimeSelection);
   params.onProviderCheck?.(providerComparison);
   if (!providerComparison.stableIdentityEqual || !providerComparison.brandEqual) {
@@ -1044,17 +1195,30 @@ const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a
 
 type EvmRpcLog = { address?: unknown; topics?: unknown; data?: unknown };
 type EvmTestnetRoute = (typeof CCTP_EVM_TESTNET_ROUTES)[keyof typeof CCTP_EVM_TESTNET_ROUTES];
+const RECOVERY_RPC_TIMEOUT_MS = 30_000;
 
 async function readEvmRpc(route: EvmTestnetRoute, method: string, params: unknown[]): Promise<unknown> {
-  const response = await fetch(route.rpcUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-  });
-  if (!response.ok) throw new Error("The destination chain could not verify the completed settlement.");
-  const result = await response.json() as { result?: unknown; error?: unknown };
-  if (result.error || result.result === undefined) throw new Error("The destination chain returned no usable settlement evidence.");
-  return result.result;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), RECOVERY_RPC_TIMEOUT_MS);
+  try {
+    const response = await fetch(route.rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error("The destination chain could not verify the completed settlement.");
+    const result = await response.json() as { result?: unknown; error?: unknown };
+    if (result.error || result.result === undefined) throw new Error("The destination chain returned no usable settlement evidence.");
+    return result.result;
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error("The source chain recovery check timed out. Retry the read-only check; no transaction was submitted.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 async function destinationNonceUsed(destinationChain: "base" | "arbitrum", message: string): Promise<boolean> {
@@ -1088,6 +1252,7 @@ export async function verifyCompletedDestinationSettlement(params: {
   transactionHash: string;
   merchantAddress: string;
   amountUsdc: string;
+  expectedSourceDomain?: number;
 }): Promise<{ transactionHash: string; merchantAddress: string; amountUsdc: string; nonceKey: string }> {
   if (!/^0x[0-9a-f]{64}$/i.test(params.transactionHash)) throw new Error("The completed destination transaction hash is invalid.");
   if (!/^0x[0-9a-f]{40}$/i.test(params.merchantAddress)) throw new Error("The completed settlement merchant address is invalid.");
@@ -1108,8 +1273,9 @@ export async function verifyCompletedDestinationSettlement(params: {
   if (messageBytes.length < 24) throw new Error("The completed CCTP message is too short to verify.");
   const sourceDomain = Number.parseInt(messageBytes.slice(8, 16), 16);
   const destinationDomain = Number.parseInt(messageBytes.slice(16, 24), 16);
-  if (sourceDomain !== CCTP_STELLAR_DOMAIN || destinationDomain !== route.domain) {
-    throw new Error("The completed CCTP message domains do not match the Stellar-to-destination route.");
+  const expectedSourceDomain = params.expectedSourceDomain ?? CCTP_STELLAR_DOMAIN;
+  if (sourceDomain !== expectedSourceDomain || destinationDomain !== route.domain) {
+    throw new Error("The completed CCTP message domains do not match the reviewed source-to-destination route.");
   }
   const nonceKey = `0x${messageBytes.slice(24, 88)}`;
   const receipt = await readEvmRpc(route, "eth_getTransactionReceipt", [params.transactionHash]) as {
@@ -1143,6 +1309,33 @@ export async function verifyCompletedDestinationSettlement(params: {
     amountUsdc: formatSixDecimalUnits(receivedUnits),
     nonceKey,
   };
+}
+
+export async function verifyCompletedStandardTransfer(params: {
+  sourceChain: "base" | "arbitrum";
+  transactionHash: string;
+  merchantAddress: string;
+  amountUsdc: string;
+}): Promise<{ transactionHash: string; merchantAddress: string; amountUsdc: string }> {
+  if (!/^0x[0-9a-f]{64}$/i.test(params.transactionHash)) throw new Error("The completed Standard transfer hash is invalid.");
+  if (!/^0x[0-9a-f]{40}$/i.test(params.merchantAddress)) throw new Error("The Standard transfer merchant address is invalid.");
+  const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  const expectedAmount = parseDecimalUnits(params.amountUsdc, 6);
+  const receipt = await readEvmRpc(route, "eth_getTransactionReceipt", [params.transactionHash]) as { status?: unknown; logs?: unknown } | null;
+  if (!receipt || receipt.status !== "0x1" || !Array.isArray(receipt.logs)) {
+    throw new Error("The Standard USDC transfer receipt did not confirm successfully.");
+  }
+  const merchant = params.merchantAddress.toLowerCase().slice(2).padStart(64, "0");
+  const transfer = receipt.logs.find((candidate) => {
+    const log = candidate as EvmRpcLog;
+    const topics = Array.isArray(log.topics) ? log.topics.map((topic) => String(topic).toLowerCase()) : [];
+    return String(log.address || "").toLowerCase() === route.usdc.toLowerCase() &&
+      topics[0] === TRANSFER_TOPIC && topics[2]?.slice(-64) === merchant;
+  }) as EvmRpcLog | undefined;
+  if (!transfer || typeof transfer.data !== "string" || !/^0x[0-9a-f]+$/i.test(transfer.data) || BigInt(transfer.data) !== expectedAmount) {
+    throw new Error("The confirmed Standard transfer did not deliver the exact USDC amount to the merchant.");
+  }
+  return { transactionHash: params.transactionHash, merchantAddress: params.merchantAddress, amountUsdc: formatSixDecimalUnits(expectedAmount) };
 }
 
 async function submitPermissionlessDestinationMint(params: {
@@ -1313,6 +1506,140 @@ export interface CctpInboundRecovery {
 }
 
 const CCTP_DEPOSIT_FOR_BURN_TOPIC0 = "0x0c8c1cbdc5190613ebd485511d4e2812cfa45eecb79d845893331fedad5130a5";
+
+export type StandardRecoveryBurnState = "not-submitted" | "pending" | "confirmed" | "reverted" | "unknown";
+
+export interface StandardRecoveryInspection {
+  sourceChain: "base" | "arbitrum";
+  payerAddress: string;
+  requiredGrossUnits6: string;
+  allowanceUnits6: string;
+  balanceUnits6: string;
+  allowanceSufficient: boolean;
+  balanceSufficient: boolean;
+  burnState: StandardRecoveryBurnState;
+  burnTxHash?: string;
+  checkedAt: number;
+}
+
+function hasCctpDepositForBurnLogForRoute(log: EvmRpcLog, route: EvmTestnetRoute): boolean {
+  return typeof log.address === "string" &&
+    log.address.toLowerCase() === route.tokenMessenger.toLowerCase() &&
+    Array.isArray(log.topics) &&
+    String(log.topics[0] || "").toLowerCase() === CCTP_DEPOSIT_FOR_BURN_TOPIC0;
+}
+
+function addressTopic(address: string): string {
+  return `0x${address.slice(2).padStart(64, "0")}`.toLowerCase();
+}
+
+/**
+ * Read-only recovery gate for a persisted Standard payment. It deliberately
+ * uses the configured public RPC, not a wallet provider, and never submits a
+ * transaction. The caller must keep the action disabled until this succeeds.
+ */
+export async function inspectStandardRecoveryState(params: {
+  sourceChain: "base" | "arbitrum";
+  payerAddress: string;
+  grossAmountUsdc: string;
+  burnTxHash?: string;
+}): Promise<StandardRecoveryInspection> {
+  if (!/^0x[0-9a-f]{40}$/i.test(params.payerAddress)) {
+    throw new Error("The persisted Standard payer address is invalid; recovery is blocked until the payment is reviewed again.");
+  }
+  const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  const requiredGrossUnits6 = parseDecimalUnits(params.grossAmountUsdc, 6);
+  if (requiredGrossUnits6 <= 0n) throw new Error("The persisted Standard gross funding amount is invalid; recovery is blocked.");
+
+  const [allowanceResult, balanceResult] = await Promise.all([
+    readEvmRpc(route, "eth_call", [{
+      to: route.usdc,
+      data: `0xdd62ed3e${params.payerAddress.slice(2).padStart(64, "0")}${route.tokenMessenger.slice(2).padStart(64, "0")}`,
+    }, "latest"]),
+    readEvmRpc(route, "eth_call", [{
+      to: route.usdc,
+      data: `0x70a08231${params.payerAddress.slice(2).padStart(64, "0")}`,
+    }, "latest"]),
+  ]);
+  if (typeof allowanceResult !== "string" || !/^0x[0-9a-f]+$/i.test(allowanceResult) ||
+      typeof balanceResult !== "string" || !/^0x[0-9a-f]+$/i.test(balanceResult)) {
+    throw new Error("The source chain returned no usable Standard allowance or balance state.");
+  }
+  const allowance = BigInt(allowanceResult);
+  const balance = BigInt(balanceResult);
+
+  let burnState: StandardRecoveryBurnState = "not-submitted";
+  let burnTxHash: string | undefined;
+  const candidateHash = params.burnTxHash?.trim();
+  if (candidateHash) {
+    if (!/^0x[0-9a-f]{64}$/i.test(candidateHash)) {
+      throw new Error("The persisted Standard burn hash is invalid; recovery is blocked.");
+    }
+    burnTxHash = candidateHash.toLowerCase();
+    const transaction = await readEvmRpc(route, "eth_getTransactionByHash", [burnTxHash]) as {
+      from?: unknown;
+      to?: unknown;
+      input?: unknown;
+    } | null;
+    if (!transaction ||
+      String(transaction.from || "").toLowerCase() !== params.payerAddress.toLowerCase() ||
+      String(transaction.to || "").toLowerCase() !== route.tokenMessenger.toLowerCase() ||
+      typeof transaction.input !== "string" ||
+      !transaction.input.toLowerCase().startsWith("0x8e0250ee")) {
+      throw new Error("The persisted Standard transaction is not the corrected no-hook CCTP burn for this payer; recovery is blocked.");
+    }
+    const receipt = await readEvmRpc(route, "eth_getTransactionReceipt", [burnTxHash]) as {
+      status?: unknown;
+      logs?: unknown;
+    } | null;
+    if (!receipt) {
+      burnState = "pending";
+    } else if (receipt.status === "0x0") {
+      burnState = "reverted";
+    } else if (receipt.status === "0x1" && Array.isArray(receipt.logs) &&
+      receipt.logs.some((log) => hasCctpDepositForBurnLogForRoute(log as EvmRpcLog, route))) {
+      burnState = "confirmed";
+    } else {
+      burnState = "unknown";
+    }
+  } else {
+    // A failed pre-burn payment may not have a persisted hash. Search only the
+    // recent source-chain window and bind the event to the reviewed payer and
+    // exact gross amount. A match is resumed; it is never burned again.
+    const latestBlock = BigInt(String(await readEvmRpc(route, "eth_blockNumber", [])));
+    const fromBlock = latestBlock > 100_000n ? latestBlock - 100_000n : 0n;
+    const logs = await readEvmRpc(route, "eth_getLogs", [{
+      address: route.tokenMessenger,
+      fromBlock: `0x${fromBlock.toString(16)}`,
+      toBlock: "latest",
+      topics: [CCTP_DEPOSIT_FOR_BURN_TOPIC0, null, null, addressTopic(params.payerAddress)],
+    }]) as unknown;
+    const matchingLog = Array.isArray(logs)
+      ? (logs as EvmRpcLog[]).find((log) => {
+          if (!hasCctpDepositForBurnLogForRoute(log, route) || typeof log.data !== "string") return false;
+          const amount = log.data.slice(0, 66);
+          return /^0x[0-9a-f]{64}$/i.test(amount) && BigInt(amount) === requiredGrossUnits6;
+        })
+      : undefined;
+    if (matchingLog && typeof (matchingLog as { transactionHash?: unknown }).transactionHash === "string") {
+      burnState = "confirmed";
+      burnTxHash = String((matchingLog as { transactionHash: string }).transactionHash).toLowerCase();
+    }
+  }
+
+  return {
+    sourceChain: params.sourceChain,
+    payerAddress: params.payerAddress.toLowerCase(),
+    requiredGrossUnits6: requiredGrossUnits6.toString(),
+    allowanceUnits6: allowance.toString(),
+    balanceUnits6: balance.toString(),
+    allowanceSufficient: allowance >= requiredGrossUnits6,
+    balanceSufficient: balance >= requiredGrossUnits6,
+    burnState,
+    ...(burnTxHash ? { burnTxHash } : {}),
+    checkedAt: Date.now(),
+  };
+}
 
 function calldataWord(input: string, index: number): string {
   const start = 10 + index * 64;
@@ -1504,6 +1831,400 @@ export async function recoverCctpInboundBurn(params: {
     attestationStatus: status.status,
     isNonceUsed: nonceUsed,
     stellarMintTxHash,
+  };
+}
+
+/** Execute the final merchant transfer for a Standard payment. */
+export async function executeStandardEvmPayment(params: {
+  sourceChain: "base" | "arbitrum";
+  sourceId?: string;
+  merchantAddress: string;
+  amountUsdc: string;
+  approvedBalanceUnits6?: string;
+  reviewedSource?: EvmSourceReview;
+  reviewBalance?: boolean;
+  legType?: "funding" | "merchant-settlement";
+  walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
+  onStep?: (step: string) => void;
+  onProgress?: CctpProgressHandler;
+}): Promise<CctpExecutionReceipt> {
+  if (!/^0x[0-9a-f]{40}$/i.test(params.merchantAddress.trim())) {
+    throw new Error("The merchant address must be a valid EVM address.");
+  }
+  const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  const targetUnits6 = parseDecimalUnits(params.amountUsdc, 6);
+  if (targetUnits6 <= 0n) throw new Error("The Standard payment amount must be greater than zero.");
+  let provider: Eip1193Provider;
+  let providerComparison: EvmProviderComparison | undefined;
+  if (params.reviewedSource) {
+    const runtimeSelection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+    providerComparison = compareEvmProviders(params.reviewedSource, runtimeSelection);
+    if (!providerComparison.stableIdentityEqual || !providerComparison.brandEqual) {
+      throw new Error("The wallet provider changed after review; review the payment again; no transfer was submitted.");
+    }
+    provider = params.reviewedSource.provider;
+    if (params.reviewedSource.chainId !== route.chainId || params.reviewedSource.usdcContract.toLowerCase() !== route.usdc.toLowerCase()) {
+      throw new Error("The reviewed wallet network or USDC contract changed; review the payment again; no transfer was submitted.");
+    }
+  } else {
+    provider = getInjectedProvider(params.walletProvider, params.walletProviderKey);
+  }
+  const from = params.reviewedSource
+    ? await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress)
+    : await requestEvmAccount(provider);
+  await switchEvmChain(provider, route.chainId);
+  const chainId = Number(BigInt(String(await provider.request({ method: "eth_chainId" }))));
+  if (chainId !== route.chainId) throw new Error(`Switch the wallet to ${route.label} before authorizing the transfer; no transaction was submitted.`);
+  const liveBalance = await readEvmBalance(provider, route.usdc, from);
+  const approvedBalance = params.reviewBalance === false
+    ? undefined
+    : params.approvedBalanceUnits6 ?? params.reviewedSource?.balanceUnits6;
+  if (approvedBalance !== undefined && liveBalance.toString() !== approvedBalance) {
+    throw new Error("The live USDC balance changed after review; review the payment again; no transfer was submitted.");
+  }
+  if (liveBalance < targetUnits6) throw new Error("The live USDC balance is below the reviewed Standard payment amount; no transfer was submitted.");
+  if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
+  emitProgress(params.onStep, params.onProgress, {
+    stage: "wallet-authorization",
+      label: `Awaiting final ${route.label} payment confirmation in your wallet…`,
+    requiresWalletAuthorization: true,
+  });
+  const transfer = buildEvmUsdcTransferData({ recipient: params.merchantAddress.trim(), amount: targetUnits6 });
+  const sourceTxHash = await sendEvmTransaction(
+    provider,
+    from,
+    route.usdc,
+    transfer,
+    "USDC transfer",
+    route.rpcUrl,
+    (hash) => emitProgress(params.onStep, params.onProgress, {
+      stage: "standard-transfer-submitted",
+      label: `USDC transfer submitted on ${route.label}. Waiting for confirmation…`,
+      requiresWalletAuthorization: true,
+      transactionState: "submitted",
+      transactionHash: hash,
+    }),
+    (observation) => emitProgress(params.onStep, params.onProgress, {
+      stage: "standard-transfer-observation",
+      label: observation.state === "confirmed" ? `USDC transfer confirmed on ${route.label}.` : `USDC transfer ${observation.state} on ${route.label}.`,
+      requiresWalletAuthorization: observation.state !== "confirmed",
+      transactionState: observation.state,
+      observationSource: observation.source,
+      observationError: observation.error,
+      replacementOf: observation.replacementOf,
+      transactionHash: observation.hash,
+    }),
+    `standard:${params.sourceChain}:${params.sourceId || "source"}`,
+  );
+  await verifyCompletedStandardTransfer({
+    sourceChain: params.sourceChain,
+    transactionHash: sourceTxHash,
+    merchantAddress: params.merchantAddress.trim(),
+    amountUsdc: params.amountUsdc,
+  });
+  return {
+    sourceId: params.sourceId,
+    sourceChain: params.sourceChain,
+    sourceTxHash,
+    sourceExplorerUrl: `${route.explorerTx}${sourceTxHash}`,
+    amountUsdc: formatSixDecimalUnits(targetUnits6),
+    feeUsdc: "0.000000",
+    stage: "settled",
+    paymentMethod: "standard",
+    legType: params.legType ?? "merchant-settlement",
+  };
+}
+
+/**
+ * Move one reviewed EVM funding leg to the requested EVM destination through
+ * the existing CCTP V2 route. The mint recipient is the connected wallet, not
+ * the merchant. The caller performs one final destination-chain USDC transfer
+ * after every cross-network leg has been verified, so the merchant receives a
+ * single exact transfer.
+ */
+export async function executeStandardEvmCctp(params: {
+  sourceChain: "base" | "arbitrum";
+  destinationChain: "base" | "arbitrum";
+  destinationPayerAddress: string;
+  sourceId?: string;
+  amountUsdc: string;
+  approvedGrossAmountUsdc?: string;
+  approvedMaximumGrossAmountUsdc?: string;
+  approvedBalanceUnits6?: string;
+  approvedFeeBps?: string;
+  reviewedSource?: EvmSourceReview;
+  walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
+  resumeSourceTxHash?: string;
+  onStep?: (step: string) => void;
+  onProgress?: CctpProgressHandler;
+  onSourceBurn?: (burn: CctpSourceBurn) => void;
+}): Promise<CctpExecutionReceipt> {
+  if (params.sourceChain === params.destinationChain) {
+    throw new Error("A same-network Standard source does not require a CCTP funding leg.");
+  }
+  if (!/^0x[0-9a-f]{40}$/i.test(params.destinationPayerAddress)) {
+    throw new Error("The reviewed destination wallet address is invalid.");
+  }
+  const sourceRoute = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  const destinationRoute = CCTP_EVM_TESTNET_ROUTES[params.destinationChain];
+  const targetUnits6 = parseDecimalUnits(params.amountUsdc, 6);
+  if (targetUnits6 <= 0n) throw new Error("The Standard CCTP funding amount must be greater than zero.");
+  let sourceTxHash = params.resumeSourceTxHash;
+  let approvalHash: string | undefined;
+  let actualFeeUnits6 = 0n;
+  let actualNetUnits6 = targetUnits6;
+
+  if (sourceTxHash) {
+    sourceTxHash = normalizeCctpSourceTransactionHash(
+      sourceRoute.domain,
+      sourceTxHash,
+      "The resumable Standard CCTP burn hash is invalid.",
+    );
+  }
+
+  if (!sourceTxHash) {
+    const selection = params.reviewedSource
+      ? (() => {
+          const runtime = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+          const comparison = compareEvmProviders(params.reviewedSource!, runtime);
+          if (!comparison.stableIdentityEqual || !comparison.brandEqual) {
+            throw new Error("The wallet provider changed after review; review the payment again; no CCTP burn was submitted.");
+          }
+          return { provider: params.reviewedSource!.provider, comparison };
+        })()
+      : { provider: getInjectedProvider(params.walletProvider, params.walletProviderKey), comparison: undefined };
+    const provider = selection.provider;
+    if (params.reviewedSource && (
+      params.reviewedSource.chainId !== sourceRoute.chainId ||
+      params.reviewedSource.usdcContract.toLowerCase() !== sourceRoute.usdc.toLowerCase()
+    )) {
+      throw new Error("The reviewed source network or USDC contract changed; review the payment again; no CCTP burn was submitted.");
+    }
+    const from = params.reviewedSource
+      ? await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress)
+      : await requestEvmAccount(provider);
+    await switchEvmChain(provider, sourceRoute.chainId);
+    const chainId = Number(BigInt(String(await provider.request({ method: "eth_chainId" }))));
+    if (chainId !== sourceRoute.chainId) {
+      throw new Error(`Switch the wallet to ${sourceRoute.label} before authorizing the Standard CCTP leg; no burn was submitted.`);
+    }
+    if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, sourceRoute);
+
+    const quote = await quoteInboundFee(sourceRoute.domain, destinationRoute.domain);
+    if (params.approvedFeeBps !== undefined) {
+      const reviewedRate = feeUnitsForBps(1_000_000_000n, params.approvedFeeBps);
+      const liveRate = feeUnitsForBps(1_000_000_000n, quote.minimumFeeBps);
+      if (reviewedRate !== liveRate) {
+        throw new Error("The live Standard CCTP fee quote changed after review. Recalculate and review the payment again.");
+      }
+    }
+    const burnUnits6 = params.approvedGrossAmountUsdc
+      ? parseDecimalUnits(params.approvedGrossAmountUsdc, 6)
+      : grossUpForBps(targetUnits6, quote.minimumFeeBps);
+    actualFeeUnits6 = feeUnitsForBps(burnUnits6, quote.minimumFeeBps);
+    actualNetUnits6 = burnUnits6 - actualFeeUnits6;
+    if (params.approvedGrossAmountUsdc === undefined || params.reviewedSource?.grossDebitUnits6 !== burnUnits6.toString()) {
+      throw new Error("The reviewed Standard CCTP debit binding is missing or changed; review the payment again; no burn was submitted.");
+    }
+    if (actualNetUnits6 !== targetUnits6) {
+      throw new Error("The reviewed Standard CCTP gross debit does not produce the exact source contribution; no burn was submitted.");
+    }
+    const maximumGrossUnits6 = params.approvedMaximumGrossAmountUsdc
+      ? parseDecimalUnits(params.approvedMaximumGrossAmountUsdc, 6)
+      : null;
+    if (maximumGrossUnits6 !== null && burnUnits6 > maximumGrossUnits6) {
+      throw new Error(`The approved Standard CCTP debit exceeds the reviewed utilization ceiling; no burn was submitted.`);
+    }
+    const currentBalance = await readEvmBalance(provider, sourceRoute.usdc, from);
+    if (params.approvedBalanceUnits6 !== undefined && currentBalance.toString() !== params.approvedBalanceUnits6) {
+      throw new Error("The live source balance changed after review; review the payment again; no burn was submitted.");
+    }
+    if (currentBalance < burnUnits6) throw new Error("The live source balance is below the reviewed Standard CCTP debit; no burn was submitted.");
+
+    const burn = buildEvmDepositForBurn({
+      sourceChain: params.sourceChain,
+      amount: burnUnits6,
+      destinationDomain: destinationRoute.domain,
+      mintRecipient: evmAddressToBytes32(params.destinationPayerAddress),
+      destinationCaller: `0x${"0".repeat(64)}`,
+      maxFee: actualFeeUnits6,
+      minFinalityThreshold: quote.finalityThreshold,
+      hookData: "0x",
+    });
+    const currentAllowance = await readEvmAllowance(provider, sourceRoute.usdc, from, sourceRoute.tokenMessenger);
+    if (currentAllowance < burnUnits6) {
+      emitProgress(params.onStep, params.onProgress, {
+        stage: "wallet-authorization",
+        label: `Awaiting ${sourceRoute.label} wallet confirmation for the exact USDC allowance…`,
+        requiresWalletAuthorization: true,
+      });
+      approvalHash = await sendEvmTransaction(
+        provider,
+        from,
+        burn.approve.to,
+        burn.approve.data,
+        "CCTP approval",
+        sourceRoute.rpcUrl,
+        (hash) => emitProgress(params.onStep, params.onProgress, {
+          stage: "approval-submitted",
+          label: `USDC allowance submitted on ${sourceRoute.label}. Waiting for confirmation…`,
+          requiresWalletAuthorization: true,
+          transactionState: "submitted",
+          transactionHash: hash,
+          approvalTxHash: hash,
+        }),
+        (observation) => emitProgress(params.onStep, params.onProgress, {
+          stage: "approval-observation",
+          label: `USDC allowance transaction ${observation.state} on ${sourceRoute.label}.`,
+          requiresWalletAuthorization: observation.state !== "confirmed",
+          transactionState: observation.state,
+          observationSource: observation.source,
+          observationError: observation.error,
+          replacementOf: observation.replacementOf,
+          transactionHash: observation.hash,
+          approvalTxHash: observation.hash,
+        }),
+        `${params.sourceChain}:${params.sourceId || "unknown"}:standard-cctp-approval`,
+      );
+      const confirmedAllowance = await readEvmAllowance(provider, sourceRoute.usdc, from, sourceRoute.tokenMessenger);
+      if (confirmedAllowance < burnUnits6) throw new Error("The confirmed USDC allowance is below the exact Standard CCTP burn; no burn was submitted.");
+    }
+    if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, sourceRoute);
+    await simulateEvmTransaction(provider, from, burn.burn.to, burn.burn.data, "Standard CCTP burn");
+    emitProgress(params.onStep, params.onProgress, {
+      stage: "wallet-authorization",
+      label: `Awaiting ${sourceRoute.label} wallet confirmation for the Standard CCTP burn…`,
+      requiresWalletAuthorization: true,
+      approvalTxHash: approvalHash,
+    });
+    sourceTxHash = await sendEvmTransaction(
+      provider,
+      from,
+      burn.burn.to,
+      burn.burn.data,
+      "CCTP burn",
+      sourceRoute.rpcUrl,
+      (hash) => {
+        emitProgress(params.onStep, params.onProgress, {
+          stage: "burn-submitted",
+          label: `Standard CCTP funding leg submitted on ${sourceRoute.label}. Waiting for confirmation…`,
+          requiresWalletAuthorization: true,
+          transactionState: "submitted",
+          transactionHash: hash,
+          approvalTxHash: approvalHash,
+        });
+        params.onSourceBurn?.({
+          direction: "inbound",
+          sourceId: params.sourceId,
+          sourceChain: params.sourceChain,
+          sourceTxHash: hash,
+          amountUsdc: params.amountUsdc,
+        });
+      },
+      (observation) => emitProgress(params.onStep, params.onProgress, {
+        stage: "burn-observation",
+        label: `Standard CCTP funding leg ${observation.state} on ${sourceRoute.label}.`,
+        requiresWalletAuthorization: observation.state !== "confirmed",
+        transactionState: observation.state,
+        observationSource: observation.source,
+        observationError: observation.error,
+        replacementOf: observation.replacementOf,
+        transactionHash: observation.hash,
+        approvalTxHash: approvalHash,
+      }),
+      `${params.sourceChain}:${params.sourceId || "unknown"}:standard-cctp-burn`,
+    );
+  } else {
+    emitProgress(params.onStep, params.onProgress, {
+      stage: "attestation",
+      label: "The Standard CCTP burn is already confirmed. Waiting for Circle attestation…",
+      requiresWalletAuthorization: false,
+      transactionHash: sourceTxHash,
+      approvalTxHash: approvalHash,
+      attestationStatus: "pending_confirmations",
+      estimate: attestationEstimate(params.sourceChain),
+    });
+  }
+
+  if (params.resumeSourceTxHash && sourceTxHash) {
+    const existingReceipt = await readEvmRpc(sourceRoute, "eth_getTransactionReceipt", [sourceTxHash]) as {
+      status?: unknown;
+      logs?: unknown;
+    } | null;
+    if (!existingReceipt) {
+      emitProgress(params.onStep, params.onProgress, {
+        stage: "burn-observation",
+        label: `The existing Standard CCTP burn is still pending on ${sourceRoute.label}; no duplicate burn will be submitted.`,
+        requiresWalletAuthorization: false,
+        transactionState: "pending",
+        transactionHash: sourceTxHash,
+      });
+      throw new Error("The existing Standard CCTP burn is still pending; no duplicate burn was submitted. Resume after its receipt confirms.");
+    }
+    if (existingReceipt.status !== "0x1" || !Array.isArray(existingReceipt.logs) ||
+      !existingReceipt.logs.some((log) => hasCctpDepositForBurnLogForRoute(log as EvmRpcLog, sourceRoute))) {
+      throw new Error("The existing Standard CCTP burn did not confirm with a CCTP DepositForBurn event; no duplicate burn was submitted.");
+    }
+  }
+
+  if (!sourceTxHash) throw new Error("The Standard CCTP burn hash is missing; no destination mint was attempted.");
+  const attestation = await waitForCctpAttestation(sourceRoute.domain, sourceTxHash, {
+    onStatus: (snapshot: CctpAttestationSnapshot) => emitProgress(params.onStep, params.onProgress, {
+      stage: "attestation",
+      label: snapshot.status === "complete"
+        ? `Circle attestation is ready. Consolidating the funding leg on ${destinationRoute.label}…`
+        : snapshot.status === "api_unavailable"
+          ? "Circle status check temporarily unavailable; retaining the last confirmed status…"
+          : `Circle attestation status: ${snapshot.status}`,
+      requiresWalletAuthorization: false,
+      transactionHash: sourceTxHash,
+      approvalTxHash: approvalHash,
+      attestationStatus: snapshot.status,
+      checkedAt: snapshot.checkedAt,
+      lastSuccessfulCheckAt: snapshot.lastSuccessfulCheckAt,
+      estimate: attestationEstimate(params.sourceChain),
+      error: snapshot.error,
+    }),
+  });
+  const actual = parseAttestedAmount(attestation);
+  if (params.approvedGrossAmountUsdc !== undefined && actual.grossUnits6 !== parseDecimalUnits(params.approvedGrossAmountUsdc, 6)) {
+    throw new Error("The attested Standard CCTP gross amount does not match the persisted reviewed source snapshot; recovery is required and no duplicate burn will be attempted.");
+  }
+  if (actual.netUnits6 !== targetUnits6) {
+    throw new Error(`The attested Standard CCTP funding leg delivered ${formatSixDecimalUnits(actual.netUnits6)} USDC, not the reviewed ${formatSixDecimalUnits(targetUnits6)} USDC.`);
+  }
+  const destinationMint = await submitPermissionlessDestinationMint({
+    destinationChain: params.destinationChain,
+    merchantAddress: params.destinationPayerAddress,
+    message: attestation.message,
+    attestation: attestation.attestation,
+  });
+  if (destinationMint.hash) {
+    await verifyCompletedDestinationSettlement({
+      destinationChain: params.destinationChain,
+      transactionHash: destinationMint.hash,
+      merchantAddress: params.destinationPayerAddress,
+      amountUsdc: formatSixDecimalUnits(actual.netUnits6),
+      expectedSourceDomain: sourceRoute.domain,
+    });
+  } else if (!(await destinationNonceUsed(params.destinationChain, attestation.message))) {
+    throw new Error("The Standard CCTP destination mint was not submitted or marked consumed; the funding leg remains recoverable.");
+  }
+  return {
+    sourceId: params.sourceId,
+    sourceChain: params.sourceChain,
+    sourceTxHash,
+    approvalTxHash: approvalHash,
+    sourceExplorerUrl: `${sourceRoute.explorerTx}${sourceTxHash}`,
+    destinationTxHash: destinationMint.hash,
+    destinationExplorerUrl: destinationMint.hash ? `${destinationRoute.explorerTx}${destinationMint.hash}` : undefined,
+    amountUsdc: formatSixDecimalUnits(actual.netUnits6),
+    feeUsdc: formatSixDecimalUnits(actual.feeUnits6),
+    stage: "source-burned",
+    paymentMethod: "standard",
+    legType: "funding",
   };
 }
 

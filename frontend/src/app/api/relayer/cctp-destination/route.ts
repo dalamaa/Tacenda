@@ -95,8 +95,17 @@ function validateCctpMessage(
     throw new Error("The CCTP message is too short for a token mint.");
   }
   if (uint32(message, 0) !== 1) throw new Error("Unsupported CCTP message version.");
-  if (uint32(message, 4) !== CCTP_STELLAR_DOMAIN) {
-    throw new Error("The attested CCTP source domain is not Stellar Testnet.");
+  const sourceDomain = uint32(message, 4);
+  const supportedSourceDomains = new Set([
+    CCTP_STELLAR_DOMAIN,
+    CCTP_EVM_TESTNET_ROUTES.base.domain,
+    CCTP_EVM_TESTNET_ROUTES.arbitrum.domain,
+  ]);
+  if (!supportedSourceDomains.has(sourceDomain)) {
+    throw new Error("The attested CCTP source domain is not an enabled Tacenda Testnet route.");
+  }
+  if (sourceDomain === route.domain) {
+    throw new Error("The CCTP source and destination domains must be different for a cross-network Standard leg.");
   }
   if (uint32(message, 8) !== route.domain) {
     throw new Error("The attested CCTP destination domain does not match the selected chain.");

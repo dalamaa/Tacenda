@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFile } from "node:fs/promises";
 import { Keypair } from "@stellar/stellar-sdk";
 import {
   DEFAULT_PRIVATE_SHIELD_CONTRACT_ID,
@@ -82,4 +83,34 @@ test("does not apply deductions for an unsuccessful or incomplete settlement", (
   );
   applied.add("settled");
   assert.equal(isNewSettlement("settled", applied), false);
+});
+
+test("Pay preserves reviewed provider bindings and shares fragmented funding across settlement strategies", async () => {
+  const [spendSource, runtimeSource, discoverySource] = await Promise.all([
+    readFile(new URL("../src/components/SpendPrivatelyTab.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8"),
+    readFile(new URL("../src/lib/evmWalletDiscovery.ts", import.meta.url), "utf8"),
+  ]);
+  assert.match(spendSource, /prepareEvmSourceAuthorizationReview/);
+  assert.match(spendSource, /sourceReviewsRef/);
+  assert.match(spendSource, /paymentMethod === "standard"/);
+  assert.match(spendSource, /computedSources\.length > 0/);
+  assert.match(spendSource, /executeStandardEvmCctp/);
+  assert.match(spendSource, /prepareEvmProviderBinding/);
+  assert.match(runtimeSource, /executeStandardEvmPayment/);
+  assert.match(runtimeSource, /executeStandardEvmCctp/);
+  assert.match(runtimeSource, /verifyCompletedStandardTransfer/);
+  assert.match(runtimeSource, /verifyCompletedDestinationSettlement/);
+  assert.match(runtimeSource, /eth_accounts/);
+  assert.match(runtimeSource, /inspectStandardRecoveryState/);
+  assert.match(runtimeSource, /eth_getLogs/);
+  assert.match(spendSource, /Continue payment/);
+  assert.match(spendSource, /Payment paused/);
+  assert.match(spendSource, /archiveCancelledPayment/);
+  assert.match(spendSource, /standardRecoveryCheckState !== "ready"/);
+  assert.match(spendSource, /walletProviderKey: wallet\.walletProviderKey/);
+  assert.match(spendSource, /stage: "checking-payment"/);
+  assert.match(runtimeSource, /requestEip6963Providers\(\)/);
+  assert.match(runtimeSource, /selected wallet did not respond/);
+  assert.match(discoverySource, /A persisted provider key is an explicit wallet binding/);
 });

@@ -9,7 +9,9 @@ import {
   CCTP_STANDARD_FINALITY,
   CCTP_STELLAR_TESTNET,
   buildCctpApproveData,
+  buildEvmDepositForBurn,
   buildEvmDepositForBurnWithHook,
+  buildEvmUsdcTransferData,
   buildEvmReceiveMessage,
   buildStellarForwarderHook,
   evmAddressToBytes32,
@@ -60,6 +62,22 @@ test("actual EVM ABI data encodes approve and CCTP V2 depositForBurnWithHook", (
   assert.ok(route.burn.data.endsWith(Buffer.from("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF").toString("hex")) || route.burn.data.includes(Buffer.from("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF").toString("hex")));
 });
 
+test("Standard EVM consolidation uses no-hook depositForBurn calldata", () => {
+  const route = buildEvmDepositForBurn({
+    sourceChain: "arbitrum",
+    amount: 582086n,
+    destinationDomain: 6,
+    mintRecipient: evmAddressToBytes32("0x532647B5E7a59F53f531e0e2ae793db96C2aff98"),
+    destinationCaller: `0x${"0".repeat(64)}`,
+    maxFee: 75n,
+    minFinalityThreshold: CCTP_FAST_FINALITY,
+  });
+  assert.equal(route.burn.data.slice(0, 10), "0x8e0250ee");
+  assert.doesNotMatch(route.burn.data, /779b432d/);
+  assert.equal(route.burn.data.length, 10 + 7 * 64);
+  assert.equal(route.approve.data.slice(-64), "0".repeat(64 - "8e1c6".length) + "8e1c6");
+});
+
 test("Stellar recipient and EVM destination arguments are validated and encoded", () => {
   assert.equal(evmAddressToBytes32("0x0000000000000000000000000000000000000001"), `0x${"0".repeat(63)}1`);
   const receive = buildEvmReceiveMessage({
@@ -70,6 +88,15 @@ test("Stellar recipient and EVM destination arguments are validated and encoded"
   assert.equal(receive.data.slice(0, 10), "0x57ecfd28");
   assert.equal(receive.to, CCTP_EVM_TESTNET_ROUTES.arbitrum.messageTransmitter.toLowerCase());
   assert.throws(() => buildCctpApproveData({ spender: "not-an-address", amount: 1n }));
+});
+
+test("Standard mode encodes an exact native-USDC transfer without an approval path", () => {
+  const transfer = buildEvmUsdcTransferData({
+    recipient: "0x0000000000000000000000000000000000000001",
+    amount: 123456n,
+  });
+  assert.equal(transfer.slice(0, 10), "0xa9059cbb");
+  assert.equal(transfer.slice(-64), `${"0".repeat(59)}1e240`);
 });
 
 test("fee gross-up and attested amount parsing preserve exact integer accounting", () => {

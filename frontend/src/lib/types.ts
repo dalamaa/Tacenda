@@ -60,6 +60,9 @@ export interface WalletSession {
   isRealWallet?: boolean;
   isSampleWallet?: boolean;
   walletLabel?: string;
+  /** Stable in-memory/injected-provider key used to keep review and execution on the selected EVM wallet. */
+  evmProviderKey?: string;
+  evmProviderName?: string;
   passkeyCredentialId?: string;
   balances?: WalletAssetBalances;
   discoveredAssets?: DiscoveredAsset[];

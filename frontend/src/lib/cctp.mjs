@@ -162,6 +162,10 @@ export function buildCctpApproveData(amount) {
   return `0x095ea7b3${wordAddress(amount.spender)}${wordUint(amount.amount, "approval amount")}`;
 }
 
+export function buildEvmUsdcTransferData({ recipient, amount }) {
+  return `0xa9059cbb${wordAddress(recipient)}${wordUint(amount, "transfer amount")}`;
+}
+
 export function buildEvmDepositForBurnWithHook(params) {
   const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
   if (!route) throw new Error("CCTP is not enabled for this source chain.");
@@ -190,6 +194,36 @@ export function buildEvmDepositForBurnWithHook(params) {
     ],
     [hookData],
   );
+  return {
+    route,
+    approve: { to: route.usdc, data: buildCctpApproveData({ spender: route.tokenMessenger, amount }) },
+    burn: { to: route.tokenMessenger, data: burnData },
+  };
+}
+
+export function buildEvmDepositForBurn(params) {
+  const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
+  if (!route) throw new Error("CCTP is not enabled for this source chain.");
+  const amount = BigInt(params.amount);
+  const maxFee = BigInt(params.maxFee ?? 0);
+  const destinationDomain = Number(params.destinationDomain);
+  if (!Number.isInteger(destinationDomain) || destinationDomain < 0) {
+    throw new Error("The CCTP destination domain is invalid.");
+  }
+  const mintRecipient = wordBytes32(params.mintRecipient, "mintRecipient");
+  const destinationCaller = wordBytes32(
+    params.destinationCaller || `0x${"0".repeat(64)}`,
+    "destinationCaller",
+  );
+  const burnData = `0x8e0250ee${[
+    wordUint(amount, "burn amount"),
+    wordUint(destinationDomain, "destination domain"),
+    mintRecipient,
+    wordAddress(route.usdc),
+    destinationCaller,
+    wordUint(maxFee, "maximum fee"),
+    wordUint(params.minFinalityThreshold ?? CCTP_STANDARD_FINALITY, "finality threshold"),
+  ].join("")}`;
   return {
     route,
     approve: { to: route.usdc, data: buildCctpApproveData({ spender: route.tokenMessenger, amount }) },

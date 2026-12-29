@@ -48,6 +48,7 @@ import {
   restorePasskeySmartAccount,
 } from "@/lib/walletPersistence";
 import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
+import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 
 const INITIAL_INVOICES: MuxedInvoice[] = [];
 
@@ -76,6 +77,7 @@ export default function HomePage() {
   const [sppVaultAccess, setSppVaultAccess] =
     useState<SppVaultAccess | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [connectionBusy, setConnectionBusy] = useState(false);
 
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
@@ -86,6 +88,7 @@ export default function HomePage() {
   };
 
   useEffect(() => {
+    void requestEip6963Providers();
     fetchTestnetStatus().then(setTestnetStatus);
     const saved = loadPersistedSession();
     if (saved) {
@@ -119,7 +122,9 @@ export default function HomePage() {
     provider: AuthProvider,
     options?: { chain?: SettlementRail; label?: string }
   ) => {
+    if (connectionBusy) return;
     setConnectionError(null);
+    setConnectionBusy(true);
     try {
       if (provider === "sample") {
         const next = connectSampleFragmentedWallet();
@@ -151,6 +156,8 @@ export default function HomePage() {
           : "Wallet setup failed. No wallet session was replaced.";
       setConnectionError(message);
       throw nextError;
+    } finally {
+      setConnectionBusy(false);
     }
   };
 
@@ -278,6 +285,8 @@ export default function HomePage() {
         session={session}
         onConnect={handleConnect}
         onDisconnect={handleDisconnect}
+        connectionBusy={connectionBusy}
+        connectionError={connectionError}
         vaultBalanceUsdc={vaultBalanceUsdc}
         networkMode={networkMode}
         onToggleNetworkMode={handleNetworkModeChange}
