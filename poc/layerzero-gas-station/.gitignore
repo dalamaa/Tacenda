@@ -1,0 +1,8 @@
+.lz-build/
+.lz-monorepo/
+target/
+contracts/wasm/
+contracts/evm/artifacts/
+node_modules/
+.env
+.wallet/

@@ -3,8 +3,158 @@
 Checkpoint date: 2026-12-29
 Branch: `milestone-receive-privately`
 Base HEAD: current local Git checkpoint
-Hackathon deadline: 2026-12-29
+Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
+
+## LayerZero custom OApp deployment and native-drop execution — 2026-12-29
+
+Status: **DEPLOYED AND DELIVERED — EXACT-AMOUNT ACCEPTANCE BLOCKED BY A
+DUPLICATE NATIVE DROP**.
+
+The explicitly authorized incremental deployment completed on Stellar Testnet
+and Arbitrum Sepolia. The Stellar WASM was installed and the custom Stellar
+OApp was deployed as
+`CBX6IHOABFLGZFIH2ZSVEDYCZ3BMHW44VAVUYQ52GE2VVA4FTEEP4CYW`; the EVM receiver
+was deployed as `0x370915a84465069bdC3F9E506dFE3BA95353f407`. Both peers and
+the enforced Type-3 `lzReceive` option (`500000` gas, zero native value) were
+configured and read back successfully. Current LayerZero metadata confirmed
+the existing Endpoint, Executor/DVN infrastructure; no new DVN or Executor
+was deployed.
+
+The full transaction ledger is in
+[`custom-oapp-deployment-2026-12-29.md`](poc/layerzero-gas-station/evidence/custom-oapp-deployment-2026-12-29.md).
+The main hashes are:
+
+- Stellar install `b63d9476467607b05fdc9949a5691c6301b0fb7eef8907a64e6508c2e8e32d94`;
+  constructor `c18fd966cceb5ae10198526433b49dd6f979732ea257725599bd93a54c1f70fd`;
+  peer `535adde4427ea88e66c80d41d1069e4d6f1e3ba2686043f5c7f8f1883f4f37de`;
+  enforced options `443bc09c950e320122b3e6a403f2e6e2105c678fe27ff815199dbcd3fba44ed2`.
+- EVM funding `0x3b3192592841637794c21f6cc51dddffdad2a961834e92521731d17f8715dbe1`;
+  deployment `0xf9bb42d5c63e50929b81b86c28de1e1c0610d982fbd038e54ae32b62fb55231c`;
+  peer `0x42c220bce0c2cec3f2bb881b5b454fda3cff62e37b6eb0133cf5e965431e53e0`;
+  enforced options `0x2afe5533704ecf0f2482fe055cd0378ccc9622d68867220e323d41f54da6a37a`.
+- Custom send `8d2e934f5e743219737fde7d1e57918751c59c3498caf038bfc01d398cb05a14`;
+  LayerZero GUID `0x5736c4c3b1978a243a9b16435c26aa18bc9cee6c89cd510494f91c34fd14c737`;
+  Executor delivery `0xc1f7e8ddb5d661d06f74484a13263393b45b31a10ee8f45bca99042cb03b93bf`;
+  primary native drop `0x7477f3764c2ed9315c6e3d413acc18e835c8fd5d814e6dfae9d8cf1e946de564`.
+
+The custom route preflight passed with a fresh quote of `0.4611941 XLM` and
+maximum send total `0.4815503 XLM`; `npm run test:preflight` passes **21/21**.
+Actual cumulative XLM expenditure, including the quote and all deployment,
+configuration and send fees, was `15.2303701 XLM`, leaving `34.7696299 XLM` of
+the authorized `50 XLM` ceiling. Owner-funded EVM movement, including the
+`0.00005 ETH` deployer transfer, was `0.00008820701 ETH`; the duplicate credit
+means total observed ETH movement was `0.00009820701 ETH`, leaving
+`0.00010179299 ETH` of the authorized `0.0002 ETH` ceiling.
+
+The recipient was zero before delivery, received the requested `0.000005 ETH`
+in the primary drop, then received an additional `0.000005 ETH` from a second
+successful Executor call (`0xa742737912c41a4ebe79010374fcf94c537617a60e1ab3680d9300beecf7af47`).
+Its final balance is `0.000010 ETH`; the custom receiver's `received` counter
+is `1`. Tacenda did not resend and did not submit a return transaction. This
+duplicate native-drop behavior is the remaining genuine integration blocker;
+Test B remains separate and was not attempted.
+
+## Duplicate native-drop diagnosis and integration decision — 2026-12-29
+
+Status: **ROOT CAUSE LOCATED UPSTREAM — EXACT NATIVE-DROP INTEGRATION NO-GO**.
+
+The recorded custom message was independently decoded from the Soroban source
+transaction and Arbitrum receipts. It contained one native-drop instruction;
+the enforced option contained only the 500,000-gas `lzReceive` option; and the
+combined packet contained one native-drop entry for exactly `0.000005 ETH`.
+The custom receiver's execution counter is `1`.
+
+The extra credit came from a second successful `Executor.nativeDrop` call,
+`0xa742737912c41a4ebe79010374fcf94c537617a60e1ab3680d9300beecf7af47`, from a
+different Executor admin caller. It used the same origin, sender, nonce,
+OApp, recipient and amount as the primary drop
+`0x7477f3764c2ed9315c6e3d413acc18e835c8fd5d814e6dfae9d8cf1e946de564`.
+Therefore the duplicate originated in upstream Executor job/retry behavior,
+not Tacenda option construction or receiver execution. The exact off-chain
+scheduler cause is not visible in public chain data. The second Executor
+caller funded the additional `0.000005 ETH`; the Stellar sender incurred no
+second charge. Full evidence is in
+[`duplicate-native-drop-diagnosis-2026-12-29.md`](poc/layerzero-gas-station/evidence/duplicate-native-drop-diagnosis-2026-12-29.md).
+
+The smallest correction is delivery accounting only. The preflight now
+distinguishes message pending, native credit pending, exact credit, excess
+credit, insufficient credit and failed delivery, while keeping automatic
+resend disabled. Regression remains **21/21**. No retest was broadcast because
+no upstream duplicate-suppression correction is available; the proposed fresh
+recipient retest is on hold pending explicit approval and a justified
+safeguard. Deployment/message/native delivery remain PASS evidence; exact
+amount and exactly-once delivery remain FAIL.
+
+## Final native-value exactly-once investigation — 2026-12-29
+
+Status: **DECISION B — VALUE PATH SUPPORTED READ-ONLY; LIVE ACCEPTANCE
+PENDING; NO BROADCAST**.
+
+The active Arbitrum Executor is one shared contract, but both observed
+native-drop callers hold `ADMIN_ROLE`. Its `nativeDrop` implementation has no
+GUID, nonce, packet-hash or recipient/amount consumption check. Restricting
+workers or replacing that Executor would be an upstream operator change, not a
+Tacenda OApp configuration safeguard. The native-drop path therefore remains
+NO-GO for exact-amount integration.
+
+The alternative is supported: Stellar's Executor fee parser accepts a
+32-byte `lzReceive(gas,value)` option; the live deployed custom OApp quoted the
+exact recipient/amount message at `4,613,540` stroops; and the active EVM fee
+library accepted the combined option under its `12,220,000,000,000,000 wei`
+native cap. The isolated EVM receiver now validates trusted source, GUID,
+recipient and exact `msg.value`, then forwards the value atomically from
+payable `lzReceive`. Failed forwarding reverts the state change and leaves a
+retryable message; a successful GUID cannot pay twice.
+
+Local verification: `forge test --use solc --offline -vv` passes **7/7** and
+`npm run compile:evm` passes. No deployed contract or prior evidence was
+modified. Full evidence and the upstream issue report are in
+[`native-value-exact-once-investigation-2026-12-29.md`](poc/layerzero-gas-station/evidence/native-value-exact-once-investigation-2026-12-29.md).
+The controlled fresh-recipient retest is not approved or broadcast.
+
+## LayerZero custom OApp expenditure-boundary/readiness checkpoint — 2026-12-29
+
+Status: **PREFLIGHT BOUNDARY GO-READONLY; CUSTOM DEPLOYMENT NO-GO — NO
+TRANSACTION**.
+
+The isolated state-aware preflight now queries Soroban `getLedgerEntries` for
+the simulated footprint, observes TTL for all applicable contract-data entries,
+binds the LayerZero quote to the signed Soroban resource/inclusion fees, and
+requires a separately signed/authorized restoration boundary when one is
+needed. Regression coverage is **21/21**. A fresh upstream reference run for
+`0xC50E5C1B7f5915F96852e50Eb6Ad52C8880A475A` and `0.000005 ETH` returned
+`0.4611731 XLM` LayerZero fee and `0.4642832 XLM` maximum total; it was
+read-only and is not a custom-OApp quote.
+
+Custom readiness is **NO-GO**. Stellar install simulation returned a minimum
+resource fee of `4.0283888 XLM`; constructor simulation is blocked until that
+WASM install exists on-chain. The predicted custom Stellar contract is
+`CBX6IHOABFLGZFIH2ZSVEDYCZ3BMHW44VAVUYQ52GE2VVA4FTEEP4CYW`. Arbitrum
+deployment estimation is `0.000023280166668 ETH`, but the dedicated EVM
+deployer `0x2d9a5e22BEE64e74881da7772282Da569639eF72` has exactly zero Testnet
+ETH. Peer values and EVM configuration calldata are prepared; configuration
+estimates and the custom LayerZero quote remain unavailable until both
+contracts exist. The previously discussed 50-XLM ceiling is not authorized or
+yet proven realistic for the complete sequence. See
+[`custom-oapp-readiness-2026-12-29.md`](poc/layerzero-gas-station/evidence/custom-oapp-readiness-2026-12-29.md).
+
+## Gas-aware portfolio and payment preflight — 2026-12-29
+
+Status: **IMPLEMENTED LOCALLY, AUTOMATED-TEST AND BUILD VERIFIED — NO FINANCIAL TRANSACTION**.
+
+The authorized milestone is complete locally. The current frozen baseline is `c4d82fc4c5816bd8af3960f89763baf2f08004b4` (`submission-baseline-2026-12-29`). Local implementation changes are not committed or deployed. The last recorded public Vercel deployment remains the previous documentation/application checkpoint; it does not contain or verify this gas work.
+
+Implemented boundaries:
+
+- `frontend/src/app/api/portfolio/route.ts` discovers native ETH balances on Base Sepolia and Arbitrum Sepolia with explicit available/unknown statuses alongside supported token balances. ETH remains excluded from USDC funding pockets.
+- `frontend/src/lib/gasPreflight.ts` performs read-only `eth_getBalance`, `eth_gasPrice`, per-leg `eth_estimateGas`, Base L1 fee and fail-closed unknown checks, aggregates approval/burn/merchant-transfer legs by chain and applies a 20% reserve buffer. Arbitrum's estimate is not double-counted with a second L1 fee.
+- `frontend/src/components/SpendPrivatelyTab.tsx` binds the route-wide gas result to the reviewed exact plan, excludes non-ready sources before allocation, displays reasons/reserves, blocks non-ready review and rechecks immediately before authorization.
+- `frontend/src/lib/cctp-runtime.ts` repeats the final check inside Standard transfer/CCTP and private inbound CCTP execution paths, including recovery, before any EVM transaction submission.
+
+Evidence: gas preflight `6/6`, Dust-Sweep `9/9`, Pay `6/6`, confidential `10/10`, CCTP `10/10`, receipt `2/2`, SPP `6/6`, receive `4/4`, receive-request `1/1`, wallet-connection `4/4`, smart-account `3/3`, `npx tsc --noEmit`, `git diff --check`, and the guarded `npm run build` pass. The preserved staged external-wallet test still contains its older UI-string assertion and was not changed. A bounded read-only Testnet probe also passed: Base block `78198113` / `0.008996214852114739 ETH` / `7.941805 USDC` / `0` allowance / `56,240` approval gas / `1,713,580` wei Base L1 fee; Arbitrum block `342218528` / `0.0099832161357715 ETH` / `18.797066 USDC` / `0.617914 USDC` allowance / `119,144` burn gas; Stellar ledger `6507567` / `9,997.7455151 XLM` / `1.5000000 XLM` classic reserve / `9,996.2455151 XLM` above reserve. The Base burn-only estimate correctly reverted against the current zero allowance; no burn quote was invented. No wallet prompt, browser storage/OPFS access, identity change, contract deployment or transaction occurred. Browser visual verification remains pending. The ten pre-existing staged experimental paths remain staged; no commit or push was made.
+
+Stale-test investigation: the preserved baseline source already contained `Invoice preview unavailable` and `Prepare private payment identities`, while the baseline confidential/external assertions still expected `Unavailable in Milestone 1B` and `Set up private payments`. The two failures therefore reproduce as stale source assertions at the preserved baseline; the implementation does not depend on a newly introduced UI string change.
 
 ## Final settlement verification and UX checkpoint — 2026-12-29
 
@@ -1125,3 +1275,256 @@ Complete the manual evidence matrix in `TESTING.md`, then manually verify the sh
 - [Circle CCTP supported blockchains](https://developers.circle.com/crosschain-transfers/supported-blockchains)
 - [Circle CCTP on Stellar](https://developers.circle.com/cctp/references/stellar)
 - [Circle CCTP Stellar contracts](https://developers.circle.com/cctp/references/stellar-contracts)
+
+### Isolated LayerZero XLM gas-station PoC — PARTIAL / approval-gated — 2026-12-29
+
+The immediate gas-station investigation is isolated under
+[`poc/layerzero-gas-station`](poc/layerzero-gas-station). It does not change the
+Tacenda frontend, wallet state, browser storage, approved CCTP route or
+historical receipts.
+
+- The live LayerZero registry reports ACTIVE Stellar Testnet EID `40600`,
+  Arbitrum Sepolia EID `40231`, and Base Sepolia EID `40245`, with current
+  Endpoint V2, ULN, Executor and active DVN entries recorded in the PoC
+  evidence file.
+- A read-only Soroban simulation against the public upstream Postcard OApp
+  accepted a Type-3 `lzReceive` + `lzNativeDrop` option. A `0.0005 ETH` drop
+  quoted at `101852689` stroops (`10.1852689 XLM`); `zro_fee` was `0`.
+- The isolated Stellar source OApp passes host `cargo check` against the pinned
+  LayerZero monorepo revision `b013ffef`; the isolated EVM destination OApp
+  compiles with pinned LayerZero/OZ packages. The required `wasm32v1-none`
+  target was unavailable locally, so a release WASM build remains pending.
+- No deployment, peer configuration, account funding, XLM send, LayerZero
+  delivery, native ETH drop or USDC transaction has been broadcast.
+- The protected SPP note-owner address is excluded. A separate public
+  `deployer` alias (`GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5`)
+  has a read-only Horizon balance of `19,987.3378409 XLM` and is a candidate
+  source gas identity, subject to the consolidated approval.
+
+The route is credible but not complete. Before any broadcast, obtain one
+consolidated approval naming the separate Stellar gas account, fresh zero-ETH
+Arbitrum recipient, destination OApp, exact XLM/ETH limits, USDC amount and
+recovery boundaries. The detailed evidence and commands are in the isolated
+PoC directory.
+
+### LayerZero PoC authorized-run checkpoint — stopped before payment — 2026-12-29
+
+The bounded execution request was processed through the safe preflight boundary.
+A disposable Arbitrum Sepolia wallet was generated at
+`0x9e6b122Af031d0ea01C0e9E3B6D40517d778cB50`; its local key is Git-ignored with
+directory mode `0700` and file mode `0600`. Read-only Arbitrum state at block
+`0x14663728` showed exactly `0 ETH` and `0 USDC` for that recipient. The approved
+source `0x532647B5E7a59F53f531e0e2ae793db96C2aff98` showed `0.0099832161357715
+ETH` and `18.797066 USDC`.
+
+The existing funded-wallet signer is unavailable in this session. The only
+local EVM key is the distinct, unfunded CCTP destination-relayer identity
+`0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91`; it was not used as a substitute.
+Per the authorized stop conditions, no USDC transfer, LayerZero quote for the
+fresh recipient, XLM send, LayerZero message, native drop, or final USDC
+transfer was submitted. Evidence remains in
+[`poc/layerzero-gas-station/evidence/route-verification-2026-12-29.md`](poc/layerzero-gas-station/evidence/route-verification-2026-12-29.md).
+
+### LayerZero PoC resumed-run checkpoint — recipient funding mismatch — 2026-12-29
+
+The user reported manually funding the existing recipient with `0.001000 USDC`.
+Independent reads at Arbitrum Sepolia heads `0x14663ee3` (PublicNode) and
+`0x14664130` (official Arbitrum RPC) both returned exactly `0 ETH` and `0 USDC`
+for `0x9e6b122Af031d0ea01C0e9E3B6D40517d778cB50`. A recent 500,000-block
+native-USDC `Transfer` scan found no incoming event. The exact return-call
+preflight reverted with `ERC20: transfer amount exceeds balance`; no transaction
+was signed or submitted.
+
+The Stellar `deployer` alias was independently resolved to
+`GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5`. A local offline
+signature probe over a read-only built envelope succeeded, without broadcasting
+or spending XLM. The prior `10.1852689 XLM` native-drop quote was not refreshed,
+because the recipient-funding gate failed first. The proof remains **PARTIAL**;
+no LayerZero GUID, Stellar transaction, native delivery or return transfer
+exists.
+
+### LayerZero PoC Test A — fee-cap stop before broadcast — 2026-12-29
+
+The preparatory USDC dependency was removed from the native-drop test as
+authorized. A final official Arbitrum Sepolia read at block `0x14664b9f`
+confirmed the recipient `0x9e6b122Af031d0ea01C0e9E3B6D40517d778cB50` still held
+exactly `0 ETH`. The existing upstream OApp peer, Arbitrum Endpoint V2,
+receive library, one-required LayerZero Labs DVN and registry executor were
+verified read-only; detailed values are in the PoC evidence file.
+
+The fresh exact-recipient quote was `103378424` stroops (`10.3378424 XLM`),
+with `zro_fee = 0`. Exact send simulation reported a `157678528`-stroop
+Stellar transaction fee (`15.7678528 XLM`, including `100` stroops inclusion
+fee). The paid path would therefore cost `26.1056952 XLM`, above the approved
+`20 XLM` maximum. The fee stop was honored: no signing, broadcast or resend
+occurred, and actual XLM expenditure is `0 XLM`.
+
+Test A is **PARTIAL / NOT EXECUTED DUE TO FEE CAP**, not a native-delivery
+failure. There is no actual Stellar hash, LayerZero GUID, destination
+execution hash or ETH receipt. Test B — spending previously gas-blocked USDC —
+is **PENDING** and remains independent. Evidence:
+[`poc/layerzero-gas-station/evidence/route-verification-2026-12-29.md`](poc/layerzero-gas-station/evidence/route-verification-2026-12-29.md).
+
+### LayerZero PoC Test A — native ETH delivery PASS — 2026-12-29
+
+The approved total cap was increased to `50 XLM`. The final quote remained
+`10.3378424 XLM`, and exact-envelope simulation proposed a total of
+`26.2188395 XLM`, so the single authorized broadcast proceeded.
+
+Stellar transaction
+[`21c4dc885144dd91f8e394d80d3dd42ac12ca355794edf14b8437488f89a6a94`](https://stellar.expert/explorer/testnet/tx/21c4dc885144dd91f8e394d80d3dd42ac12ca355794edf14b8437488f89a6a94)
+was successful on ledger `6509370`. Actual charged fee was `13.8099724 XLM`:
+`13.8099624` resource plus `0.0000100` inclusion. The LayerZero native fee
+was `10.3378424 XLM`, for actual total source expenditure `24.1478148 XLM`.
+The proposed fee allocation exceeded the charged fee by `2.0710255 XLM`,
+which was refunded/unused.
+
+LayerZero GUID:
+`b4aa2ce74855ab895bc49f9a1719131e5c1a514553039cdd0a1834c81318ca8c`.
+The destination OApp execution succeeded in
+[`0x28195695586b18f5174e6eb8fa5260af67010447c207aea38e3ff7fb745f875d`](https://sepolia.arbiscan.io/tx/0x28195695586b18f5174e6eb8fa5260af67010447c207aea38e3ff7fb745f875d),
+and the native-drop transaction succeeded in
+[`0xc4d64ece171d710c65da46ebc948ac953b073c1ede0f98cb714cfa341e1c24c2`](https://sepolia.arbiscan.io/tx/0xc4d64ece171d710c65da46ebc948ac953b073c1ede0f98cb714cfa341e1c24c2).
+
+Official Arbitrum RPC reads independently verified the recipient at exactly
+`0 wei` immediately before the drop and exactly `500000000000000 wei`
+(`0.0005 ETH`) at and after the drop. Test A is **PASS**. Test B remains
+**PENDING** and was not attempted.
+
+### LayerZero PoC final feasibility benchmark — 2026-12-29
+
+The final read-only benchmark preserved Test A as **PASS** and found the
+recipient still at exactly `0.0005 ETH` and `0.000000 USDC` on Arbitrum
+Sepolia. The intended USDC return call still reverts with
+`ERC20: transfer amount exceeds balance`; no Test B transaction was signed or
+repeated. Exact funding instructions and all read-only estimates are in
+[`poc/layerzero-gas-station/evidence/feasibility-benchmark-2026-12-29.md`](poc/layerzero-gas-station/evidence/feasibility-benchmark-2026-12-29.md).
+
+The benchmark measured a direct Arbitrum ETH transfer at `21,166` gas and
+`0.00000042332 ETH`, versus the recorded LayerZero Test A source debit of
+`24.1478148 XLM` for `0.0005 ETH`. A drop-only option relying on the verified
+enforced `500,000` `lzReceive` gas quoted `10.1852521 XLM`, lower than the
+full redundant option's `10.3378298 XLM`; this is an optimization candidate,
+not a new delivery proof. The observed Testnet debit is not within a 10%
+premium of the cheapest self-funded direct transfer, and mainnet economics
+remain unverified because no mainnet OApp pair is deployed in this project.
+
+The isolated custom OApp build status in this older checkpoint is superseded
+by the resource-fee investigation below.
+
+### LayerZero resource-fee investigation and refill benchmark — 2026-12-29
+
+No new LayerZero message or Test A repeat was performed. The successful
+transaction envelope and v4 Soroban metadata were decoded read-only. The
+`13.8099624 XLM` resource charge is correct: non-refundable resource fee was
+`0.0064113 XLM`, refundable resource fee was `13.8035511 XLM`, and the metadata
+reports `13.8031028 XLM` of that as rent. Six archived footprint entries were
+declared and their TTLs were restored/extended; the proposed `15.8809879 XLM`
+resource allocation refunded `2.0710255 XLM`. This explains the apparent
+582-fold gap from the current simulation floor. The historical envelope
+re-simulated against the warmed current state at `0.0031138 XLM`; five fresh
+drop-only simulations returned `0.0030958 XLM` each. These are state-dependent
+floors, not universal first-use budgets.
+
+Fresh read-only drop-only quotes/simulations for `0.000005`, `0.00001`,
+`0.000025`, `0.00005` and `0.0001 ETH` returned respectively `0.4611647`,
+`0.5593879`, `0.8540575`, `1.3451734` and `2.3274053 XLM`; every requested
+amount was accepted. A positive `1 wei` quote was also accepted, but the
+smallest practical refill is `0.000005 ETH`. With a 20% destination gas
+margin, the measured estimates support 3/6/16/33/66 ordinary USDC transfers
+or 1/2/6/13/26 approval-plus-CCTP-burn sequences. Full details are in
+[`poc/layerzero-gas-station/evidence/resource-fee-investigation-2026-12-29.md`](poc/layerzero-gas-station/evidence/resource-fee-investigation-2026-12-29.md).
+
+The manual benchmark found a live public ChangeNOW minimum of `1.6968831 XLM`
+for XLM→ETH on Arbitrum. Amount-specific estimates required an API key;
+SimpleSwap's range/estimate endpoints likewise returned `401`, so no exact
+exchange output or fee was fabricated. The isolated custom Stellar OApp now
+**COMPILES** with official rustup `1.101.0` and `wasm32v1-none` (WASM SHA-256
+`59325cbba40c3f209efb34e3ca4e47c2f8b087f662f1d497cfc1a7d3ed38bac9`); the EVM
+OApp also compiles. No deployment occurred. Frontend integration is **NO-GO**
+until resource/rent preflight is state-aware; Test B remains **PENDING**.
+
+### LayerZero state-aware gas-station preflight — 2026-12-29
+
+Status: **IMPLEMENTED, 18/18 DETERMINISTIC TESTS PASS — LIVE EXECUTION NO-GO / NO TRANSACTION**.
+
+The isolated PoC now has `scripts/state-aware-preflight.mjs`. It obtains a
+fresh `quote_postcard`, builds the exact upstream `send_postcard` envelope,
+calls Soroban `simulateTransaction`, inspects `minResourceFee`, resource
+limits, footprint counts and RPC `stateChanges`, accounts for a separate
+`restorePreamble` transaction when returned, checks available XLM above the
+classic reserve, and binds quote/simulation data to the source, destination,
+amount, payload, options, route and ledger. It never signs, broadcasts,
+restores, deploys or resends.
+
+The current live read-only run for the existing upstream route returned quote
+`10.1852689 XLM` at Soroban ledger `6511043`, minimum resource fee
+`0.0031001 XLM`, `13,086,723` instructions, `288` disk-read bytes, `1,184`
+write bytes, a `34` read-only / `5` read-write / `0` archived-entry footprint,
+five updated state changes and no restoration preamble. The source had `19,963.1900261 XLM` and
+`19,962.1900261 XLM` above its calculated `1 XLM` classic reserve. Expected and
+maximum allocated total before unknown TTL/rent were both `10.1883790 XLM`,
+inside the supplied `50 XLM` cap. The preflight nevertheless returned **NO-GO**
+because this RPC response has no explicit TTL field and the boundary is
+required to fail closed when restoration/extension cannot be bounded.
+
+Regression coverage is `18/18` and includes warm, archived/restoration,
+explicit TTL extension, high-rent evidence fixture, insufficient reserve,
+unknown RPC, stale quote, fee increase, recipient/amount drift, duplicate
+submission, pending delivery, delivered-without-native-credit and mainnet
+rejection. The successful Test A resource fixture records `13.8099624 XLM`
+resource charge, `13.8031028 XLM` rent and six archived entries. The exact
+evidence and deployment plan are in
+[`poc/layerzero-gas-station/evidence/state-aware-preflight-2026-12-29.md`](poc/layerzero-gas-station/evidence/state-aware-preflight-2026-12-29.md).
+
+Custom Stellar/EVM OApps remain compiled and undeployed. Proposed next plan:
+fresh recipient, emergency `0.000005 ETH` drop, and a provisional hard ceiling
+of `50 XLM` inclusive of deployment/configuration plus the first drop, pending
+read-only deployment-fee simulation and explicit approval. Custom deployment
+is **NO-GO**; Test A remains accepted **PASS** and Test B remains **PENDING**.
+
+### LayerZero revised native-value deployment and exact-once proof — 2026-12-29
+
+Decision B was deployed and verified on Testnet. The existing Stellar OApp was
+reused; its peer was updated to the revised EVM receiver, and the source sent
+one ABI `(recipient, amountWei)` message with a value-bearing `lzReceive`
+option. The finalized source transaction is
+`958b02b6b1658b4ed842bad64c6c48c7fba13771e1e6da6fc0e04f6f2c938bb4`; the
+LayerZero GUID is
+`0xf2267a450a124a62e62603accd3b61e1d5a1e1d2f8cb76bcc7e3fea6bda049eb`; and
+destination execution is
+`0x8c847cf896dfb9fad0a18f49897e877c53e2e50ffcad3c5790d9b7e325c38e85`.
+
+The revised receiver is
+`0xac83db8225735b98fbaaefe8a4d69c66cab55bbe`. It recorded the GUID once,
+forwarded exactly `5,000,000,000,000 wei`, and left the fresh recipient at
+exactly that balance. LayerZero reports `nativeDrop = N/A`; six observations
+over 30 seconds found one receiver event and no additional credit. The
+original nativeDrop duplicate remains a historical **exact amount FAIL / exact
+once FAIL** and was not repeated.
+
+Actual incremental expenditure was `0.4783912 XLM`, leaving `34.2912387 XLM`.
+Conservative Arbitrum expenditure including recipient credit and Executor gas
+was `0.000077013560646 ETH`, leaving `0.000024779429354 ETH` of the remaining
+authorized ceiling. The detailed checkpoint is
+[`poc/layerzero-gas-station/evidence/native-value-exact-once-deployment-2026-12-29.md`](poc/layerzero-gas-station/evidence/native-value-exact-once-deployment-2026-12-29.md).
+
+Gas Station status: **GO for experimental Testnet frontend integration**.
+This does not certify production, mainnet economics, or the rejected
+nativeDrop mechanism. The original custom nativeDrop exact-amount and
+exactly-once proof remains **FAIL** because upstream Executor behavior
+performed duplicate native credits; the revised native-value path is **PASS**
+with exactly `0.000005 ETH` received once. Mainnet economics are unverified.
+Frontend integration has **not started**. Test B USDC spending remains
+**PENDING** and non-blocking. Public Gas Station transactions must use a
+customer-controlled public Stellar funding identity; protected SPP identities
+must never fund them.
+
+Checkpoint verification commands:
+
+```sh
+npm run compile:evm --prefix poc/layerzero-gas-station
+(cd poc/layerzero-gas-station/contracts/evm && forge test --use solc --offline -vv)
+npm run test:preflight --prefix poc/layerzero-gas-station
+git diff --check
+```

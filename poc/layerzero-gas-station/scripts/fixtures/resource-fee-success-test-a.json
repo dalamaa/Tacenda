@@ -1,0 +1,15 @@
+{
+  "label": "LayerZero Test A successful Stellar transaction",
+  "transactionHash": "21c4dc885144dd91f8e394d80d3dd42ac12ca355794edf14b8437488f89a6a94",
+  "ledger": 6509370,
+  "resourceFeeChargedStroops": 138099624,
+  "nonRefundableResourceFeeStroops": 64113,
+  "refundableResourceFeeStroops": 138035511,
+  "rentFeeChargedStroops": 138031028,
+  "inclusionFeeStroops": 100,
+  "totalFeeChargedStroops": 138099724,
+  "proposedResourceFeeStroops": 158809879,
+  "unusedRefundedAllocationStroops": 20710255,
+  "archivedFootprintEntries": 6,
+  "ttlRestoredOrExtendedEntries": 6
+}
