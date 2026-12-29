@@ -6,7 +6,7 @@ Network and budget: Stellar/Circle Testnets only, $0
 
 ## Documentation baseline handoff — 2026-12-29
 
-The authoritative next-conversation handoff is [`docs/NEXT_MILESTONE_HANDOFF.md`](docs/NEXT_MILESTONE_HANDOFF.md). The application source checkpoint is `2a7727bc46e60218a0812f6f73bc924e9c41406f`; the documentation-only baseline commit and `submission-baseline-2026-12-29` tag are created after the package is staged. The public README no longer contains internal numerical judge estimates.
+The authoritative next-conversation handoff is [`docs/NEXT_MILESTONE_HANDOFF.md`](docs/NEXT_MILESTONE_HANDOFF.md). The application source checkpoint is `2a7727bc46e60218a0812f6f73bc924e9c41406f`; the approved documentation package is committed as `a1061b5f5ead79377d32dc82964b9af4d4f4b364`, and the `submission-baseline-2026-12-29` tag is created on the final metadata-cleanup commit. The public README no longer contains internal numerical judge estimates.
 
 The next authorized milestone is gas-aware portfolio discovery, payment preflight and funding allocation. Do not begin it during this handoff. Preserve the existing localhost origin, browser storage, OPFS, encrypted identities, private notes, payment records and wallet credentials. Do not modify the ten unrelated staged experimental paths listed in the next-milestone handoff, and do not initiate transactions, deployments, mainnet activity or feature work during handoff review.
 

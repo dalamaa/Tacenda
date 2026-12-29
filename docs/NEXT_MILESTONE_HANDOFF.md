@@ -6,7 +6,7 @@
 **Deadline:** January 1, 2027, 11:00 AM UTC-6
 **Budget and network policy:** $0 budget; Testnet only; no mainnet activity
 
-> The exact documentation-baseline commit is inserted after the documentation-only commit is created. The application source checkpoint being packaged is `2a7727bc46e60218a0812f6f73bc924e9c41406f`.
+> The approved documentation package was committed as `a1061b5f5ead79377d32dc82964b9af4d4f4b364`. The submission tag is created on the following metadata-cleanup commit, which retains that package. The application source checkpoint being packaged is `2a7727bc46e60218a0812f6f73bc924e9c41406f`.
 
 ## 1. Product position and customer problem
 
@@ -25,7 +25,7 @@ The product surface is **Pay**, **Receive** and **Vault**. Pay discovers support
 | --- | --- | --- |
 | Branch | `milestone-receive-privately` | Local branch before the documentation commit. |
 | Application source checkpoint | `2a7727bc46e60218a0812f6f73bc924e9c41406f` | The checkpoint whose behavior and evidence this package describes. |
-| Final documentation commit | `DOCUMENTATION_BASELINE_COMMIT` | Replaced with the final commit SHA after the docs-only commit/amend. |
+| Documentation package commit | `a1061b5f5ead79377d32dc82964b9af4d4f4b364` | Contains the approved README, evidence package and handoff content. |
 | Submission tag | `submission-baseline-2026-12-29` | Must point to the final documentation commit. |
 | Existing milestone tags | `milestone-7b-standard-payments-verified` → `e60e8bca4d90762df82cfeaab8bc0669acb4d3d1`; `pay-privately-fragmented-checkpoint-2026-12-27` → `7b2c27215e3d72d9afe78b419920deca63f20935`; `pay-privately-strict-allocation-final-2026-12-27` → `55e4f30b6a120ba7ca53dfd046da33a9c94b3534` | Historical milestone references; not replacements for the new baseline tag. |
 | GitHub remote | `https://github.com/dalamaa/Tacenda.git` | Uses the existing `dalamaa` HTTPS account. |
