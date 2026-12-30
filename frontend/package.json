@@ -10,6 +10,8 @@
     "test:pay": "node --test scripts/pay-regression.test.mjs",
     "test:receipt": "node --test scripts/receipt-regression.test.mjs",
     "test:dust": "node --test scripts/dust-sweep-regression.test.mjs",
+    "test:gas-preflight": "node --test scripts/gas-preflight-regression.test.mjs",
+    "test:gas-station": "node --test scripts/gas-station-integration-regression.test.mjs",
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",
     "test:cctp": "node --test scripts/cctp-regression.test.mjs",
     "test:spp": "node --test scripts/spp-separation.test.mjs",

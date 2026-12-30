@@ -341,6 +341,97 @@ async function scanEvmRpcFallbacks(
   return results.filter((r): r is DiscoveredTokenBalance => r !== null);
 }
 
+const EVM_NATIVE_GAS_TARGETS = [
+  {
+    chainId: "base" as const,
+    chainLabel: "Base Sepolia",
+    rpcUrl: "https://sepolia.base.org",
+  },
+  {
+    chainId: "arbitrum" as const,
+    chainLabel: "Arbitrum Sepolia",
+    rpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
+  },
+];
+
+interface NativeGasScanResult {
+  assets: DiscoveredTokenBalance[];
+  statuses: NativeGasStatusPayload[];
+}
+
+interface NativeGasStatusPayload {
+  chainId: "base" | "arbitrum" | "stellar";
+  chainLabel: string;
+  symbol: "ETH" | "XLM";
+  status: "available" | "unknown";
+  balanceUnits?: string;
+  availableUnits?: string;
+  reserveUnits?: string;
+  accountExists?: boolean;
+  reason?: string;
+}
+
+/** Discover native ETH reserves separately from USDC spending pockets. */
+async function scanNativeGasBalances(
+  evmAddress: string,
+): Promise<NativeGasScanResult> {
+  const results = await Promise.all(
+    EVM_NATIVE_GAS_TARGETS.map(async (target) => {
+      const rawValue = await rpcCall(target.rpcUrl, "eth_getBalance", [evmAddress, "latest"]);
+      if (typeof rawValue !== "string" || !/^0x[0-9a-f]+$/i.test(rawValue)) {
+        return {
+          asset: null,
+          status: {
+            chainId: target.chainId,
+            chainLabel: target.chainLabel,
+            symbol: "ETH" as const,
+            status: "unknown" as const,
+            reason: "Native balance RPC returned no usable quantity.",
+          },
+        };
+      }
+      try {
+        const raw = BigInt(rawValue);
+        return {
+          asset: {
+            chainId: target.chainId,
+            chainLabel: target.chainLabel,
+            symbol: "ETH",
+            name: "Native gas reserve",
+            contractAddress: "0x0000000000000000000000000000000000000000",
+            balance: Number(raw) / 1e18,
+            decimals: 18,
+            balanceUnits: raw.toString(),
+            usdValue: 0,
+          } satisfies DiscoveredTokenBalance,
+          status: {
+            chainId: target.chainId,
+            chainLabel: target.chainLabel,
+            symbol: "ETH" as const,
+            status: "available" as const,
+            balanceUnits: raw.toString(),
+          },
+        };
+      } catch {
+        return {
+          asset: null,
+          status: {
+            chainId: target.chainId,
+            chainLabel: target.chainLabel,
+            symbol: "ETH" as const,
+            status: "unknown" as const,
+            reason: "Native balance RPC returned an invalid quantity.",
+          },
+        };
+      }
+    }),
+  );
+  return {
+    assets: results.flatMap((result) => result.asset ? [result.asset] : []),
+    statuses: results.map((result) => result.status),
+  };
+}
+
 function decodeAbiString(hex: string): string {
   if (!hex || hex === "0x") return "";
   const clean = hex.startsWith("0x") ? hex.slice(2) : hex;
@@ -708,40 +799,81 @@ async function scanSolanaDevnet(
 
 async function scanStellarTestnet(
   stellarAddress: string
-): Promise<DiscoveredTokenBalance[]> {
-  const data = (await fetchJsonWithTimeout(
-    `https://horizon-testnet.stellar.org/accounts/${stellarAddress}`
-  )) as {
-    balances?: Array<{
-      asset_type?: string;
-      asset_code?: string;
-      asset_issuer?: string;
-      balance?: string;
-    }>;
-  } | null;
+): Promise<{ assets: DiscoveredTokenBalance[]; nativeGas: NativeGasStatusPayload }> {
+  const [data, root] = await Promise.all([
+    fetchJsonWithTimeout(`https://horizon-testnet.stellar.org/accounts/${stellarAddress}`),
+    fetchJsonWithTimeout("https://horizon-testnet.stellar.org/"),
+  ]) as [
+    {
+      id?: string;
+      balances?: Array<{
+        asset_type?: string;
+        asset_code?: string;
+        asset_issuer?: string;
+        balance?: string;
+      }>;
+      subentry_count?: number;
+      num_sponsoring?: number;
+      num_sponsored?: number;
+    } | null,
+    { base_reserve_in_stroops?: string } | null,
+  ];
 
-  if (!data?.balances) return [];
+  const unknownGas = (reason: string): NativeGasStatusPayload => ({
+    chainId: "stellar",
+    chainLabel: "Stellar Testnet",
+    symbol: "XLM",
+    status: "unknown",
+    accountExists: Boolean(data?.id),
+    reason,
+  });
 
-  const results: DiscoveredTokenBalance[] = [];
+  if (!data?.balances) {
+    return { assets: [], nativeGas: unknownGas("Stellar Horizon did not return a usable account for this address.") };
+  }
+
+  const assets: DiscoveredTokenBalance[] = [];
+  const native = data.balances.find((balance) => balance.asset_type === "native");
+  const parseStroops = (value: string | undefined): bigint | null => {
+    if (!value || !/^\d+(?:\.\d{1,7})?$/.test(value)) return null;
+    const [whole, fraction = ""] = value.split(".");
+    return BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
+  };
+  const balanceStroops = parseStroops(native?.balance);
+  const baseReserveStroops = root?.base_reserve_in_stroops && /^\d+$/.test(root.base_reserve_in_stroops)
+    ? BigInt(root.base_reserve_in_stroops)
+    : null;
+  const subentryCount = BigInt(data.subentry_count || 0);
+  const numSponsoring = BigInt(data.num_sponsoring || 0);
+  const numSponsored = BigInt(data.num_sponsored || 0);
+  const reserveStroops = baseReserveStroops === null
+    ? null
+    : baseReserveStroops * (2n + subentryCount + numSponsoring - numSponsored);
+  const availableStroops = balanceStroops !== null && reserveStroops !== null
+    ? (balanceStroops > reserveStroops ? balanceStroops - reserveStroops : 0n)
+    : null;
+
+  if (native && balanceStroops !== null) {
+    assets.push({
+      chainId: "stellar",
+      chainLabel: "Stellar Testnet",
+      symbol: "XLM",
+      name: "Stellar Testnet XLM",
+      contractAddress: "native",
+      balance: Number(balanceStroops) / 10_000_000,
+      decimals: 7,
+      balanceUnits: balanceStroops.toString(),
+      usdValue: 0,
+    });
+  }
+
   for (const b of data.balances) {
-    if (b.asset_type === "native") {
-      results.push({
-        chainId: "stellar",
-        chainLabel: "Stellar Testnet",
-        symbol: "XLM",
-        name: "Stellar Testnet XLM",
-        contractAddress: "native",
-        balance: Number(parseFloat(b.balance || "0").toFixed(7)),
-        decimals: 7,
-        usdValue: 0,
-      });
-      continue;
-    }
+    if (b.asset_type === "native") continue;
     const code = b.asset_code || "";
     if (!isStablecoinSymbol(code)) continue;
     const bal = parseFloat(b.balance || "0");
     if (bal > 0) {
-      results.push({
+      assets.push({
         chainId: "stellar",
         chainLabel: "Stellar Testnet",
         symbol: code.toUpperCase(),
@@ -753,7 +885,20 @@ async function scanStellarTestnet(
       });
     }
   }
-  return results;
+
+  return {
+    assets,
+    nativeGas: {
+      ...unknownGas(
+        availableStroops !== null && reserveStroops !== null
+          ? `Classic XLM available after ${(Number(reserveStroops) / 10_000_000).toFixed(7)} XLM reserve; Soroban resource fees, SPP fees and future trustline requirements are not estimated.`
+          : "XLM is readable, but the account reserve could not be calculated from Horizon metadata.",
+      ),
+      ...(balanceStroops !== null ? { balanceUnits: balanceStroops.toString() } : {}),
+      ...(availableStroops !== null ? { availableUnits: availableStroops.toString() } : {}),
+      ...(reserveStroops !== null ? { reserveUnits: reserveStroops.toString() } : {}),
+    },
+  };
 }
 
 async function scanRoutescanMultichain(
@@ -915,6 +1060,7 @@ export async function GET(req: NextRequest) {
   }
 
   const tasks: Promise<DiscoveredTokenBalance[]>[] = [];
+  const nativeGasStatuses: NativeGasStatusPayload[] = [];
 
   if (evm && evm.startsWith("0x")) {
     tasks.push(
@@ -938,6 +1084,10 @@ export async function GET(req: NextRequest) {
       ),
       scanRoutescanMultichain(evm),
       scanEvmRpcFallbacks(evm),
+      scanNativeGasBalances(evm).then((result) => {
+        nativeGasStatuses.push(...result.statuses);
+        return result.assets;
+      }),
       scanSepoliaStablecoins(evm),
       scanXLayerTestnet(evm)
     );
@@ -951,7 +1101,10 @@ export async function GET(req: NextRequest) {
   // the shared sponsor/deployer account and displayed its XLM as the connected
   // user's asset. A Stellar scan is valid only for the explicit G-address.
   if (stellar.startsWith("G") && stellar.length >= 50) {
-    tasks.push(scanStellarTestnet(stellar));
+    tasks.push(scanStellarTestnet(stellar).then((result) => {
+      nativeGasStatuses.push(result.nativeGas);
+      return result.assets;
+    }));
   }
 
   const settled = await Promise.all(tasks);
@@ -990,7 +1143,7 @@ export async function GET(req: NextRequest) {
   };
 
   for (const a of assets) {
-    const value = a.usdValue ?? a.balance;
+    const value = a.symbol === "ETH" || a.symbol === "XLM" ? 0 : a.usdValue ?? a.balance;
     if (a.chainId === "stellar") summary.stellar += value;
     else if (a.chainId === "base") summary.base += value;
     else if (a.chainId === "arbitrum") summary.arbitrum += value;
@@ -1004,6 +1157,7 @@ export async function GET(req: NextRequest) {
     ok: true,
     assets,
     summary,
+    nativeGas: nativeGasStatuses,
     scannedAt: new Date().toISOString(),
   };
 

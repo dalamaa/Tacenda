@@ -66,6 +66,20 @@ export interface WalletSession {
   passkeyCredentialId?: string;
   balances?: WalletAssetBalances;
   discoveredAssets?: DiscoveredAsset[];
+  /** Native gas reads are separate from stablecoin holdings and may be unknown. */
+  nativeGas?: NativeGasStatus[];
+}
+
+export interface NativeGasStatus {
+  chainId: "base" | "arbitrum" | "stellar";
+  chainLabel: string;
+  symbol: "ETH" | "XLM";
+  status: "available" | "unknown";
+  balanceUnits?: string;
+  availableUnits?: string;
+  reserveUnits?: string;
+  accountExists?: boolean;
+  reason?: string;
 }
 
 export interface MuxedInvoice {

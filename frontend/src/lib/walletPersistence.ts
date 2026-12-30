@@ -706,6 +706,7 @@ export async function fetchDiscoveredPortfolio(
         xlayer: data.summary?.xlayer ?? 0,
       },
       discoveredAssets: Array.isArray(data.assets) ? data.assets : [],
+      nativeGas: Array.isArray(data.nativeGas) ? data.nativeGas : [],
     };
     savePersistedSession(updated);
     return updated;

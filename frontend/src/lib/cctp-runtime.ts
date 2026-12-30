@@ -58,6 +58,11 @@ import {
 } from "./evmWalletDiscovery";
 import { STELLAR_TESTNET_RPC } from "./stellar";
 import { decodeFunctionData, encodeFunctionData, type Hex } from "viem";
+import {
+  assertEvmGasSufficient,
+  preflightEvmGas,
+  type EvmGasLeg,
+} from "./gasPreflight";
 
 export * from "./cctp.mjs";
 
@@ -1374,6 +1379,10 @@ function stellarBytes32(address: string): string {
   return hexFromBytes(StrKey.decodeContract(address));
 }
 
+export function stellarContractAddressToBytes32(address: string): string {
+  return stellarBytes32(address);
+}
+
 function zeroBytes32(): Uint8Array {
   return new Uint8Array(32);
 }
@@ -1885,12 +1894,25 @@ export async function executeStandardEvmPayment(params: {
   }
   if (liveBalance < targetUnits6) throw new Error("The live USDC balance is below the reviewed Standard payment amount; no transfer was submitted.");
   if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
+  const transfer = buildEvmUsdcTransferData({ recipient: params.merchantAddress.trim(), amount: targetUnits6 });
+  assertEvmGasSufficient(
+    await preflightEvmGas([{
+      id: `standard-transfer:${params.sourceChain}:${params.sourceId || "source"}`,
+      chain: params.sourceChain,
+      label: `${route.label} merchant transfer`,
+      provider,
+      rpcUrl: route.rpcUrl,
+      from,
+      to: route.usdc,
+      data: transfer,
+    }]),
+    "Standard merchant transfer",
+  );
   emitProgress(params.onStep, params.onProgress, {
     stage: "wallet-authorization",
       label: `Awaiting final ${route.label} payment confirmation in your wallet…`,
     requiresWalletAuthorization: true,
   });
-  const transfer = buildEvmUsdcTransferData({ recipient: params.merchantAddress.trim(), amount: targetUnits6 });
   const sourceTxHash = await sendEvmTransaction(
     provider,
     from,
@@ -2054,6 +2076,33 @@ export async function executeStandardEvmCctp(params: {
       hookData: "0x",
     });
     const currentAllowance = await readEvmAllowance(provider, sourceRoute.usdc, from, sourceRoute.tokenMessenger);
+    const initialGasLegs: EvmGasLeg[] = [];
+    if (currentAllowance < burnUnits6) {
+      initialGasLegs.push({
+        id: `standard-cctp-approval:${params.sourceChain}:${params.sourceId || "source"}`,
+        chain: params.sourceChain,
+        label: `${sourceRoute.label} USDC approval`,
+        provider,
+        rpcUrl: sourceRoute.rpcUrl,
+        from,
+        to: burn.approve.to,
+        data: burn.approve.data,
+      });
+    }
+    initialGasLegs.push({
+      id: `standard-cctp-burn:${params.sourceChain}:${params.sourceId || "source"}`,
+      chain: params.sourceChain,
+      label: `${sourceRoute.label} CCTP burn`,
+      provider,
+      rpcUrl: sourceRoute.rpcUrl,
+      from,
+      to: burn.burn.to,
+      data: burn.burn.data,
+    });
+    assertEvmGasSufficient(
+      await preflightEvmGas(initialGasLegs),
+      "Standard CCTP funding",
+    );
     if (currentAllowance < burnUnits6) {
       emitProgress(params.onStep, params.onProgress, {
         stage: "wallet-authorization",
@@ -2092,6 +2141,19 @@ export async function executeStandardEvmCctp(params: {
       if (confirmedAllowance < burnUnits6) throw new Error("The confirmed USDC allowance is below the exact Standard CCTP burn; no burn was submitted.");
     }
     if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, sourceRoute);
+    assertEvmGasSufficient(
+      await preflightEvmGas([{
+        id: `standard-cctp-burn-final:${params.sourceChain}:${params.sourceId || "source"}`,
+        chain: params.sourceChain,
+        label: `${sourceRoute.label} CCTP burn`,
+        provider,
+        rpcUrl: sourceRoute.rpcUrl,
+        from,
+        to: burn.burn.to,
+        data: burn.burn.data,
+      }]),
+      "Standard CCTP burn",
+    );
     await simulateEvmTransaction(provider, from, burn.burn.to, burn.burn.data, "Standard CCTP burn");
     emitProgress(params.onStep, params.onProgress, {
       stage: "wallet-authorization",
@@ -2405,6 +2467,33 @@ export async function executeEvmToConfidentialVault(params: {
     params.onBalanceValidated?.(balanceCheck);
     if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
     const currentAllowance = await readEvmAllowance(provider, route.usdc, from, route.tokenMessenger);
+    const initialGasLegs: EvmGasLeg[] = [];
+    if (currentAllowance < burnUnits6) {
+      initialGasLegs.push({
+        id: `private-cctp-approval:${params.sourceChain}:${params.sourceId || "source"}`,
+        chain: params.sourceChain,
+        label: `${route.label} USDC approval`,
+        provider,
+        rpcUrl: route.rpcUrl,
+        from,
+        to: burn.approve.to,
+        data: burn.approve.data,
+      });
+    }
+    initialGasLegs.push({
+      id: `private-cctp-burn:${params.sourceChain}:${params.sourceId || "source"}`,
+      chain: params.sourceChain,
+      label: `${route.label} CCTP private funding burn`,
+      provider,
+      rpcUrl: route.rpcUrl,
+      from,
+      to: burn.burn.to,
+      data: burn.burn.data,
+    });
+    assertEvmGasSufficient(
+      await preflightEvmGas(initialGasLegs),
+      "Private CCTP funding",
+    );
     if (currentAllowance < burnUnits6) {
       emitProgress(params.onStep, params.onProgress, {
         stage: "wallet-authorization",
@@ -2466,6 +2555,19 @@ export async function executeEvmToConfidentialVault(params: {
       });
     }
     if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
+    assertEvmGasSufficient(
+      await preflightEvmGas([{
+        id: `private-cctp-burn-final:${params.sourceChain}:${params.sourceId || "source"}`,
+        chain: params.sourceChain,
+        label: `${route.label} CCTP private funding burn`,
+        provider,
+        rpcUrl: route.rpcUrl,
+        from,
+        to: burn.burn.to,
+        data: burn.burn.data,
+      }]),
+      "Private CCTP burn",
+    );
     sourceTxHash = await sendEvmTransaction(
       provider,
       from,

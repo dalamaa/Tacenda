@@ -17,7 +17,9 @@ import {
 import { ConfidentialRuntime } from "@/lib/confidentialWallet";
 import {
   CCTP_EVM_TESTNET_ROUTES,
+  CCTP_STANDARD_FINALITY,
   CCTP_STELLAR_DOMAIN,
+  CCTP_STELLAR_TESTNET,
   CctpExecutionProgress,
   CctpExecutionReceipt,
   CctpSourceBurn,
@@ -29,6 +31,11 @@ import {
   executeSppToEvm,
   fetchCctpAttestationStatus,
   fetchCctpFees,
+  buildEvmDepositForBurn,
+  buildEvmDepositForBurnWithHook,
+  buildEvmUsdcTransferData,
+  buildStellarForwarderHook,
+  evmAddressToBytes32,
   grossUpForBps,
   inspectStandardRecoveryState,
   recoverCctpInboundBurn,
@@ -36,11 +43,19 @@ import {
   verifyCompletedDestinationSettlement,
   prepareEvmSourceAuthorizationReview,
   prepareEvmProviderBinding,
+  stellarContractAddressToBytes32,
   verifyCompletedStandardTransfer,
   type EvmSourceAuthorizationReview,
   type EvmSourceReview,
   type StandardRecoveryInspection,
 } from "@/lib/cctp-runtime";
+import {
+  assertEvmGasSufficient,
+  formatNativeWei,
+  preflightEvmGas,
+  type EvmGasLeg,
+  type EvmGasPreflightResult,
+} from "@/lib/gasPreflight";
 import {
   hasFundingIdentity,
   hasPayoutIdentity,
@@ -74,6 +89,8 @@ import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 import {
   buildAdaptiveDustSweepPlan,
   DustSweepPreferences,
+  filterGasEligibleSources,
+  FundingGasEligibility,
   loadDustSweepPreferences,
   saveDustSweepPreferences,
 } from "@/lib/dustSweep";
@@ -85,6 +102,7 @@ interface SpendPrivatelyTabProps {
   sppVaultAccess: SppVaultAccess | null;
   onOpenWalletPicker: () => void;
   onOpenVault: () => void;
+  onOpenGasStation?: (requiredGasWei?: string) => void;
   networkMode: NetworkMode;
   onRefreshPortfolio?: () => Promise<void>;
   newPaymentRequest?: number;
@@ -584,6 +602,7 @@ export function SpendPrivatelyTab({
   sppVaultAccess,
   onOpenWalletPicker,
   onOpenVault,
+  onOpenGasStation,
   networkMode,
   onRefreshPortfolio,
   newPaymentRequest = 0,
@@ -621,6 +640,8 @@ export function SpendPrivatelyTab({
   const [reviewedPlanFingerprint, setReviewedPlanFingerprint] = useState<string | null>(null);
   const [authorizationReview, setAuthorizationReview] = useState<Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>>>({});
   const [destinationAuthorizationReview, setDestinationAuthorizationReview] = useState<EvmSourceReview | null>(null);
+  const [gasPreflight, setGasPreflight] = useState<EvmGasPreflightResult | null>(null);
+  const [gasEligibility, setGasEligibility] = useState<Partial<Record<"base" | "arbitrum", FundingGasEligibility>>>({});
   const [reviewBusy, setReviewBusy] = useState(false);
   const [preparationBusy, setPreparationBusy] = useState(false);
   const [preparationError, setPreparationError] = useState<string | null>(null);
@@ -634,6 +655,8 @@ export function SpendPrivatelyTab({
   const paymentExecutionRef = useRef(false);
   const sourceReviewsRef = useRef<Partial<Record<"base" | "arbitrum", EvmSourceReview>>>({});
   const destinationReviewRef = useRef<EvmSourceReview | null>(null);
+  const gasPreflightRef = useRef<EvmGasPreflightResult | null>(null);
+  const gasEligibilityScopeRef = useRef<string | null>(null);
   const preparationDialogRef = useRef<HTMLDialogElement>(null);
   const lastNewPaymentRequest = useRef(0);
 
@@ -970,8 +993,32 @@ export function SpendPrivatelyTab({
     return () => { cancelled = true; };
   }, [destinationChain, networkMode, paymentMethod, scannedPockets, targetUnits]);
 
+  const gasEligibilityScope = JSON.stringify({
+    destinationChain,
+    paymentMethod,
+    merchantAddress: merchantAddress.trim().toLowerCase(),
+    targetUnits: validTargetUnits?.toString() || null,
+    sourceFees: quotes.sourceBps,
+    destinationBps,
+    disabledSourceIds,
+    sources: scannedPockets.map((source) => ({
+      id: source.id,
+      chainId: String(source.chainId),
+      balance: source.balanceUnits || source.balanceUsdc.toFixed(6),
+    })),
+  });
+
+  useEffect(() => {
+    if (gasEligibilityScopeRef.current && gasEligibilityScopeRef.current !== gasEligibilityScope) {
+      setGasEligibility({});
+      setGasPreflight(null);
+      gasPreflightRef.current = null;
+    }
+    gasEligibilityScopeRef.current = gasEligibilityScope;
+  }, [gasEligibilityScope]);
+
   const dustSweepResult = useMemo(() => {
-    const eligibleSources = scannedPockets
+    const eligibleSources = filterGasEligibleSources(scannedPockets, gasEligibility)
       .filter((source) => paymentMethod === "private" || source.chainId !== "stellar")
       .filter((source) => !disabledSourceIds.includes(source.id))
       .map((source) => ({
@@ -992,10 +1039,14 @@ export function SpendPrivatelyTab({
       utilizationPercent: dustPreferences.utilizationPercent,
       adaptiveIncrease: dustPreferences.adaptiveIncrease,
     });
-  }, [disabledSourceIds, dustPreferences, paymentMethod, quotes.sourceBps, requiredConfidentialUnits, scannedPockets, sppEnabled]);
+  }, [disabledSourceIds, dustPreferences, gasEligibility, paymentMethod, quotes.sourceBps, requiredConfidentialUnits, scannedPockets, sppEnabled]);
 
   const computedSources = dustSweepResult.plan;
   const effectiveUtilizationPercent = dustSweepResult.effectiveUtilizationPercent;
+  const gasBlockedSources = scannedPockets.filter((source) => {
+    const chain = source.chainId === "base" || source.chainId === "arbitrum" ? source.chainId : null;
+    return chain ? gasEligibility[chain] && gasEligibility[chain]?.status !== "ready" : false;
+  });
 
   const plannedSourceDebitUnits = computedSources.reduce((sum, source) => sum + source.amountUnits6, 0n);
   const plannedSettlementUnits = computedSources.reduce((sum, source) => sum + source.netAmountUnits6, 0n);
@@ -1040,6 +1091,8 @@ export function SpendPrivatelyTab({
       sourceReviewsRef.current = {};
       setDestinationAuthorizationReview(null);
       destinationReviewRef.current = null;
+      setGasPreflight(null);
+      gasPreflightRef.current = null;
     }
   }, [planFingerprint, reviewedPlanFingerprint]);
   const needsVaultSetup = !privateVaultReady;
@@ -1179,7 +1232,109 @@ export function SpendPrivatelyTab({
     }
   };
 
-  const handleConfirmReadiness = (): void => {
+  const buildGasLegsForCurrentPlan = (
+    authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = authorizationReview,
+    destinationReview: EvmSourceReview | null = destinationAuthorizationReview || destinationReviewRef.current,
+  ): EvmGasLeg[] => {
+    const legs: EvmGasLeg[] = [];
+    const fundingAddress = sppVaultAccess?.fundingIdentity.address || confidentialRuntime?.address;
+    for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
+      const chain = source.chainId as "base" | "arbitrum";
+      const reviewed = authorization[chain];
+      if (!reviewed) throw new Error(`The ${chain} source authorization review is missing; review the exact plan again.`);
+      const sourceReview = reviewed.review;
+      const route = CCTP_EVM_TESTNET_ROUTES[chain];
+      if (paymentMethod === "standard" && chain === destinationChain) continue;
+      if (paymentMethod === "private" && !fundingAddress) {
+        throw new Error("Unlock the verified private funding identity before native gas can be preflighted.");
+      }
+      const target = paymentMethod === "private"
+        ? {
+            destinationDomain: CCTP_STELLAR_DOMAIN,
+            mintRecipient: stellarContractAddressToBytes32(CCTP_STELLAR_TESTNET.forwarder),
+            destinationCaller: stellarContractAddressToBytes32(CCTP_STELLAR_TESTNET.forwarder),
+            hookData: buildStellarForwarderHook(fundingAddress!),
+          }
+        : {
+            destinationDomain: CCTP_EVM_TESTNET_ROUTES[destinationChain].domain,
+            mintRecipient: evmAddressToBytes32(destinationReview?.payerAddress || ""),
+            destinationCaller: `0x${"0".repeat(64)}`,
+            hookData: "0x",
+          };
+      const burn = paymentMethod === "private"
+        ? buildEvmDepositForBurnWithHook({
+            sourceChain: chain,
+            amount: source.amountUnits6,
+            destinationDomain: target.destinationDomain,
+            mintRecipient: target.mintRecipient,
+            destinationCaller: target.destinationCaller,
+            maxFee: source.feeUnits6,
+            minFinalityThreshold: quotes.sourceFinality[chain] || CCTP_STANDARD_FINALITY,
+            hookData: target.hookData,
+          })
+        : buildEvmDepositForBurn({
+            sourceChain: chain,
+            amount: source.amountUnits6,
+            destinationDomain: target.destinationDomain,
+            mintRecipient: target.mintRecipient,
+            destinationCaller: target.destinationCaller,
+            maxFee: source.feeUnits6,
+            minFinalityThreshold: quotes.sourceFinality[chain] || CCTP_STANDARD_FINALITY,
+            hookData: target.hookData,
+          });
+      if (reviewed.requiresApproval) {
+        legs.push({
+          id: `${paymentMethod}-approval:${chain}:${source.id}`,
+          chain,
+          label: `${route.label} USDC approval`,
+          provider: sourceReview.provider,
+          rpcUrl: route.rpcUrl,
+          from: sourceReview.payerAddress,
+          to: burn.approve.to,
+          data: burn.approve.data,
+        });
+      }
+      legs.push({
+        id: `${paymentMethod}-burn:${chain}:${source.id}`,
+        chain,
+        label: `${route.label} ${paymentMethod === "private" ? "private funding" : "CCTP funding"} burn`,
+        provider: sourceReview.provider,
+        rpcUrl: route.rpcUrl,
+        from: sourceReview.payerAddress,
+        to: burn.burn.to,
+        data: burn.burn.data,
+      });
+    }
+
+    if (paymentMethod === "standard") {
+      if (!destinationReview) throw new Error("The reviewed destination wallet binding is missing; review the exact plan again.");
+      const route = CCTP_EVM_TESTNET_ROUTES[destinationChain];
+      const transfer = buildEvmUsdcTransferData({ recipient: merchantAddress.trim(), amount: validTargetUnits || 0n });
+      legs.push({
+        id: "standard-merchant-transfer",
+        chain: destinationChain,
+        label: `${route.label} merchant transfer`,
+        provider: destinationReview.provider,
+        rpcUrl: route.rpcUrl,
+        from: destinationReview.payerAddress,
+        to: route.usdc,
+        data: transfer,
+      });
+    }
+    return legs;
+  };
+
+  const runGasPreflightForCurrentPlan = async (
+    authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = authorizationReview,
+    destinationReview: EvmSourceReview | null = destinationAuthorizationReview || destinationReviewRef.current,
+  ): Promise<EvmGasPreflightResult> => {
+    const result = await preflightEvmGas(buildGasLegsForCurrentPlan(authorization, destinationReview));
+    setGasPreflight(result);
+    gasPreflightRef.current = result;
+    return result;
+  };
+
+  const handleConfirmReadiness = async (): Promise<void> => {
     if (!privateVaultReady) {
       setPreparationError("Unlock the existing Vault before confirming readiness.");
       return;
@@ -1189,7 +1344,7 @@ export function SpendPrivatelyTab({
       return;
     }
     setPreparationError(null);
-    setDialogMode("review");
+    await handleReviewPayment();
   };
 
   const openVaultForPreparation = (): void => {
@@ -1269,6 +1424,39 @@ export function SpendPrivatelyTab({
       destinationReviewRef.current = destinationReview || null;
       setAuthorizationReview(authorization);
       setDestinationAuthorizationReview(destinationReview || null);
+      const privateGasIdentityReady = Boolean(sppVaultAccess?.fundingIdentity.address || confidentialRuntime?.address);
+      if (paymentMethod !== "private" || !hasEvmSources || privateGasIdentityReady) {
+        const gas = await runGasPreflightForCurrentPlan(authorization, destinationReview || null);
+        if (gas.status !== "ready") {
+          const nextEligibility: Partial<Record<"base" | "arbitrum", FundingGasEligibility>> = {};
+          for (const chain of gas.chains) {
+            if (chain.readiness !== "ready") nextEligibility[chain.chain] = {
+              status: chain.readiness,
+              reason: chain.reason || (chain.readiness === "insufficient"
+                ? `${chain.label} does not have the buffered native ETH reserve for this exact plan.`
+                : `${chain.label} gas could not be checked safely.`),
+            };
+          }
+          setGasEligibility((current) => ({ ...current, ...nextEligibility }));
+          sourceReviewsRef.current = {};
+          destinationReviewRef.current = null;
+          setAuthorizationReview({});
+          setDestinationAuthorizationReview(null);
+          setReviewedPlanFingerprint(null);
+          setDialogMode(null);
+          setPayError(gas.status === "unknown"
+            ? `Gas readiness is unknown, so the affected source was excluded from the executable plan. ${gas.errors.join(" ")}`
+            : "One or more sources do not have enough native gas for this exact plan. They were excluded and the allocator will recalculate from eligible balances; review the revised plan before authorizing.");
+          const arbitrumShortfall = gas.chains.find((chain) => chain.chain === "arbitrum" && chain.readiness === "insufficient");
+          if (arbitrumShortfall && onOpenGasStation) {
+            onOpenGasStation(arbitrumShortfall.bufferedCostWei?.toString());
+          }
+          return;
+        }
+      } else {
+        setGasPreflight(null);
+        gasPreflightRef.current = null;
+      }
       setReviewedPlanFingerprint(planFingerprint);
       setDialogMode(paymentMethod === "private" && (!privateVaultReady || sppSetupNeeded) ? "prepare" : "review");
     } catch (error) {
@@ -1276,6 +1464,8 @@ export function SpendPrivatelyTab({
       destinationReviewRef.current = null;
       setAuthorizationReview({});
       setDestinationAuthorizationReview(null);
+      setGasPreflight(null);
+      gasPreflightRef.current = null;
       setPayError(error instanceof Error ? error.message : "The live wallet authorization review could not be completed; no transaction was submitted.");
     } finally {
       setReviewBusy(false);
@@ -1750,6 +1940,14 @@ export function SpendPrivatelyTab({
         return;
       }
     }
+    try {
+      const gas = await runGasPreflightForCurrentPlan();
+      assertEvmGasSufficient(gas, "Payment plan");
+    } catch (error) {
+      setPayError(error instanceof Error ? error.message : "Native Testnet gas could not be revalidated; no transaction was submitted.");
+      setDialogMode("review");
+      return;
+    }
     const planSnapshot: PaymentPlanSnapshot = {
       paymentMethod,
       sources: computedSources.map((source) => ({
@@ -2070,7 +2268,8 @@ export function SpendPrivatelyTab({
   const standardWalletConfirmationCount = paymentMethod === "standard"
     ? 1 + standardOffDestinationSources.reduce((sum, source) => sum + (authorizationForSource(source)?.expectedWalletConfirmations ?? 0), 0)
     : 0;
-  const selectedFundingSourceCount = scannedPockets.filter((source) => !disabledSourceIds.includes(source.id)).length;
+  const selectedFundingSourceCount = filterGasEligibleSources(scannedPockets, gasEligibility)
+    .filter((source) => !disabledSourceIds.includes(source.id)).length;
 
   const copyApprovalAmount = async (units: string): Promise<void> => {
     if (!navigator.clipboard) return;
@@ -2148,6 +2347,11 @@ export function SpendPrivatelyTab({
                   <div className="space-y-2">{computedSources.map((source) => <div key={source.id} className="grid grid-cols-[1fr_auto] gap-3 text-[11px]"><div><div className="font-medium text-white">{source.source.label}</div><div className="mt-0.5 text-slate-500">Available ${formatUnits6(source.balanceUnits6)} · Fast fee ceiling ${formatUnits6(source.feeUnits6)}</div></div><div className="text-right font-mono tabular-nums text-slate-200">${formatUnits6(source.amountUnits6)}<span className="block text-[10px] text-slate-500">arrives ${formatUnits6(source.netAmountUnits6)}</span></div></div>)}</div>
                   <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px] text-slate-400"><div className="flex justify-between gap-3"><span>Net source settlement</span><span className="font-mono tabular-nums text-white">${plannedSettlementAmount.toFixed(6)} USDC</span></div></div>
                 </div>
+                {gasPreflight && <div className={`rounded-lg border p-3 text-[11px] ${gasPreflight.status === "ready" ? "border-emerald-500/25 bg-emerald-500/[0.04] text-emerald-100" : "border-amber-500/30 bg-amber-500/[0.05] text-amber-100"}`}>
+                  <div className="flex items-center justify-between gap-3"><span className="font-medium">Native gas preflight</span><span className="font-mono text-[10px] uppercase tracking-[0.08em]">{gasPreflight.status} · read-only</span></div>
+                  {gasPreflight.chains.length > 0 ? <div className="mt-2 space-y-1.5">{gasPreflight.chains.map((chain) => <div key={chain.chain} className="flex items-center justify-between gap-3"><span>{chain.label}</span>{chain.readiness === "unknown" ? <span className="text-right text-amber-200">Unknown · {chain.reason || "RPC or fee estimation failed"}</span> : <span className="text-right font-mono tabular-nums">{formatNativeWei(chain.nativeBalanceWei || 0n)} ETH wallet · {formatNativeWei(chain.bufferedCostWei || 0n)} ETH reserve</span>}</div>)}</div> : <p className="mt-2 leading-5">No customer-paid EVM gas legs are in this plan. Stellar reserve checks remain execution-bound.</p>}
+                  <p className="mt-2 leading-5 text-slate-400">The reserve includes a 20% buffer over execution plus Base L1 data fees where applicable. Arbitrum's combined estimate is not charged twice. Tacenda checks again immediately before authorization.</p>
+                </div>}
                 <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-[11px] text-slate-400">
                   <div className="mb-2 font-medium text-slate-300">Expected wallet confirmations</div>
                   <div className="space-y-1.5">{computedSources.filter((source) => source.chainId === "base" || source.chainId === "arbitrum").map((source) => { const review = authorizationReview[source.chainId as "base" | "arbitrum"]; const standardLabel = source.chainId === destinationChain ? "included in the final merchant transfer" : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · CCTP funding to ${CCTP_EVM_TESTNET_ROUTES[destinationChain].label}`; return <div key={`approval-${source.id}`} className="flex items-start justify-between gap-3"><span>{source.source.label}</span><span className="text-right text-slate-300">{paymentMethod === "standard" ? standardLabel : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · ${review?.requiresApproval ? "exact allowance approval + CCTP burn" : "existing allowance + CCTP burn"}`}<span className="block font-mono tabular-nums">${formatUnits6(source.amountUnits6)}</span></span></div>; })}</div>
@@ -2183,6 +2387,7 @@ export function SpendPrivatelyTab({
           <section className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[11px] font-medium text-slate-300"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><span className="text-[10px] text-slate-500">Select the sources to use</span></div>
             {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); const finality = quotes.sourceFinality[String(source.chainId)]; return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${pocketBalanceDisplay(source)}{plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}{finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
+            {gasBlockedSources.length > 0 && <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 text-[10px] leading-4 text-amber-100"><div className="font-medium">Excluded from executable funding</div>{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => <div key={chain} className="mt-1">{chain === "base" ? "Base Sepolia" : "Arbitrum Sepolia"}: {gasEligibility[chain as "base" | "arbitrum"]?.reason || "native gas is not ready"}</div>)}<div className="mt-1 text-amber-100/70">The allocator recalculates from eligible balances only. Your utilization ceiling and authorized debit are not increased silently.</div></div>}
             <details className="group mt-3 border-t border-white/[0.08] pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-medium text-slate-300"><span>Funding preferences</span><span className="flex items-center gap-2 text-[10px] text-slate-500"><span>{dustPreferences.fundingPriority === "smallest" ? "Smallest first" : "Largest first"} · {dustPreferences.utilizationPercent}% ceiling · {dustPreferences.adaptiveIncrease ? "Adaptive on" : "Adaptive off"}</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={selectedFundingSourceCount > 1 ? "text-[11px] text-slate-400" : "text-[11px] text-slate-600"}>Funding priority<select value={dustPreferences.fundingPriority} disabled={selectedFundingSourceCount <= 1} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></label><label className="text-[11px] text-slate-400">Utilization ceiling<select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">{[5, 25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}</select></label><label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2"><input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" /><span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount</span></label>{effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}</div></details>
             <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">Loading current route information…</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard mode requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Fee-aware fragmented Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
           </section>

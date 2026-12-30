@@ -11,7 +11,8 @@ import { VaultHeader } from "@/components/VaultHeader";
 import { ReceivePrivatelyTab } from "@/components/ReceivePrivatelyTab";
 import { SpendPrivatelyTab } from "@/components/SpendPrivatelyTab";
 import { ConfidentialWalletPanel } from "@/components/ConfidentialWalletPanel";
-import { SppVaultPanel } from "@/components/SppVaultPanel";
+import { SppVaultPanel, VERIFIED_SPP_PRIMARY_ADDRESS } from "@/components/SppVaultPanel";
+import { GasStationPanel } from "@/components/GasStationPanel";
 import { ConfidentialRuntime } from "@/lib/confidentialWallet";
 import { SPP_USDC_POOL_CONTRACT_ID, type SppVaultAccess } from "@/lib/spp";
 import {
@@ -19,6 +20,7 @@ import {
   BurnerPaymentReceipt,
   MuxedInvoice,
   NetworkMode,
+  NativeGasStatus,
   SettlementRail,
   WalletSession,
 } from "@/lib/types";
@@ -45,11 +47,47 @@ import {
   recordSessionSettlement,
   saveSessionDeductions,
   restorePasskeySmartAccount,
+  savePersistedSession,
 } from "@/lib/walletPersistence";
 import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
 import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 
 const INITIAL_INVOICES: MuxedInvoice[] = [];
+
+function formatNativeUnits(units: string | undefined, decimals: number): string {
+  if (!units) return "unknown";
+  try {
+    const raw = BigInt(units);
+    const divisor = 10n ** BigInt(decimals);
+    const whole = raw / divisor;
+    const fraction = (raw % divisor).toString().padStart(decimals, "0").replace(/0+$/, "");
+    return fraction ? `${whole}.${fraction}` : whole.toString();
+  } catch {
+    return "unknown";
+  }
+}
+
+function NativeGasStatusRow({ status, onRefuel }: { status: NativeGasStatus; onRefuel?: () => void }) {
+  const decimals = status.symbol === "XLM" ? 7 : 18;
+  const available = status.symbol === "XLM" && status.availableUnits
+    ? `${formatNativeUnits(status.availableUnits, decimals)} XLM available after reserve`
+    : `${formatNativeUnits(status.balanceUnits, decimals)} ${status.symbol} discovered`;
+  return (
+    <div className="flex items-start justify-between gap-3 text-[11px]">
+      <span className="text-slate-300">{status.chainLabel}</span>
+      <span className="flex items-start gap-2 text-right text-slate-400">
+        <span>
+        <span className={status.status === "available" ? "text-emerald-300" : "text-amber-200"}>
+          {status.status === "available" ? "Available" : "Partial / unknown"}
+        </span>
+        <span className="ml-2 font-mono tabular-nums">{available}</span>
+        {status.reason && <span className="mt-0.5 block max-w-[260px] text-[10px] leading-4 text-slate-500">{status.reason}</span>}
+        </span>
+        {status.chainId === "arbitrum" && onRefuel && <button type="button" onClick={onRefuel} className="min-h-[32px] rounded-md border border-amber-400/30 bg-amber-400/10 px-2 text-[10px] font-semibold text-amber-200 transition hover:bg-amber-400/20">Refuel</button>}
+      </span>
+    </div>
+  );
+}
 
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"receive" | "spend" | "vault">(
@@ -78,6 +116,8 @@ export default function HomePage() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [newPaymentRequest, setNewPaymentRequest] = useState(0);
+  const [gasStationOpen, setGasStationOpen] = useState(false);
+  const [gasStationRequiredWei, setGasStationRequiredWei] = useState("0");
 
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
@@ -165,6 +205,33 @@ export default function HomePage() {
     setConnectionError(null);
     const clean = disconnectWallet();
     setSession(clean);
+  };
+
+  const handleConnectStellarSigner = async (): Promise<void> => {
+    if (connectionBusy) return;
+    setConnectionBusy(true);
+    setConnectionError(null);
+    try {
+      const stellar = await connectWalletWithPersistence("freighter", { chain: "stellar", label: "Freighter public Stellar signer" });
+      if (!stellar.connected || !stellar.smartAccountAddress.startsWith("G")) {
+        throw new Error("Freighter did not provide a valid public Stellar G-account.");
+      }
+      const merged = session.connected && !session.isSampleWallet
+        ? {
+            ...session,
+            smartAccountAddress: stellar.smartAccountAddress,
+            isRealWallet: true,
+            walletLabel: `${session.walletLabel || session.provider} + Freighter`,
+          }
+        : stellar;
+      savePersistedSession(merged);
+      setNetworkMode("testnet");
+      setSession(await fetchDiscoveredPortfolio(merged));
+    } catch (error) {
+      setConnectionError(error instanceof Error ? error.message : "The public Stellar signer could not be connected.");
+    } finally {
+      setConnectionBusy(false);
+    }
   };
 
   const handleInvoiceCreated = (inv: MuxedInvoice) => {
@@ -368,6 +435,10 @@ export default function HomePage() {
             sppVaultAccess={sppVaultAccess}
             onOpenWalletPicker={() => setPickerOpen(true)}
             onOpenVault={() => setActiveTab("vault")}
+            onOpenGasStation={(requiredWei) => {
+              setGasStationRequiredWei(requiredWei || "0");
+              setGasStationOpen(true);
+            }}
             networkMode={networkMode}
             newPaymentRequest={newPaymentRequest}
             onRefreshPortfolio={async () => {
@@ -472,6 +543,8 @@ export default function HomePage() {
                             <div className="font-mono text-xs font-semibold tabular-nums text-white">
                               {asset.symbol.toUpperCase() === "XLM"
                                 ? `${asset.balance.toFixed(2)} XLM`
+                                : asset.symbol.toUpperCase() === "ETH"
+                                  ? `${asset.balance.toFixed(6)} ETH`
                                 : `$${getDiscoveredAssetUsdValue(asset).toFixed(2)} ${asset.symbol}`}
                             </div>
                           </div>
@@ -498,6 +571,18 @@ export default function HomePage() {
                           </div>
                         ))}
                   </div>
+
+                  {session.nativeGas && session.nativeGas.length > 0 && (
+                    <div className="mt-3 border-t border-white/[0.08] pt-3">
+                      <div className="mb-2 text-[11px] font-medium text-slate-300">Native gas and reserve status</div>
+                      <div className="space-y-2">
+                        {session.nativeGas.map((status) => (
+                          <NativeGasStatusRow key={`${status.chainId}-${status.symbol}`} status={status} onRefuel={status.chainId === "arbitrum" ? () => { setGasStationRequiredWei("0"); setGasStationOpen(true); } : undefined} />
+                        ))}
+                      </div>
+                      <p className="mt-2 text-[10px] leading-4 text-slate-500">Native discovery is separate from payment readiness; Pay still estimates the exact EVM legs before authorization.</p>
+                    </div>
+                  )}
 
                   <div className="mt-4 flex items-center justify-end gap-2">
                     {hasSessionDeductions && (
@@ -545,6 +630,23 @@ export default function HomePage() {
           </div>
         )}
       </main>
+
+      <GasStationPanel
+        open={gasStationOpen}
+        networkMode={networkMode}
+        sourceAddress={/^G[A-Z2-7]{55}$/.test(session.smartAccountAddress) ? session.smartAccountAddress : null}
+        destinationAddress={session.evmAddress}
+        protectedStellarAddress={sppVaultAccess?.fundingIdentity.address || VERIFIED_SPP_PRIMARY_ADDRESS}
+        requiredGasWei={gasStationRequiredWei}
+        onConnectStellar={handleConnectStellarSigner}
+        onOpenWalletPicker={() => setPickerOpen(true)}
+        onClose={() => setGasStationOpen(false)}
+        onReturnToPay={() => { setGasStationOpen(false); setActiveTab("spend"); }}
+        onRefreshPortfolio={async () => {
+          const fresh = await fetchDiscoveredPortfolio(session);
+          setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
+        }}
+      />
 
       {/* Sticky Bottom Mobile Navigation Bar (< md screens, 48px+ touch targets) */}
       <nav
