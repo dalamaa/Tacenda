@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ExternalLink, History, RefreshCw } from "lucide-react";
+import { loadSppReceivingRequests, type PersistedSppReceivingRequest } from "@/lib/receivingRequest";
 
 const ACTIVE_PAYMENT_STORAGE_KEY = "tacenda:cctp:active-payment:v1";
 const COMPLETED_PAYMENT_HISTORY_STORAGE_KEY = "tacenda:cctp:completed-history:v1";
@@ -17,11 +18,20 @@ type ActivityPayment = {
   paymentMethod?: string;
   settlementMode?: string;
   progress?: { stage?: string; label?: string; error?: string; transactionHash?: string } | null;
-  completedReceipts?: Array<{ sourceTxHash?: string; destinationTxHash?: string; stellarTxHash?: string; transactionHash?: string }>;
+  completedReceipts?: Array<{
+    sourceTxHash?: string;
+    sourceExplorerUrl?: string;
+    approvalTxHash?: string;
+    destinationTxHash?: string;
+    destinationExplorerUrl?: string;
+    stellarTxHash?: string;
+    transactionHash?: string;
+  }>;
 };
 
 type ActivityGasStation = {
   id?: string;
+  routeId?: string;
   sourceAccount?: string;
   recipient?: string;
   amountWei?: string;
@@ -34,8 +44,8 @@ type ActivityGasStation = {
   destinationTxHash?: string;
 };
 
-function readActivity(): { unresolved: ActivityPayment | null; completed: ActivityPayment[]; interrupted: ActivityPayment[]; gas: ActivityGasStation[] } {
-  if (typeof window === "undefined") return { unresolved: null, completed: [], interrupted: [], gas: [] };
+function readActivity(): { unresolved: ActivityPayment | null; completed: ActivityPayment[]; interrupted: ActivityPayment[]; gas: ActivityGasStation[]; receiving: PersistedSppReceivingRequest[] } {
+  if (typeof window === "undefined") return { unresolved: null, completed: [], interrupted: [], gas: [], receiving: [] };
   try {
     const active = JSON.parse(window.localStorage.getItem(ACTIVE_PAYMENT_STORAGE_KEY) || "null") as ActivityPayment | null;
     const history = JSON.parse(window.localStorage.getItem(COMPLETED_PAYMENT_HISTORY_STORAGE_KEY) || "[]") as ActivityPayment[];
@@ -44,9 +54,9 @@ function readActivity(): { unresolved: ActivityPayment | null; completed: Activi
     const completed = Array.isArray(history) ? history.filter((item) => item && item.completedAt) : [];
     const interrupted = Array.isArray(cancelled) ? cancelled.filter((item) => item && !item.completedAt).slice().reverse() : [];
     const gas = [gasState.active, ...(Array.isArray(gasState.history) ? gasState.history.slice().reverse() : [])].filter((item): item is ActivityGasStation => Boolean(item));
-    return { unresolved: active && !active.completedAt ? active : null, completed: completed.slice().reverse(), interrupted, gas };
+    return { unresolved: active && !active.completedAt ? active : null, completed: completed.slice().reverse(), interrupted, gas, receiving: loadSppReceivingRequests() };
   } catch {
-    return { unresolved: null, completed: [], interrupted: [], gas: [] };
+    return { unresolved: null, completed: [], interrupted: [], gas: [], receiving: [] };
   }
 }
 
@@ -60,8 +70,14 @@ function shortAddress(value?: string): string {
   return `${value.slice(0, 8)}…${value.slice(-6)}`;
 }
 
+function gasRouteLabel(routeId?: string): { destination: string; asset: string } {
+  return routeId === "bnb-testnet"
+    ? { destination: "BNB Chain Testnet", asset: "tBNB" }
+    : { destination: "Arbitrum Sepolia", asset: "ETH" };
+}
+
 function chainLabel(chain?: string): string {
-  return chain === "arbitrum" ? "Arbitrum Sepolia" : chain === "base" ? "Base Sepolia" : chain || "Unknown network";
+  return chain === "eth-sepolia" ? "Ethereum Sepolia" : chain === "arbitrum" ? "Arbitrum Sepolia" : chain === "base" ? "Base Sepolia" : chain || "Unknown network";
 }
 
 function modeLabel(payment: ActivityPayment): string {
@@ -82,10 +98,28 @@ function receiptHashes(payment: ActivityPayment): string[] {
   return Array.from(new Set(hashes.filter((hash): hash is string => Boolean(hash))));
 }
 
+function receiptDetails(payment: ActivityPayment): Array<{ label: string; hash: string; url?: string }> {
+  const details: Array<{ label: string; hash: string; url?: string }> = [];
+  const add = (label: string, hash?: string, url?: string) => {
+    if (!hash || details.some((item) => item.hash === hash)) return;
+    details.push({ label, hash, url });
+  };
+  for (const receipt of payment.completedReceipts || []) {
+    add("Approval", receipt.approvalTxHash);
+    add("Source transaction", receipt.sourceTxHash, receipt.sourceExplorerUrl);
+    add("Destination transaction", receipt.destinationTxHash, receipt.destinationExplorerUrl);
+    add("Stellar transaction", receipt.stellarTxHash, receipt.stellarTxHash ? `https://stellar.expert/explorer/testnet/tx/${receipt.stellarTxHash}` : undefined);
+    add("Transaction", receipt.transactionHash);
+  }
+  if (payment.progress?.transactionHash) add("Latest transaction", payment.progress.transactionHash);
+  if (details.length === 0) receiptHashes(payment).forEach((hash) => add("Transaction", hash));
+  return details;
+}
+
 function ActivityRow({ payment, unresolved, onResume }: { payment: ActivityPayment; unresolved: boolean; onResume?: () => void }) {
   const tone = unresolved ? "border-amber-500/25 bg-amber-500/[0.05]" : "border-white/[0.08] bg-[#090A0D]";
   return (
-    <details className={`rounded-lg border p-3 ${tone}`} open={unresolved}>
+    <details className={`rounded-lg border p-2.5 ${tone}`} open={unresolved}>
       <summary className="flex cursor-pointer list-none items-start justify-between gap-3">
         <span className="min-w-0"><span className="flex items-center gap-2 text-xs font-semibold text-white">{unresolved ? <AlertTriangle className="h-3.5 w-3.5 text-amber-300" /> : <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" />}{statusLabel(payment, unresolved)}</span><span className="mt-1 block truncate text-[11px] text-slate-400">{modeLabel(payment)} · {payment.amountUsdc || "—"} USDC · {chainLabel(payment.destinationChain)}</span></span>
         <ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" />
@@ -95,7 +129,7 @@ function ActivityRow({ payment, unresolved, onResume }: { payment: ActivityPayme
         <div className="flex justify-between gap-3"><span>Date</span><span className="text-slate-300">{new Date(payment.completedAt || payment.startedAt || Date.now()).toLocaleString()}</span></div>
         <div className="flex justify-between gap-3"><span>Network</span><span className="text-slate-300">{chainLabel(payment.destinationChain)}</span></div>
         {payment.progress?.error && <p className="pt-1 leading-5 text-amber-200">{payment.progress.error}</p>}
-        {receiptHashes(payment).length > 0 && <div className="mt-2 border-t border-white/[0.08] pt-2"><div className="mb-1 text-[10px] text-slate-500">Receipt details</div>{receiptHashes(payment).map((hash) => <div key={hash} className="flex items-center gap-2 font-mono text-[10px] text-slate-400"><span className="truncate">{hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></div>)}</div>}
+        {receiptDetails(payment).length > 0 && <div className="mt-2 border-t border-white/[0.08] pt-2"><div className="mb-1 text-[10px] text-slate-500">Receipt details</div>{receiptDetails(payment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-mono text-[10px] text-slate-400 hover:text-white"><span className="w-32 shrink-0 font-sans text-slate-500">{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center gap-2 font-mono text-[10px] text-slate-400"><span className="w-32 shrink-0 font-sans text-slate-500">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div>}
         {unresolved && onResume && <button type="button" onClick={onResume} className="mt-2 min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400">Open recovery in Pay</button>}
       </div>
     </details>
@@ -103,7 +137,13 @@ function ActivityRow({ payment, unresolved, onResume }: { payment: ActivityPayme
 }
 
 function GasStationRow({ receipt }: { receipt: ActivityGasStation }) {
-  return <details className="rounded-lg border border-amber-500/15 bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Gas Station · {receipt.status || "pending"}</span><span className="mt-1 block text-[11px] text-slate-400">Stellar Testnet → Arbitrum Sepolia · {receipt.amountWei || "—"} wei ETH</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>{receipt.statusMessage || "Gas Station record preserved for verification."}</div><div className="flex justify-between gap-3"><span>Expected XLM</span><span className="font-mono text-slate-200">{receipt.expectedTotalStroops || "—"}</span></div><div className="flex justify-between gap-3"><span>Maximum XLM</span><span className="font-mono text-slate-200">{receipt.maximumAuthorizedStroops || "—"}</span></div>{receipt.sourceTxHash && <div className="truncate font-mono text-[10px]">Source {receipt.sourceTxHash}</div>}{receipt.destinationTxHash && <div className="truncate font-mono text-[10px]">Delivery {receipt.destinationTxHash}</div>}</div></details>;
+  const route = gasRouteLabel(receipt.routeId);
+  return <details className="rounded-lg border border-amber-500/15 bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Gas Station · {receipt.status || "pending"}</span><span className="mt-1 block text-[11px] text-slate-400">Stellar Testnet → {route.destination} · {receipt.amountWei || "—"} wei {route.asset}</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>{receipt.statusMessage || "Gas Station record preserved for verification."}</div><div className="flex justify-between gap-3"><span>Expected XLM</span><span className="font-mono text-slate-200">{receipt.expectedTotalStroops || "—"}</span></div><div className="flex justify-between gap-3"><span>Maximum XLM</span><span className="font-mono text-slate-200">{receipt.maximumAuthorizedStroops || "—"}</span></div>{receipt.sourceTxHash && <div className="truncate font-mono text-[10px]">Source {receipt.sourceTxHash}</div>}{receipt.destinationTxHash && <div className="truncate font-mono text-[10px]">Delivery {receipt.destinationTxHash}</div>}</div></details>;
+}
+
+function ReceivingRow({ request }: { request: PersistedSppReceivingRequest }) {
+  const status = request.status === "complete" ? "Complete" : request.status === "failed" ? "Failed" : request.status === "interrupted" ? "Interrupted — recoverable" : "In progress";
+  return <details className={`rounded-lg border p-3 ${request.status === "complete" ? "border-white/[0.08] bg-[#090A0D]" : "border-amber-500/20 bg-amber-500/[0.04]"}`} open={request.status === "interrupted"}><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Private receiving · {status}</span><span className="mt-1 block text-[11px] text-slate-400">{request.amountUsdc} USDC · {chainLabel(request.sourceChain)} · {request.memo || "No reference"}</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>Stage: <span className="text-slate-200">{request.lastProgress || request.status}</span></div>{request.expectedGrossUsdc && <div className="flex justify-between gap-3"><span>Expected payer debit</span><span className="font-mono text-slate-200">{request.expectedGrossUsdc} USDC</span></div>}{request.expectedVaultCreditUsdc && <div className="flex justify-between gap-3"><span>Expected Vault credit</span><span className="font-mono text-slate-200">{request.expectedVaultCreditUsdc} USDC</span></div>}{request.receivingAddress && <div className="truncate font-mono text-[10px]">Receiver {request.receivingAddress}</div>}{request.sourceTxHash && <div className="truncate font-mono text-[10px]">Source {request.sourceTxHash}</div>}{request.error && <p className="pt-1 text-amber-200">{request.error}</p>}</div></details>;
 }
 
 export function ActivityPanel({ onResume }: { onResume: () => void }) {
@@ -118,12 +158,13 @@ export function ActivityPanel({ onResume }: { onResume: () => void }) {
   }, []);
 
   return (
-    <section className="mx-auto max-w-4xl rounded-xl border border-white/[0.08] bg-[#111318] p-4 sm:p-5" data-testid="activity-panel">
+    <section className="mx-auto max-w-4xl rounded-xl border border-white/[0.08] bg-[#111318] p-3 sm:p-4" data-testid="activity-panel">
       <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5"><History className="h-4 w-4 text-sky-300" /><div><h1 className="text-base font-semibold text-white">Activity</h1><p className="mt-0.5 text-[11px] text-slate-400">Unresolved payments first, then completed receipts stored on this browser origin.</p></div></div><button type="button" onClick={refresh} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
-      {activity.unresolved && <div className="mt-4"><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-200"><Clock3 className="h-3.5 w-3.5" />Needs attention</div><ActivityRow payment={activity.unresolved} unresolved onResume={onResume} /></div>}
-      {activity.interrupted.length > 0 && <div className="mt-5"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Interrupted and recoverable</div><div className="space-y-2">{activity.interrupted.map((payment, index) => <ActivityRow key={`${payment.startedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={true} onResume={onResume} />)}</div></div>}
-      <div className="mt-5"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Completed</div>{activity.completed.length > 0 ? <div className="space-y-2">{activity.completed.map((payment, index) => <ActivityRow key={`${payment.completedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={false} />)}</div> : <div className="rounded-lg border border-dashed border-white/[0.1] px-3 py-8 text-center text-[11px] text-slate-500">No completed payments on this browser origin.</div>}</div>
-      {activity.gas.length > 0 && <div className="mt-5"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Gas Station</div><div className="space-y-2">{activity.gas.map((receipt, index) => <GasStationRow key={`${receipt.id || receipt.requestedAt}-${index}`} receipt={receipt} />)}</div></div>}
+      {activity.unresolved && <div className="mt-3"><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-200"><Clock3 className="h-3.5 w-3.5" />Needs attention</div><ActivityRow payment={activity.unresolved} unresolved onResume={onResume} /></div>}
+      {activity.interrupted.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Interrupted and recoverable</div><div className="space-y-1.5">{activity.interrupted.map((payment, index) => <ActivityRow key={`${payment.startedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={true} onResume={onResume} />)}</div></div>}
+      <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Completed</div>{activity.completed.length > 0 ? <div className="space-y-1.5">{activity.completed.map((payment, index) => <ActivityRow key={`${payment.completedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={false} />)}</div> : <div className="rounded-lg border border-dashed border-white/[0.1] px-3 py-6 text-center text-[11px] text-slate-500">No completed payments on this browser origin.</div>}</div>
+      {activity.receiving.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Private receiving</div><div className="space-y-1.5">{activity.receiving.map((request) => <ReceivingRow key={request.requestId} request={request} />)}</div></div>}
+      {activity.gas.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Gas Station</div><div className="space-y-1.5">{activity.gas.map((receipt, index) => <GasStationRow key={`${receipt.id || receipt.requestedAt}-${index}`} receipt={receipt} />)}</div></div>}
     </section>
   );
 }

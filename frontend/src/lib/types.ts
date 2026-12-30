@@ -45,6 +45,7 @@ export interface DiscoveredAsset {
 
 export type SettlementRail =
   | "solana"
+  | "eth-sepolia"
   | "base"
   | "arbitrum"
   | "bnb"
@@ -60,9 +61,13 @@ export interface WalletSession {
   isRealWallet?: boolean;
   isSampleWallet?: boolean;
   walletLabel?: string;
+  /** Human-readable label for the independently connected Stellar signer. */
+  stellarWalletLabel?: string;
   /** Stable in-memory/injected-provider key used to keep review and execution on the selected EVM wallet. */
   evmProviderKey?: string;
   evmProviderName?: string;
+  /** Provider brand bound to the independently connected EVM signer. */
+  evmProvider?: "okx" | "metamask";
   passkeyCredentialId?: string;
   balances?: WalletAssetBalances;
   discoveredAssets?: DiscoveredAsset[];
@@ -71,7 +76,7 @@ export interface WalletSession {
 }
 
 export interface NativeGasStatus {
-  chainId: "base" | "arbitrum" | "stellar";
+  chainId: "eth-sepolia" | "base" | "arbitrum" | "stellar";
   chainLabel: string;
   symbol: "ETH" | "XLM";
   status: "available" | "unknown";

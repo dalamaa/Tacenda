@@ -3,6 +3,7 @@ import {
   Address,
   Contract,
   StrKey,
+  Transaction,
   TransactionBuilder,
   nativeToScVal,
   rpc,
@@ -13,7 +14,10 @@ import { getAddress } from "@stellar/freighter-api";
 import { keccak256, stringToHex } from "viem";
 import { signWithFreighter, TESTNET_NETWORK_PASSPHRASE } from "./walletPersistence";
 import { assertExecutableGasStationRoute } from "./gasStationRoutes";
+import { calculateGasStationExpenditure, validatePreparedGasStationEnvelope } from "./gasStationValidation.mjs";
 import type { GasStationRouteId } from "./gasStationRoutes";
+
+export { calculateGasStationExpenditure, validateGasStationFeeBinding } from "./gasStationValidation.mjs";
 
 export type GasStationExecutionRouteId = Extract<GasStationRouteId, "arbitrum-sepolia" | "bnb-testnet">;
 
@@ -234,11 +238,14 @@ function feeScVal(nativeFee: bigint, zroFee: bigint): xdr.ScVal {
   return xdr.ScVal.scvMap([
     new xdr.ScMapEntry({
       key: xdr.ScVal.scvSymbol("native_fee"),
-      val: nativeToScVal(nativeFee, { type: "u128" }),
+      // The deployed Stellar OApp exposes MessagingFee as i128 fields.
+      // Encoding these as u128 makes quote_gas_drop succeed but traps
+      // send_gas_drop in the Soroban VM before LayerZero is called.
+      val: nativeToScVal(nativeFee, { type: "i128" }),
     }),
     new xdr.ScMapEntry({
       key: xdr.ScVal.scvSymbol("zro_fee"),
-      val: nativeToScVal(zroFee, { type: "u128" }),
+      val: nativeToScVal(zroFee, { type: "i128" }),
     }),
   ]);
 }
@@ -279,10 +286,50 @@ function buildSendOperation(route: GasStationExecutionRoute, sourceAccount: stri
   );
 }
 
+function diagnosticValue(value: unknown): unknown {
+  if (typeof value === "bigint") return value.toString();
+  if (value instanceof Uint8Array) return toHex(value);
+  if (Array.isArray(value)) return value.map(diagnosticValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, diagnosticValue(nested)]));
+  }
+  return value;
+}
+
+function formatSorobanDiagnostics(events: unknown): string[] {
+  if (!Array.isArray(events)) return [];
+  return events.map((event) => {
+    try {
+      const diagnostic = event as {
+        event?: () => {
+          body?: () => { value?: () => { topics?: () => xdr.ScVal[]; data?: () => xdr.ScVal } };
+        };
+        inSuccessfulContractCall?: () => boolean;
+      };
+      const value = diagnostic.event?.()?.body?.()?.value?.();
+      if (!value?.topics || !value.data) return JSON.stringify(diagnosticValue(event));
+      return JSON.stringify({
+        inSuccessfulContractCall: diagnostic.inSuccessfulContractCall?.(),
+        topics: value.topics().map((topic) => diagnosticValue(scValToNative(topic))),
+        data: diagnosticValue(scValToNative(value.data())),
+      });
+    } catch {
+      return JSON.stringify(diagnosticValue(event));
+    }
+  });
+}
+
 async function rpcSimulation(server: rpc.Server, transaction: ReturnType<TransactionBuilder["build"]>): Promise<rpc.Api.SimulateTransactionSuccessResponse> {
   const simulation = await server.simulateTransaction(transaction);
   if (rpc.Api.isSimulationError(simulation)) {
-    throw new Error(`Stellar gas-station simulation failed: ${simulation.error}`);
+    const diagnostics = formatSorobanDiagnostics(simulation.events);
+    console.error("Soroban gas-station simulation diagnostics", {
+      error: simulation.error,
+      diagnostics,
+      events: simulation.events,
+    });
+    const detail = diagnostics.length > 0 ? `; diagnostics: ${diagnostics.join(" | ")}` : "";
+    throw new Error(`Stellar gas-station simulation failed: ${simulation.error}${detail}`);
   }
   if (!simulation.result?.retval) throw new Error("Stellar gas-station simulation returned no contract result.");
   return simulation;
@@ -299,24 +346,30 @@ async function sha256(value: string): Promise<string> {
 }
 
 async function readHorizonReserve(sourceAccount: string): Promise<{ balance: bigint; reserve: bigint; available: bigint }> {
-  const [accountResponse, rootResponse] = await Promise.all([
+  const [accountResponse, ledgerResponse] = await Promise.all([
     fetch(`${GAS_STATION_ROUTE.horizonUrl}/accounts/${sourceAccount}`, { cache: "no-store" }),
-    fetch(`${GAS_STATION_ROUTE.horizonUrl}/`, { cache: "no-store" }),
+    // Horizon 30 no longer exposes base_reserve_in_stroops on its root
+    // document. The latest closed ledger is the authoritative response that
+    // carries the network's current base reserve.
+    fetch(`${GAS_STATION_ROUTE.horizonUrl}/ledgers?order=desc&limit=1`, { cache: "no-store" }),
   ]);
-  if (!accountResponse.ok || !rootResponse.ok) throw new Error("Stellar Horizon could not verify the customer XLM reserve.");
+  if (!accountResponse.ok || !ledgerResponse.ok) throw new Error("Stellar Horizon could not verify the customer XLM reserve.");
   const account = await accountResponse.json() as {
     balances?: Array<{ asset_type?: string; balance?: string }>;
     subentry_count?: number;
     num_sponsoring?: number;
     num_sponsored?: number;
   };
-  const root = await rootResponse.json() as { base_reserve_in_stroops?: string };
+  const ledger = await ledgerResponse.json() as {
+    _embedded?: { records?: Array<{ base_reserve_in_stroops?: number | string }> };
+  };
   const native = account.balances?.find((balance) => balance.asset_type === "native")?.balance;
   if (!native || !/^\d+(?:\.\d{1,7})?$/.test(native)) throw new Error("Stellar Horizon returned no usable XLM balance.");
-  if (!/^\d+$/.test(root.base_reserve_in_stroops || "")) throw new Error("Stellar Testnet base reserve is unknown.");
+  const baseReserveValue = ledger._embedded?.records?.[0]?.base_reserve_in_stroops;
+  if (!/^\d+$/.test(String(baseReserveValue ?? ""))) throw new Error("Stellar Testnet base reserve is unknown.");
   const [whole, fraction = ""] = native.split(".");
   const balance = BigInt(whole) * 10_000_000n + BigInt(fraction.padEnd(7, "0"));
-  const baseReserve = BigInt(root.base_reserve_in_stroops!);
+  const baseReserve = BigInt(String(baseReserveValue));
   const subentries = BigInt(account.subentry_count || 0);
   const sponsoring = BigInt(account.num_sponsoring || 0);
   const sponsored = BigInt(account.num_sponsored || 0);
@@ -373,10 +426,24 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
   }).addOperation(buildSendOperation(route, params.sourceAccount, recipient, amountWei, nativeFee, zroFee)).setTimeout(180).build();
   const sendSimulation = await rpcSimulation(server, sendTx);
   const stateSummary = await inspectSorobanState(server, sendSimulation);
-  const resourceFee = toBigInt(sendSimulation.minResourceFee, "Soroban resource fee");
+  const simulatedResourceFee = toBigInt(sendSimulation.minResourceFee, "Soroban resource fee");
   const reserve = await readHorizonReserve(params.sourceAccount);
-  const expectedTotal = nativeFee + zroFee + resourceFee + route.inclusionFeeStroops;
   const prepared = await server.prepareTransaction(sendTx);
+  const preparedRawTransaction = (prepared as unknown as { tx: xdr.Transaction }).tx;
+  const preparedResourceFee = BigInt(preparedRawTransaction.ext().sorobanData().resourceFee().toString());
+  if (preparedResourceFee < simulatedResourceFee) {
+    throw new Error("The prepared Soroban envelope lowered the simulated resource fee; no refill was authorized.");
+  }
+  const preparedTransactionFee = BigInt(preparedRawTransaction.fee().toString());
+  const expenditure = calculateGasStationExpenditure({
+    nativeFeeStroops: nativeFee,
+    zroFeeStroops: zroFee,
+    resourceFeeStroops: preparedResourceFee,
+    inclusionFeeStroops: route.inclusionFeeStroops,
+  });
+  if (preparedTransactionFee !== preparedResourceFee + route.inclusionFeeStroops) {
+    throw new Error("The prepared Soroban transaction fee could not be reconciled; no refill was authorized.");
+  }
   const simulationEnvelopeHash = await sha256(prepared.toXDR());
   const recipientBalanceBefore = await readEvmBalance(route, recipient);
   const issuedAt = Date.now();
@@ -387,7 +454,7 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
     payloadHex: message.payloadHex,
     optionsHex: message.optionsHex,
     nativeFee: nativeFee.toString(),
-    resourceFee: resourceFee.toString(),
+    resourceFee: preparedResourceFee.toString(),
     inclusionFee: route.inclusionFeeStroops.toString(),
     latestLedger: sendSimulation.latestLedger,
     simulationEnvelopeHash,
@@ -401,10 +468,10 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
     optionsHex: message.optionsHex,
     nativeFeeStroops: nativeFee.toString(),
     zroFeeStroops: zroFee.toString(),
-    resourceFeeStroops: resourceFee.toString(),
+    resourceFeeStroops: expenditure.resourceFeeStroops.toString(),
     inclusionFeeStroops: route.inclusionFeeStroops.toString(),
-    expectedTotalStroops: expectedTotal.toString(),
-    maximumAuthorizedStroops: expectedTotal.toString(),
+    expectedTotalStroops: expenditure.totalStroops.toString(),
+    maximumAuthorizedStroops: expenditure.totalStroops.toString(),
     nativeBalanceStroops: reserve.balance.toString(),
     reserveStroops: reserve.reserve.toString(),
     availableAboveReserveStroops: reserve.available.toString(),
@@ -413,11 +480,27 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
     issuedAt,
     expiresAt: issuedAt + GAS_STATION_QUOTE_TTL_MS,
     fingerprint,
-    status: reserve.available >= expectedTotal ? "ready" : "insufficient",
+    status: reserve.available >= expenditure.totalStroops ? "ready" : "insufficient",
     preparedTransactionXdr: prepared.toXDR(),
     recipientBalanceBeforeWei: recipientBalanceBefore,
     stateSummary,
   };
+}
+
+async function validateReviewedGasStationEnvelope(quote: GasStationQuote, route: GasStationExecutionRoute): Promise<Transaction> {
+  const envelopeHash = await sha256(quote.preparedTransactionXdr);
+  if (envelopeHash !== quote.simulationEnvelopeHash) {
+    throw new Error("The reviewed Soroban envelope was altered; request a fresh quote before authorizing.");
+  }
+  const currentAccount = await new rpc.Server(route.stellarRpcUrl).getAccount(quote.sourceAccount);
+  const validation = validatePreparedGasStationEnvelope({
+    preparedTransactionXdr: quote.preparedTransactionXdr,
+    quote,
+    route,
+    currentSequence: currentAccount.sequenceNumber(),
+    networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
+  });
+  return validation.transaction as Transaction;
 }
 
 export async function submitGasStationQuote(quote: GasStationQuote): Promise<{ sourceTxHash: string; quote: GasStationQuote }> {
@@ -428,14 +511,21 @@ export async function submitGasStationQuote(quote: GasStationQuote): Promise<{ s
   const addressResult = await getAddress();
   const connectedAddress = addressResult?.address || "";
   if (connectedAddress !== quote.sourceAccount) throw new Error("Freighter is connected to a different Stellar account than the reviewed funding identity.");
-  const fresh = await quoteGasStation({ sourceAccount: quote.sourceAccount, recipient: quote.recipient, amountWei: quote.amountWei, routeId: route.id });
-  if (fresh.fingerprint !== quote.fingerprint) throw new Error("The LayerZero quote or Soroban envelope changed. Review the fresh quote before authorizing.");
-  const signedXdr = await signWithFreighter(fresh.preparedTransactionXdr);
+  const reviewedTransaction = await validateReviewedGasStationEnvelope(quote, route);
+  const signedXdr = await signWithFreighter(quote.preparedTransactionXdr);
   if (!signedXdr) throw new Error("Freighter did not return a signed Stellar transaction. No refill was submitted.");
+  const signedTransaction = TransactionBuilder.fromXDR(signedXdr, TESTNET_NETWORK_PASSPHRASE);
+  const signedRawTransaction = signedTransaction instanceof Transaction
+    ? (signedTransaction as unknown as { tx: xdr.Transaction }).tx
+    : null;
+  const reviewedRawTransaction = (reviewedTransaction as unknown as { tx: xdr.Transaction }).tx;
+  if (!signedRawTransaction || signedRawTransaction.toXDR("base64") !== reviewedRawTransaction.toXDR("base64")) {
+    throw new Error("Freighter returned a transaction different from the reviewed Gas Station envelope. No refill was submitted.");
+  }
   const server = new rpc.Server(route.stellarRpcUrl);
-  const sent = await server.sendTransaction(TransactionBuilder.fromXDR(signedXdr, TESTNET_NETWORK_PASSPHRASE));
+  const sent = await server.sendTransaction(signedTransaction);
   if (sent.status === "ERROR") throw new Error("Stellar rejected the Gas Station transaction. No delivery was recorded.");
-  return { sourceTxHash: sent.hash, quote: fresh };
+  return { sourceTxHash: sent.hash, quote };
 }
 
 async function rpcCall(route: GasStationExecutionRoute, method: string, params: unknown[]): Promise<unknown> {
@@ -530,7 +620,7 @@ export async function inspectGasStationDelivery(receipt: GasStationReceipt): Pro
     ? logs.map((log) => decodeGasStationLog(log as { topics?: unknown; data?: unknown; transactionHash?: unknown })).find((item) => item?.guid === guid.toLowerCase())
     : null;
   const base = { ...receipt, guid, lastCheckedAt: Date.now() };
-  if (!decoded) return { ...base, status: "awaiting-delivery", statusMessage: "Source confirmed; awaiting the Arbitrum receiver event. Automatic resend is disabled." };
+  if (!decoded) return { ...base, status: "awaiting-delivery", statusMessage: `Source confirmed; awaiting the ${route.destinationLabel} receiver event. Automatic resend is disabled.` };
   const after = await readEvmBalance(route, receipt.recipient);
   const before = BigInt(receipt.nativeBalanceBeforeWei || "0");
   const afterWei = BigInt(after);

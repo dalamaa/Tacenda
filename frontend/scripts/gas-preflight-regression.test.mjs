@@ -60,7 +60,19 @@ test("rejects malformed RPC quantities instead of treating them as zero gas", as
   const result = await gas.preflightEvmGas([leg("burn", mock)]);
   assert.equal(result.status, "unknown");
   assert.equal(result.chains[0].nativeBalanceWei, null);
-  assert.throws(() => gas.assertEvmGasSufficient(result, "Payment plan"), /readiness is unknown/);
+  assert.throws(() => gas.assertEvmGasSufficient(result, "Payment plan"), /couldn't verify network gas/);
+});
+
+test("superseded RPC checks cancel without becoming an unknown funding result", async () => {
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(
+    gas.preflightEvmGas([{
+      ...leg("arbitrum-transfer", provider()),
+      rpcUrl: "https://example.invalid/rpc",
+    }], undefined, controller.signal),
+    /superseded/,
+  );
 });
 
 test("Base adds the OP Stack L1 data fee while Arbitrum does not double-count one", async () => {
@@ -83,6 +95,12 @@ test("Base adds the OP Stack L1 data fee while Arbitrum does not double-count on
   assert.equal(arbitrumResult.legs[0].l1DataFeeWei, 0n);
   assert.equal(arbitrumResult.legs[0].estimatedCostWei, 10_000n);
   assert.deepEqual(arbitrumMock.calls, ["eth_getBalance", "eth_gasPrice", "eth_estimateGas"]);
+
+  const ethereumMock = provider({ balance: "0xffff", gasPrice: "0x64", estimates: ["0x64"], l1Fee: "0x3e8" });
+  const ethereumResult = await gas.preflightEvmGas([leg("ethereum-burn", ethereumMock, "0x1234", "eth-sepolia")]);
+  assert.equal(ethereumResult.legs[0].l1DataFeeWei, 0n);
+  assert.equal(ethereumResult.legs[0].estimatedCostWei, 10_000n);
+  assert.deepEqual(ethereumMock.calls, ["eth_getBalance", "eth_gasPrice", "eth_estimateGas"]);
 });
 
 test("zero, insufficient, and sufficient native balances map to explicit readiness states", async () => {

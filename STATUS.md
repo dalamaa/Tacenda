@@ -6,6 +6,158 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Current milestone — Final Gas Station customer acceptance — 2026-12-30
+
+Status: **PARTIAL — contract proofs, local customer workflow and build checks
+pass; ordinary-customer Freighter/browser acceptance remains outstanding**.
+
+The 2026-12-30 final desktop dashboard density correction is implemented
+locally. The header is now a 56px utility rail with a compact Testnet status,
+aligned Stellar/OKX rows and Add wallet beside the stack. Pay uses reduced
+page gutters, typography, field heights, settlement selections, funding rows
+and primary-action height; shared Pay, Receive, Vault, Activity, Gas Station
+and Connected Wallet Assets surfaces retain the compact dashboard rhythm.
+Wallet behavior, payment logic, browser storage and Vault identities were not
+changed. Rendered checks at 1280×800 and 1440×900 remain manual browser work.
+
+The durable acceptance record is
+[`docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md`](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md).
+Arbitrum and BNB remain the only executable native Gas Station routes. Their
+existing exact native-value proofs, GUID consumption and zero receiver
+retention remain intact; the Arbitrum contextual Pay path is distinct from the
+standalone BNB refuel path. BNB stablecoin Pay/Receive remains unsupported.
+
+The acceptance-focused local checks pass: Gas Station `11/11`, route matrix
+`4/4`, gas preflight `7/7`, UI workflow `8/8`, external wallet `4/4`, Pay
+`6/6` and receipt accounting `2/2`. TypeScript, the guarded production build
+and `git diff --check` pass. The established Next.js server is restored at
+`http://localhost:3001` and responds with HTTP 200.
+
+The review-time OKX provider blocker shown during manual acceptance is fixed
+locally. After refresh, a stale EIP-6963 key can now be repaired only when a
+current provider is explicitly the persisted OKX brand and reports the already
+bound customer account through `eth_accounts`; MetaMask, wrong-account and
+arbitrary injected-provider fallback remain rejected. The preserved Pay draft
+was not cleared and no wallet authorization or transaction was submitted.
+
+The MetaMask Stellar Snap compatibility audit is preserved in
+[`docs/METAMASK_STELLAR_SNAP_COMPATIBILITY.md`](docs/METAMASK_STELLAR_SNAP_COMPATIBILITY.md).
+Both reviewed candidates are **BLOCKED**: the Cosmos Pay package and the
+separate `npm:stellar-snap@1.0.9` package have npm-valid tarballs but manifest
+`source.shasum` values that do not match their raw bundles. No browser profile,
+Snap, dependency or native MetaMask integration was changed. Existing
+Varial/Freighter and OKX customer acceptance remains the active workflow.
+
+No browser session with the ordinary Freighter-controlled customer account was
+available to inspect rendered behavior, produce a wallet prompt, execute a
+customer-authorized refill or verify the contextual Arbitrum Pay continuation.
+Therefore neither route is classified as fully customer-verified. No browser
+storage was cleared or changed by the agent. The second-pass Solana findings
+remain preserved and deferred; no Solana toolchain, program, NEAR integration
+or mainnet transaction was started. Portable encrypted Vault recovery has not
+started and remains gated on completing this browser acceptance milestone.
+
+The 2026-12-30 Arbitrum customer quote blocker was diagnosed and fixed locally.
+The read-only `quote_gas_drop` simulation succeeded for the ordinary customer,
+recipient `0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605`, `0.000005 ETH`, and the
+value-bearing options. The following `send_gas_drop` simulation failed inside
+the existing Stellar OApp `CBX6...EP4CYW` with diagnostic events
+`send_gas_drop` → `UnreachableCodeReached`; it did not reach LayerZero or the
+receiver. The frontend encoded the deployed `MessagingFee` fields as Soroban
+`u128`, while the deployed contract type is `i128`. A CLI-built envelope with
+the same caller, payload, options and quote encoded `i128` and simulated
+successfully. The browser adapter now uses `i128` and surfaces decoded
+Soroban diagnostics on simulation failures. No transaction was signed or
+broadcast; the next action is to request a fresh quote in the existing modal.
+
+The next quote attempt exposed a separate reserve-metadata mismatch, now fixed
+locally. The configured Horizon account endpoint remains valid, but the live
+Horizon 30 root response omits `base_reserve_in_stroops`. The current latest
+closed-ledger response (`/ledgers?order=desc&limit=1`) reports the authoritative
+`5,000,000` stroop base reserve. The adapter now reads that ledger metadata,
+keeps the account balance/subentry calculation in stroops, and remains
+fail-closed when the ledger record or reserve field is missing or malformed.
+Live validation returned ledger `6527814`, `100,000,000,000` stroop balance,
+`10,000,000` stroop required reserve and `99,990,000,000` stroop spendable
+XLM. Gas Station regression, TypeScript and diff checks pass; no transaction
+was signed or broadcast.
+
+The subsequent authorization blocker was caused by the submit path re-running
+the quote and requiring the full fingerprint to match. That fingerprint
+included the advancing latest ledger, a new 180-second Soroban time bound and
+the prepared envelope hash. Two live read-only preparations of the same
+source, recipient and `0.000005 ETH` request kept the source sequence,
+destination EID, contract/function, recipient/amount payload, options,
+LayerZero native fee, fee-map arguments and footprint unchanged. Soroban
+resource fee moved from `65,720` to `65,724` stroops, changing the total fee
+and envelope hash by four stroops. The resource fee remains a security-bound
+part of the reviewed maximum; it is not ignored or silently increased.
+
+The adapter now validates and signs the reviewed prepared XDR directly while
+its 60-second quote is valid. Before Freighter signing it rechecks the exact
+source, unchanged account sequence, time bound, OApp/function/arguments,
+LayerZero fee map, Soroban resource fee, inclusion fee and maximum authorized
+XLM; it also verifies Freighter returned the same unsigned transaction before
+submission. No wallet signature or broadcast occurred. The next action is a
+fresh quote followed by one customer-authorized retry.
+
+The manual Pay acceptance then exposed a separate Arbitrum gas-read failure.
+The configured `https://sepolia-rollup.arbitrum.io/rpc` endpoint returned the
+ordinary customer's zero native ETH balance after 6.683 seconds, just inside
+the adapter's seven-second local timeout; gas price and the exact `0.250000`
+USDC merchant-transfer estimate also succeeded in the read-only probe. The
+browser's raw `signal is aborted without reason` therefore came from Tacenda's
+timeout controller, not from a wallet rejection or confirmed gas insufficiency.
+The adapter now uses a 12-second bounded read, translates timeouts into a
+recoverable customer message, cancels superseded/component-unmounted checks,
+and ignores stale results. Unknown gas remains fail-closed: the source is not
+authorized, the draft is preserved, the estimate is shown as unavailable
+instead of `$0.000000`, technical details are collapsed, and `Retry gas check`
+re-runs the original plan. Insufficient gas still excludes the source and
+opens the contextual Gas Station flow. Gas preflight `7/7`, Dust-Sweep `9/9`,
+UI workflow `8/8`, TypeScript and diff checks pass; no wallet prompt or
+transaction broadcast occurred.
+
+## Current milestone — Solana native Gas Station feasibility — 2026-12-30
+
+Status: **PASS for nativeDrop primitive / BLOCKED for Tacenda exact-once
+Solana delivery**.
+
+The second-pass audit confirmed the official LayerZero metadata and Solana
+Devnet RPC for EID `40168`, Endpoint
+`76y77prsiCMvXMjuoZ5VRrhG5qYBrUMYTE5WgHqgjEn6`, Executor
+`6doghB248px58JSSwG4qejQ46kFMW4AMj7vzJnWZHNZn`, ULN
+`7a4WjyR8VZ7yZz5XJAKm39BUGn5iT9CKcv2pmG9tdXVH` and LayerZero Labs DVN
+`4VDjp6XQaxoZf5RGwiPU9NR1EXSZn2TP4ATMmiSzLfhb`. The Solana Executor’s
+`native_drop` instruction directly invokes a System Program transfer to a
+supplied writable recipient, including an unfunded System wallet.
+
+That primitive is not safe for Tacenda exact-once delivery: the instruction has
+no Endpoint `clear`, GUID consumption or nonce replay guard. The prior Arbitrum
+duplicate nativeDrop evidence therefore applies as a structural risk, although
+no Solana duplicate transaction was submitted. The official generic
+`oapp-solana` template can be adapted for the safe route: Endpoint `clear`
+first, trusted Stellar peer validation, dynamic recipient account discovery and
+an exact System transfer from the Executor/payer. It does not require OFT, SPL,
+ATA or prefunded Tacenda liquidity.
+
+The local Solana CLI, `cargo-build-sbf`, Anchor and pnpm remain absent. No
+Solana implementation, faucet request, deployment or broadcast was started.
+The revised safe estimate is 8–16 focused hours, not a 2-hour nativeDrop
+shortcut and not a 20-hour OFT build. NEAR Intents returned a read-only mainnet
+XLM→SOL dry quote but its official FAQ states there is no testnet deployment.
+
+The read-only BNB follow-up refreshed all three existing presets: Emergency
+`0.000005 BNB` quoted `1.3666074 XLM`, Small `0.00001 BNB` quoted `1.3936976
+XLM`, and Larger `0.00002 BNB` quoted `1.4478780 XLM`; each had `0.0029786 XLM`
+simulated resource and `0.0000100 XLM` inclusion, with no restoration required.
+The full evidence and proposed Solana architecture are in
+[`docs/GAS_STATION_SOLANA_FEASIBILITY.md`](docs/GAS_STATION_SOLANA_FEASIBILITY.md).
+
+Arbitrum and BNB remain preserved and enabled exactly as verified. BNB stablecoin
+Pay/Receive remains unsupported. No browser storage, Receive, Vault recovery or
+payment architecture was changed.
+
 ## Current milestone — BNB Gas Station deployment and exact-once proof — 2026-12-30
 
 Status: **PASS at contract level — frontend route integrated; ordinary customer
@@ -1852,3 +2004,142 @@ npm run compile:evm --prefix poc/layerzero-gas-station
 npm run test:preflight --prefix poc/layerzero-gas-station
 git diff --check
 ```
+
+## Latest Gas Station authorization diagnosis — 2026-12-30
+
+The repeated `The reviewed Gas Station contract call changed` error is now
+confirmed as an XDR type-comparison bug, not a changed call. The reviewed
+operation exposes the source OApp as `ScAddress` (`scAddressTypeContract`),
+while validation compared it with `new Address(sourceOApp).toScVal()`
+(`scvAddress`). A decoded local reproduction found the source account,
+destination EID, payload, options and MessagingFee map byte-for-byte equal;
+only that address comparison rejected the valid operation. Validation now uses
+`toScAddress()` and keeps exact XDR comparison for all five arguments,
+function, source, recipient, amount and route.
+
+Fee validation now uses an explicit upper-bound invariant: quote components must
+reconcile to expected expenditure, the displayed maximum cannot be lower than
+expected and the actual transaction total cannot exceed that maximum. Quotes
+still set maximum equal to expected because the reviewed envelope is signed
+directly, LayerZero's native fee is exact and no safe arbitrary overpayment or
+default 1% allowance has been established. Gas Station regression is now
+`11/11`, including the ScAddress/ScVal distinction, security-field drift and
+over-maximum rejection. No customer signature or broadcast occurred; resume
+with one fresh Ready quote and one `Authorize Stellar refill` click.
+
+## Integrated quote-to-signing audit — 2026-12-30
+
+The repeated maximum-expenditure error had a second, distinct cause. Quote
+preparation calculated `resourceFeeStroops` from the earlier
+`simulateTransaction.minResourceFee`, but authorization read the resource fee
+embedded in the later `prepareTransaction` envelope. Soroban preparation can
+change that value by a few stroops. With maximum deliberately equal to expected,
+the validator correctly rejected the prepared transaction rather than silently
+overcharging the customer.
+
+The authoritative calculation now uses the final prepared envelope throughout:
+`LayerZero native fee + ZRO fee + prepared Soroban resource fee + 100-stroop
+inclusion fee`. The prepared transaction's total fee is independently required
+to equal `resource fee + inclusion fee`; no fee is double-counted and no unit or
+rounding conversion is used. The same shared calculation is used to populate
+the quote, display expected/max, validate the unsigned envelope and compare the
+wallet-returned transaction body.
+
+A live read-only Testnet regression prepared and validated a fresh unsigned
+envelope at ledger `6528729`:
+
+- native fee: `4,613,540` stroops;
+- ZRO fee: `0`;
+- prepared resource fee: `67,496` stroops;
+- inclusion fee: `100` stroops;
+- calculated and displayed maximum: `4,681,136` stroops;
+- difference: `0` stroops;
+- signing boundary reached: yes; broadcast: no.
+
+The same regression rejected changed recipient, amount, source account, route
+contract and expenditure above the maximum, while accepting an explicitly
+larger cap only when the actual prepared envelope remained below it. No 1%
+allowance is enabled by default.
+
+### Ordinary-customer Arbitrum refill reconciled — 2026-12-30
+
+The real browser refill completed for the ordinary Varial/Freighter customer
+`GBYKY6SZVDJGNTJ7P6UVY3JI3AE3S7QMH6L5PK36RDQ3RLXFY2HBLJWM` and OKX destination
+`0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605`. Independent public reads confirm
+source `b0c81188236624c1cc3ad965f1c1cf74afae6ccfbf1d32a9756ff713a7408cc2`,
+GUID `0x13fc682e2a51df3153defe90deb1170c2c6d02f72d3d3199205266690c344b9e`,
+destination `0x19050b255dc7e2d769afc176c12a1649fc83a8b253d16cbfec695bee82996b96`,
+one matching receiver event, `consumedGuid == true`, exact recipient delta
+`5,000,000,000,000 wei`, and zero receiver balance. Actual XLM expenditure was
+`9,942,448` stroops (`0.9942448 XLM`): native fee `4,613,540`, actual Soroban
+resource fee `5,328,808`, inclusion `100`. The `1.0735956 XLM` maximum was
+`4,613,540 + 6,122,316 + 100`; the `793,508`-stroop difference was unused
+Soroban fee headroom, not a duplicate charge.
+
+The post-refill Pay warning was confirmed stale state. Return-to-Pay now clears
+only the cached operation-scoped gas eligibility and preflight result; the
+preserved draft and wallet bindings remain intact, and the next explicit review
+performs a fresh gas check. Relevant integration regression is `12/12`, gas
+preflight `7/7`, UI/Pay/related regression subset `26/26`, and TypeScript
+passes. Merchant settlement was subsequently independently reconciled and is
+documented below as ordinary-customer acceptance **PASS**.
+
+## Ordinary-customer Arbitrum merchant settlement — 2026-12-30
+
+The resumed Standard Pay transaction completed through the connected OKX
+wallet after the customer-funded refill. Independent Arbitrum Sepolia reads
+confirm the native Circle USDC transfer
+`0x468ee9c02e5eb130a415b348264103999a869474bb271af6581b281d594033ef`:
+receipt status `0x1`, sender
+`0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605`, merchant
+`0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4`, and raw amount `250000`
+(`0.250000 USDC`). The merchant moved from `0` to `250000` base units; the
+customer USDC balance is `0` after settlement.
+
+The customer paid `1,280,826,470,000 wei` (`0.00000128082647 ETH`) in actual
+Arbitrum gas. The customer ETH balance moved from the verified refill balance
+`5,000,000,000,000 wei` to `3,719,173,530,000 wei`; no second refill was
+started. This closes the ordinary-customer Arbitrum contextual Pay milestone
+as **PASS** for the browser workflow: Varial authorized the Stellar refill,
+OKX authorized the Standard merchant transfer, the exact native gas delivery
+was independently reconciled, and the exact USDC merchant delta was verified.
+
+## Transaction feedback correction — 2026-12-30
+
+The missing success message was a lifecycle bug. Completion was correctly
+archived to Activity and persisted as the active completed record, but an
+immediate effect cleared the Pay composer before rendering a customer-facing
+result. A shared `TransactionConfirmationModal` now keeps verified success
+visible until the customer chooses `View receipt` or `Done`. It displays the
+amount, asset, recipient, destination, payment type, available fee data and
+expandable transaction links/details. `View receipt` opens Activity; `Done`
+returns to a clean composer only after the receipt has been communicated.
+
+Standard Pay, Private Pay and Private Vault withdrawal use the same Pay
+confirmation boundary. Verified Receive shielding and Gas Station exact-native
+delivery use the same shared modal; pending and failed states remain explicit
+and recoverable in their existing progress surfaces. Activity continues to
+load completed and recoverable records from browser storage and now links to
+persisted explorer URLs where available.
+
+Verification: transaction-feedback `4/4`, Pay `6/6`, UI workflow `8/8`,
+receipt `2/2`, Receive `4/4` plus request `6/6`, Gas Station integration
+`12/12`, live unsigned envelope `1/1`, CCTP `10/10`, TypeScript, production
+build, local HTTP health `200`, and `git diff --check` passed. The live
+envelope test reached the signing boundary with `broadcast:false`. No
+browser storage, wallet identity, contract or route configuration was changed.
+
+## Checkpoint state — Arbitrum customer acceptance complete — 2026-12-30
+
+The ordinary-customer Arbitrum contextual Pay workflow is **PASS** and is
+ready to checkpoint: Varial/Freighter authorized the XLM-funded refill,
+LayerZero delivery was independently reconciled as exact-once, OKX authorized
+the resumed Standard Pay transfer, and the merchant received exactly
+`0.250000 USDC`. The shared verified transaction confirmation surface is now
+in place and the completed receipt remains available through Activity.
+
+This checkpoint does not begin BNB customer acceptance, gasless research,
+Solana implementation, or any further route work. Those remain separate
+future milestones. The current branch still contains unrelated staged and
+unstaged contract, research and implementation changes; they are intentionally
+excluded from this checkpoint.

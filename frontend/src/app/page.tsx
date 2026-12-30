@@ -31,7 +31,9 @@ import {
   connectSampleFragmentedWallet,
   connectWalletWithPersistence,
   DISCONNECTED_SESSION,
+  disconnectEvmWallet,
   disconnectWallet,
+  disconnectStellarWallet,
   fetchDiscoveredPortfolio,
   applySessionDeductions,
   clearSessionDeductions,
@@ -74,6 +76,7 @@ export default function HomePage() {
   const [withdrawalRequest, setWithdrawalRequest] = useState(0);
   const [gasStationOpen, setGasStationOpen] = useState(false);
   const [gasStationRequiredWei, setGasStationRequiredWei] = useState("0");
+  const [gasStationReturnRequest, setGasStationReturnRequest] = useState(0);
   const [activityCount, setActivityCount] = useState(0);
 
   // Start in a clean disconnected state when localStorage is empty
@@ -137,17 +140,7 @@ export default function HomePage() {
         setSession(applySessionDeductions(next, loadSessionDeductions()));
         return;
       }
-      const connected = await connectWalletWithPersistence(provider, options);
-      // Passkey authorization is an additional Stellar settlement principal. Keep
-      // the already-connected EVM wallet as the external funding source.
-      const next =
-        provider === "passkey"
-          ? {
-              ...connected,
-              evmAddress: session.evmAddress || connected.evmAddress,
-              solanaAddress: session.solanaAddress || connected.solanaAddress,
-            }
-          : connected;
+      const next = await connectWalletWithPersistence(provider, options, session);
       setSession(next);
       if (next.isRealWallet) {
         setNetworkMode("testnet");
@@ -177,26 +170,35 @@ export default function HomePage() {
     setConnectionBusy(true);
     setConnectionError(null);
     try {
-      const stellar = await connectWalletWithPersistence("freighter", { chain: "stellar", label: "Freighter public Stellar signer" });
+      const stellar = await connectWalletWithPersistence("freighter", { chain: "stellar", label: "Freighter (Varial)" }, session);
       if (!stellar.connected || !stellar.smartAccountAddress.startsWith("G")) {
         throw new Error("Freighter did not provide a valid public Stellar G-account.");
       }
-      const merged = session.connected && !session.isSampleWallet
-        ? {
-            ...session,
-            smartAccountAddress: stellar.smartAccountAddress,
-            isRealWallet: true,
-            walletLabel: `${session.walletLabel || session.provider} + Freighter`,
-          }
-        : stellar;
-      savePersistedSession(merged);
       setNetworkMode("testnet");
-      setSession(await fetchDiscoveredPortfolio(merged));
+      setSession(await fetchDiscoveredPortfolio(stellar));
     } catch (error) {
       setConnectionError(error instanceof Error ? error.message : "The public Stellar signer could not be connected.");
     } finally {
       setConnectionBusy(false);
     }
+  };
+
+  const handleDisconnectStellar = async () => {
+    setConnectionError(null);
+    const next = disconnectStellarWallet(session);
+    savePersistedSession(next);
+    const refreshed = await fetchDiscoveredPortfolio(next);
+    savePersistedSession(refreshed);
+    setSession(refreshed);
+  };
+
+  const handleDisconnectEvm = async () => {
+    setConnectionError(null);
+    const next = disconnectEvmWallet(session);
+    savePersistedSession(next);
+    const refreshed = await fetchDiscoveredPortfolio(next);
+    savePersistedSession(refreshed);
+    setSession(refreshed);
   };
 
   const handleBurnerPaid = (
@@ -261,7 +263,8 @@ export default function HomePage() {
       <VaultHeader
         session={session}
         onConnect={handleConnect}
-        onDisconnect={handleDisconnect}
+        onDisconnectStellar={() => void handleDisconnectStellar()}
+        onDisconnectEvm={() => void handleDisconnectEvm()}
         connectionBusy={connectionBusy}
         connectionError={connectionError}
         vaultBalanceUsdc={vaultBalanceUsdc}
@@ -275,13 +278,13 @@ export default function HomePage() {
         onLinkSolana={() => linkSolanaToSession(session).then(setSession)}
       />
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
-        <nav aria-label="Primary navigation" className="mb-5 flex items-center justify-between gap-3">
-          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#111318] p-1">
+      <main className="mx-auto max-w-6xl px-3 py-3 sm:px-5">
+        <nav aria-label="Primary navigation" className="mb-3 flex items-center justify-between gap-2">
+          <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#111318] p-0.5">
             <button
               type="button"
               onClick={() => setActiveTab("pay")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                 activeTab === "pay"
                   ? "bg-white/10 text-white"
                   : "text-slate-400 hover:text-slate-200"
@@ -293,7 +296,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setActiveTab("receive")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                 activeTab === "receive"
                   ? "bg-white/10 text-white"
                   : "text-slate-400 hover:text-slate-200"
@@ -305,7 +308,7 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setActiveTab("vault")}
-              className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${
                 activeTab === "vault"
                   ? "bg-white/10 text-white"
                   : "text-slate-400 hover:text-slate-200"
@@ -314,7 +317,7 @@ export default function HomePage() {
               <Lock className="h-3.5 w-3.5 text-emerald-400" />
               Vault
             </button>
-            <button type="button" onClick={() => setActiveTab("activity")} className={`relative inline-flex items-center gap-2 rounded-lg px-3 py-2 text-xs font-semibold transition ${activeTab === "activity" ? "bg-white/10 text-white" : "text-slate-400 hover:text-slate-200"}`}>
+            <button type="button" onClick={() => setActiveTab("activity")} className={`relative inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11px] font-semibold transition ${activeTab === "activity" ? "bg-white/10 text-white" : "text-slate-400 hover:text-slate-200"}`}>
               <History className="h-3.5 w-3.5 text-slate-300" />Activity
               {activityCount > 0 && <span aria-label={`${activityCount} unresolved payment`} className="min-w-4 rounded-full bg-amber-400 px-1 text-center text-[9px] font-bold text-slate-950">{activityCount}</span>}
             </button>
@@ -328,6 +331,7 @@ export default function HomePage() {
             sppVaultAccess={sppVaultAccess}
             onVaultAccessChange={setSppVaultAccess}
             onVaultBalanceChange={setLiveVaultBalanceUsdc}
+            onOpenActivity={() => setActiveTab("activity")}
           />
         ) : activeTab === "pay" ? (
           <SpendPrivatelyTab
@@ -343,11 +347,15 @@ export default function HomePage() {
             }}
             onSwitchWallet={() => setPickerOpen(true)}
             onDisconnectWallet={handleDisconnect}
+            onDisconnectStellar={() => void handleDisconnectStellar()}
+            onDisconnectEvm={() => void handleDisconnectEvm()}
             hasSessionDeductions={hasSessionDeductions}
             onResetDemoDeductions={() => void handleResetDemoDeductions()}
             networkMode={networkMode}
             newPaymentRequest={newPaymentRequest}
             withdrawalRequest={withdrawalRequest}
+            gasStationReturnRequest={gasStationReturnRequest}
+            onOpenActivity={() => setActiveTab("activity")}
             onRefreshPortfolio={async () => {
               const fresh = await fetchDiscoveredPortfolio(session);
               setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
@@ -369,7 +377,7 @@ export default function HomePage() {
               onWithdraw={() => { setActiveTab("pay"); setWithdrawalRequest((current) => current + 1); }}
             />
 
-            <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-4">
+            <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-3">
               <summary className="cursor-pointer text-sm font-semibold text-slate-200">
                 Legacy recovery details
               </summary>
@@ -407,7 +415,12 @@ export default function HomePage() {
         onConnectStellar={handleConnectStellarSigner}
         onOpenWalletPicker={() => setPickerOpen(true)}
         onClose={() => setGasStationOpen(false)}
-          onReturnToPay={() => { setGasStationOpen(false); setActiveTab("pay"); }}
+        onOpenActivity={() => setActiveTab("activity")}
+        onReturnToPay={() => {
+            setGasStationOpen(false);
+            setGasStationReturnRequest((current) => current + 1);
+            setActiveTab("pay");
+          }}
         onRefreshPortfolio={async () => {
           const fresh = await fetchDiscoveredPortfolio(session);
           setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);

@@ -225,6 +225,51 @@ test("explicit reconnect refreshes the selected provider without falling through
   assert.equal(discovery.selectDiscoveredEvmProvider("okx", "eip6963:missing", true), null);
 });
 
+test("a stale provider key repairs only to the same wallet brand and verified account", async () => {
+  const account = "0x532647B5E7a59F53f531e0e2ae793db96C2aff98";
+  const freshOkx = makeProvider("OKX", account, { isMetaMask: true });
+  const metamask = makeProvider("MetaMask", account, { isMetaMask: true });
+  const fakeWindow = makeWindow(providerSet(freshOkx, metamask, makeProvider("Phantom", account)));
+  const discovery = await loadDiscoveryModule(fakeWindow);
+
+  await discovery.requestEip6963Providers();
+  const providers = discovery.listDiscoveredEvmProviders();
+  assert.equal(discovery.selectDiscoveredEvmProvider("okx", "eip6963:stale-okx", true, providers), null);
+  const repaired = await discovery.resolveDiscoveredEvmProvider(
+    "okx",
+    "eip6963:stale-okx",
+    true,
+    account,
+    providers,
+  );
+  assert.equal(repaired.provider, freshOkx);
+
+  const wrongAccount = makeProvider("OKX", "0x1111111111111111111111111111111111111111");
+  const wrongCandidate = {
+    provider: wrongAccount,
+    brand: "okx",
+    key: "window.okxwallet",
+    name: "OKX Wallet",
+    discoveryPath: "window.okxwallet",
+    providerIndex: null,
+  };
+  assert.equal(
+    await discovery.resolveDiscoveredEvmProvider("okx", "eip6963:stale-okx", true, account, [wrongCandidate]),
+    null,
+  );
+
+  const metamaskCandidate = {
+    ...wrongCandidate,
+    provider: metamask,
+    brand: "metamask",
+    name: "MetaMask",
+  };
+  assert.equal(
+    await discovery.resolveDiscoveredEvmProvider("okx", "eip6963:stale-okx", true, account, [metamaskCandidate]),
+    null,
+  );
+});
+
 test("the application preserves connection failures, exposes sanitized diagnostics, and keeps recovery bindings explicit", async () => {
   const [wallet, page, header, spend, runtime] = await Promise.all([
     read("../src/lib/walletPersistence.ts"),
@@ -243,6 +288,8 @@ test("the application preserves connection failures, exposes sanitized diagnosti
   assert.match(spend, /await requestEip6963Providers\(\)/);
   assert.match(spend, /walletProviderKey: wallet\.walletProviderKey/);
   assert.match(runtime, /RECOVERY_RPC_TIMEOUT_MS/);
+  assert.match(runtime, /resolveDiscoveredEvmProvider/);
+  assert.match(runtime, /expectedAccount/);
   assert.match(wallet, /selectedProviderDiagnostic/);
   assert.match(wallet, /isMetaMask: item\.provider\.isMetaMask === true/);
   assert.match(wallet, /one immutable snapshot/);

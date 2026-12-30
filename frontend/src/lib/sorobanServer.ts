@@ -20,6 +20,7 @@ const SPONSOR_PUBLIC =
 const CHAIN_RPCS: Record<SettlementRail, string> = {
   stellar: SOROBAN_RPC_URL,
   solana: "https://api.devnet.solana.com",
+  "eth-sepolia": "https://ethereum-sepolia-rpc.publicnode.com",
   base: "https://sepolia.base.org",
   arbitrum: "https://sepolia-rollup.arbitrum.io/rpc",
   bnb: "https://data-seed-prebsc-1-s1.bnbchain.org:8545",
@@ -57,7 +58,7 @@ export async function verifySourceChainTx(
       return Boolean(data?.result && !data?.result?.meta?.err);
     }
 
-    // EVM chains: Base Sepolia, Arbitrum Sepolia, BNB Testnet
+    // EVM chains: Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, BNB Testnet
     const res = await fetch(CHAIN_RPCS[chain], {
       method: "POST",
       headers: { "Content-Type": "application/json" },

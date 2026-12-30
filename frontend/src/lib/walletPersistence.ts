@@ -44,6 +44,7 @@ export const CHAIN_ASSET_METADATA: {
   network: string;
 }[] = [
   { id: "stellar", label: "Stellar Testnet", network: "Stellar" },
+  { id: "ethSepolia", label: "Ethereum Sepolia", network: "EVM (Circle CCTP)" },
   { id: "base", label: "Base Sepolia", network: "EVM (Circle CCTP)" },
   { id: "arbitrum", label: "Arbitrum Sepolia", network: "EVM (Circle CCTP)" },
   { id: "bnb", label: "BNB Testnet", network: "BNB Chain" },
@@ -63,7 +64,8 @@ export function getSessionAssetBalances(
   };
 }
 
-export const EVM_CHAIN_HEX: Record<"base" | "arbitrum" | "bnb", string> = {
+export const EVM_CHAIN_HEX: Record<"eth-sepolia" | "base" | "arbitrum" | "bnb", string> = {
+  "eth-sepolia": "0xaa36a7", // Ethereum Sepolia (11155111)
   base: "0x14a34", // Base Sepolia (84532)
   arbitrum: "0x66eee", // Arbitrum Sepolia (421614)
   bnb: "0x61", // BNB Testnet (97)
@@ -208,6 +210,50 @@ export function savePersistedSession(session: WalletSession): void {
   } catch {
     // Ignore quota/private-mode storage errors
   }
+}
+
+function isEvmProvider(provider: AuthProvider | undefined): provider is "okx" | "metamask" {
+  return provider === "okx" || provider === "metamask";
+}
+
+/** Merge a newly connected signer into the existing independent wallet roles. */
+export function mergeWalletSessions(current: WalletSession, incoming: WalletSession): WalletSession {
+  const smartAccountAddress = incoming.smartAccountAddress || current.smartAccountAddress;
+  const evmAddress = incoming.evmAddress || current.evmAddress || null;
+  const solanaAddress = incoming.solanaAddress || current.solanaAddress || null;
+  const stellarWalletLabel = incoming.smartAccountAddress
+    ? incoming.stellarWalletLabel || incoming.walletLabel
+    : current.stellarWalletLabel || (current.smartAccountAddress ? "Freighter (Varial)" : undefined);
+  const evmProvider = incoming.evmProvider || current.evmProvider || (isEvmProvider(current.provider) ? current.provider : undefined);
+  const evmProviderName = incoming.evmAddress
+    ? incoming.evmProviderName || incoming.walletLabel
+    : current.evmProviderName || (current.evmAddress ? current.walletLabel : undefined);
+  const labels = [stellarWalletLabel, evmProviderName].filter((label): label is string => Boolean(label));
+  const provider = evmAddress
+    ? evmProvider || (incoming.evmAddress ? incoming.provider : current.provider)
+    : smartAccountAddress
+      ? (incoming.smartAccountAddress ? incoming.provider : current.provider)
+      : incoming.provider;
+
+  return {
+    ...current,
+    ...incoming,
+    connected: Boolean(smartAccountAddress || evmAddress || solanaAddress),
+    provider,
+    walletLabel: labels.join(" + ") || incoming.walletLabel || current.walletLabel,
+    stellarWalletLabel,
+    smartAccountAddress,
+    evmAddress,
+    evmProvider,
+    evmProviderKey: incoming.evmAddress ? incoming.evmProviderKey : current.evmProviderKey,
+    evmProviderName,
+    solanaAddress,
+    isRealWallet: Boolean(current.isRealWallet || incoming.isRealWallet),
+    isSampleWallet: false,
+    balances: current.connected ? current.balances : incoming.balances,
+    discoveredAssets: current.connected ? current.discoveredAssets : incoming.discoveredAssets,
+    nativeGas: current.connected ? current.nativeGas : incoming.nativeGas,
+  };
 }
 
 export function clearPersistedSession(): void {
@@ -371,6 +417,71 @@ export function disconnectWallet(): WalletSession {
   };
 }
 
+const EVM_ASSET_CHAIN_IDS = new Set(["eth-sepolia", "base", "arbitrum", "bnb", "xlayer", "op-sepolia", "polygon-amoy"]);
+
+function clearDisconnectedRoleAssets(session: WalletSession, role: "stellar" | "evm"): WalletSession {
+  const shouldRemove = (chainId: string) => role === "stellar" ? chainId === "stellar" : EVM_ASSET_CHAIN_IDS.has(chainId);
+  const balances: WalletAssetBalances = {
+    stellar: session.balances?.stellar || 0,
+    base: session.balances?.base || 0,
+    arbitrum: session.balances?.arbitrum || 0,
+    bnb: session.balances?.bnb || 0,
+    solana: session.balances?.solana || 0,
+    ethSepolia: session.balances?.ethSepolia || 0,
+    xlayer: session.balances?.xlayer || 0,
+  };
+  if (role === "stellar") balances.stellar = 0;
+  else {
+    balances.base = 0;
+    balances.arbitrum = 0;
+    balances.bnb = 0;
+    balances.ethSepolia = 0;
+    balances.xlayer = 0;
+  }
+  return {
+    ...session,
+    balances,
+    discoveredAssets: (session.discoveredAssets || []).filter((asset) => !shouldRemove(String(asset.chainId))),
+    nativeGas: (session.nativeGas || []).filter((item) => !shouldRemove(item.chainId)),
+  };
+}
+
+function normalizeRemainingWalletLabel(session: WalletSession): WalletSession {
+  const hasStellar = Boolean(session.smartAccountAddress);
+  const hasEvm = Boolean(session.evmAddress);
+  if (!hasStellar && !hasEvm && !session.solanaAddress) {
+    return { ...DISCONNECTED_SESSION, discoveredAssets: [], nativeGas: [] };
+  }
+  const labels = [
+    hasStellar ? session.stellarWalletLabel || "Freighter (Varial)" : undefined,
+    hasEvm ? session.evmProviderName || (session.evmProvider === "okx" ? "OKX Wallet" : "EVM Wallet") : undefined,
+  ].filter((label): label is string => Boolean(label));
+  return {
+    ...session,
+    connected: true,
+    provider: hasEvm ? session.evmProvider || session.provider : session.smartAccountAddress ? "freighter" : session.provider,
+    walletLabel: labels.join(" + ") || session.walletLabel,
+  };
+}
+
+export function disconnectStellarWallet(session: WalletSession): WalletSession {
+  return normalizeRemainingWalletLabel(clearDisconnectedRoleAssets({
+    ...session,
+    smartAccountAddress: "",
+    stellarWalletLabel: undefined,
+  }, "stellar"));
+}
+
+export function disconnectEvmWallet(session: WalletSession): WalletSession {
+  return normalizeRemainingWalletLabel(clearDisconnectedRoleAssets({
+    ...session,
+    evmAddress: null,
+    evmProvider: undefined,
+    evmProviderKey: undefined,
+    evmProviderName: undefined,
+  }, "evm"));
+}
+
 /**
  * Signs a Stellar Testnet XDR transaction via Freighter (Varial) when installed.
  */
@@ -515,12 +626,13 @@ export async function connectInjectedSolana(): Promise<string | null> {
 /**
  * Unified wallet connector supporting:
  * - Stellar: Freighter (Varial) via `@stellar/freighter-api` & Passkey Smart Account
- * - EVM (`window.ethereum`): MetaMask / OKX (Base Sepolia, Arbitrum Sepolia, BNB Testnet)
+ * - EVM (`window.ethereum`): MetaMask / OKX (Ethereum Sepolia, Base Sepolia, Arbitrum Sepolia, BNB Testnet)
  * - Solana (`window.solana`): Phantom (Solana Devnet)
  */
 export async function connectWalletWithPersistence(
   provider: AuthProvider,
-  options?: { chain?: SettlementRail; label?: string }
+  options?: { chain?: SettlementRail; label?: string },
+  existingSession?: WalletSession,
 ): Promise<WalletSession> {
   let smartAccountAddress = "";
   let resolvedLabel = options?.label || "Passkey Smart Account";
@@ -574,7 +686,7 @@ export async function connectWalletWithPersistence(
     resolvedLabel = options?.label || "MetaMask";
   } else if (provider === "reown") {
     const evmChain: Exclude<SettlementRail, "stellar" | "solana"> =
-      options?.chain === "arbitrum" || options?.chain === "bnb"
+      options?.chain === "eth-sepolia" || options?.chain === "arbitrum" || options?.chain === "bnb"
         ? options.chain
         : "base";
     activeChain = evmChain;
@@ -630,9 +742,11 @@ export async function connectWalletWithPersistence(
     connected: true,
     provider,
     walletLabel: resolvedLabel,
+    stellarWalletLabel: smartAccountAddress ? resolvedLabel : undefined,
     ...(selectedEvmProvider ? {
       evmProviderKey: selectedEvmProvider.key,
       evmProviderName: selectedEvmProvider.name,
+      evmProvider: selectedEvmProvider.brand === "okx" || selectedEvmProvider.brand === "metamask" ? selectedEvmProvider.brand : undefined,
     } : {}),
     smartAccountAddress,
     evmAddress: detectedEvm,
@@ -649,8 +763,11 @@ export async function connectWalletWithPersistence(
     },
   };
 
-  savePersistedSession(session);
-  return session;
+  const merged = existingSession?.connected && !existingSession.isSampleWallet
+    ? mergeWalletSessions(existingSession, session)
+    : session;
+  savePersistedSession(merged);
+  return merged;
 }
 
 /** Restores the kit's verified local passkey session without starting a ceremony. */

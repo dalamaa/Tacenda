@@ -13,17 +13,17 @@ test("EVM portfolio discovery never scans the shared Stellar sponsor account", a
 });
 
 test("the active UI links the deployed Confidential USDC token", async () => {
-  const [page, envExample] = await Promise.all([
-    read("../src/app/page.tsx"),
+  const [panel, envExample] = await Promise.all([
+    read("../src/components/ConfidentialWalletPanel.tsx"),
     read("../.env.example"),
   ]);
 
-  assert.match(page, /CONFIDENTIAL_TOKEN_CONTRACT_ID/);
-  assert.doesNotMatch(page, /CBZAUA6QIWW7LKHBJYV5OFQ5ZVDE6Y2IOHCFQZKB5AZKH2QWRVEUZX3I/);
+  assert.match(panel, /Confidential USDC/);
+  assert.doesNotMatch(panel, /CBZAUA6QIWW7LKHBJYV5OFQ5ZVDE6Y2IOHCFQZKB5AZKH2QWRVEUZX3I/);
   assert.match(envExample, /CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW/);
 });
 
-test("external-wallet setup uses the official passkey path and stays fail-closed before allowlist admission", async () => {
+test("external-wallet setup uses the official passkey path without administrator admission", async () => {
   const [panel, spend, wallet] = await Promise.all([
     read("../src/components/ConfidentialWalletPanel.tsx"),
     read("../src/components/SpendPrivatelyTab.tsx"),
@@ -31,9 +31,9 @@ test("external-wallet setup uses the official passkey path and stays fail-closed
   ]);
 
   assert.match(panel, /official kit/);
-  assert.match(panel, /allowlist/);
-  assert.match(panel, /no passkey or sponsor behavior is simulated/);
-  assert.match(spend, /Set up private payments/);
+  assert.match(panel, /permissionless|without per-account administrator admission/i);
+  assert.match(panel, /registration still requires the connected passkey authorization/);
+  assert.match(spend, /Prepare private payment/);
   assert.match(spend, /onOpenVault/);
   assert.match(wallet, /createPasskeySmartAccount/);
   assert.doesNotMatch(wallet, /Passkey Smart Accounts are not implemented/i);

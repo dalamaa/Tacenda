@@ -1,6 +1,6 @@
 export interface ExecutedSourceRow {
   sourceId: string;
-  chainId: "base" | "arbitrum" | "stellar";
+  chainId: "eth-sepolia" | "base" | "arbitrum" | "stellar";
   label: string;
   grossUnits6: string;
   netUnits6: string;
@@ -28,7 +28,7 @@ interface SourceLike {
 }
 
 interface PaymentLike {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: "eth-sepolia" | "base" | "arbitrum";
   paymentMethod?: string;
   settlementMode?: string;
   sources?: SourceLike[];
@@ -43,7 +43,8 @@ function parseUnits6(value: unknown): bigint | null {
   return BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0"));
 }
 
-function rowLabel(chainId: "base" | "arbitrum" | "stellar"): string {
+function rowLabel(chainId: "eth-sepolia" | "base" | "arbitrum" | "stellar"): string {
+  if (chainId === "eth-sepolia") return "Ethereum Sepolia";
   if (chainId === "base") return "Base Sepolia";
   if (chainId === "arbitrum") return "Arbitrum Sepolia";
   return "Stellar confidential vault";
@@ -119,7 +120,7 @@ export function buildExecutedSourceRows(payment: PaymentLike): ExecutedSourceRow
       continue;
     }
     if (
-      (receipt.sourceChain !== "base" && receipt.sourceChain !== "arbitrum") ||
+      (receipt.sourceChain !== "eth-sepolia" && receipt.sourceChain !== "base" && receipt.sourceChain !== "arbitrum") ||
       receipt.legType === "merchant-settlement" ||
       receipt.sourceId === "merchant-settlement"
     ) continue;

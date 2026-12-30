@@ -158,6 +158,15 @@ interface RpcTokenTarget {
 
 const EVM_RPC_FALLBACK_TOKENS: RpcTokenTarget[] = [
   {
+    chainId: "eth-sepolia",
+    chainLabel: "Ethereum Sepolia",
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    symbol: "USDC",
+    name: "USD Coin (Ethereum Sepolia)",
+    address: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    decimals: 6,
+  },
+  {
     chainId: "arbitrum",
     chainLabel: "Arbitrum Sepolia",
     rpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
@@ -343,6 +352,11 @@ async function scanEvmRpcFallbacks(
 
 const EVM_NATIVE_GAS_TARGETS = [
   {
+    chainId: "eth-sepolia" as const,
+    chainLabel: "Ethereum Sepolia",
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+  },
+  {
     chainId: "base" as const,
     chainLabel: "Base Sepolia",
     rpcUrl: "https://sepolia.base.org",
@@ -360,7 +374,7 @@ interface NativeGasScanResult {
 }
 
 interface NativeGasStatusPayload {
-  chainId: "base" | "arbitrum" | "stellar";
+  chainId: "eth-sepolia" | "base" | "arbitrum" | "stellar";
   chainLabel: string;
   symbol: "ETH" | "XLM";
   status: "available" | "unknown";

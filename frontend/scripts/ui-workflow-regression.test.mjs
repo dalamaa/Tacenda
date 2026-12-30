@@ -55,6 +55,7 @@ test("Pay exposes operation-scoped gas status and invalidates changed plans", ()
   assert.match(assets, /Operation gas readiness/);
   assert.match(assets, /Not assessed/);
   assert.match(assets, /Refuel unavailable on Base Sepolia/);
+  assert.match(assets, /Refuel unavailable on Ethereum Sepolia/);
   assert.match(assets, /Refuel/);
 });
 

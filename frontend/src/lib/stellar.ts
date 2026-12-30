@@ -37,6 +37,8 @@ export function chainTxUrl(chain: SettlementRail, hash: string): string {
       return `${STELLAR_EXPERT_TESTNET_TX}/${hash}`;
     case "solana":
       return `https://explorer.solana.com/tx/${hash}?cluster=devnet`;
+    case "eth-sepolia":
+      return `https://sepolia.etherscan.io/tx/${hash}`;
     case "base":
       return `https://sepolia.basescan.org/tx/${hash}`;
     case "arbitrum":

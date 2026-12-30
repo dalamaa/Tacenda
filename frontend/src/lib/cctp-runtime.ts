@@ -53,6 +53,7 @@ import {
 } from "./cctp.mjs";
 import {
   requestEip6963Providers,
+  resolveDiscoveredEvmProvider,
   selectDiscoveredEvmProvider,
   type DiscoveredEvmProvider,
 } from "./evmWalletDiscovery";
@@ -454,6 +455,34 @@ export function selectEvmProvider(preferred: "metamask" | "okx" = "metamask", pr
 
 function getInjectedProvider(preferred?: "metamask" | "okx", preferredKey?: string): Eip1193Provider {
   return discoverInjectedProvider(preferred, false, preferredKey).provider;
+}
+
+async function resolveInjectedProvider(
+  preferred?: "metamask" | "okx",
+  requirePreferred = false,
+  preferredKey?: string,
+  expectedAccount?: string,
+): Promise<EvmProviderSelection> {
+  if (typeof window === "undefined") throw new Error("External wallet execution requires a browser wallet.");
+  await requestEip6963Providers();
+  const discovered = await resolveDiscoveredEvmProvider(
+    preferred,
+    preferredKey,
+    requirePreferred,
+    expectedAccount,
+  );
+  if (discovered) return makeProviderSelection(discovered.provider, discovered.discoveryPath, discovered.providerIndex, discovered);
+  if (requirePreferred) {
+    throw new Error(`The reviewed ${preferred ?? "EVM"} provider is no longer available; recalculate and explicitly review the payment again; no approval or burn was submitted.`);
+  }
+  throw new Error("Install MetaMask or OKX Wallet to authorize the external-chain leg.");
+}
+
+async function getInjectedProviderAsync(
+  preferred?: "metamask" | "okx",
+  preferredKey?: string,
+): Promise<Eip1193Provider> {
+  return (await resolveInjectedProvider(preferred, false, preferredKey)).provider;
 }
 
 function compareEvmProviders(reviewed: EvmSourceReview, runtime: EvmProviderSelection): EvmProviderComparison {
@@ -987,15 +1016,19 @@ export async function prepareEvmSourceAuthorizationReview(params: {
   requireBalance?: boolean;
   walletProvider?: "metamask" | "okx";
   walletProviderKey?: string;
+  expectedAccount?: string;
 }): Promise<EvmSourceAuthorizationReview> {
   const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
-  // EIP-6963 announcements are not guaranteed to remain in memory after a
-  // page reload. Re-request them before resolving a persisted provider key so
-  // recovery never falls through to a different injected wallet.
-  await requestEip6963Providers();
-  const selection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+  const selection = await resolveInjectedProvider(
+    params.walletProvider,
+    true,
+    params.walletProviderKey,
+    params.expectedAccount,
+  );
   const provider = selection.provider;
-  const payerAddress = await requestEvmAccount(provider);
+  const payerAddress = params.expectedAccount
+    ? await requestReviewedEvmAccount(provider, params.expectedAccount)
+    : await requestEvmAccount(provider);
   const currentChain = await provider.request({ method: "eth_chainId" });
   let currentChainId: number | null = null;
   try {
@@ -1047,6 +1080,7 @@ export async function prepareEvmProviderBinding(params: {
   chain: CctpEvmChain;
   walletProvider?: "metamask" | "okx";
   walletProviderKey?: string;
+  expectedAccount?: string;
 }): Promise<EvmSourceReview> {
   const captured = await prepareEvmSourceAuthorizationReview({
     sourceChain: params.chain,
@@ -1055,6 +1089,7 @@ export async function prepareEvmProviderBinding(params: {
     requireBalance: false,
     walletProvider: params.walletProvider,
     walletProviderKey: params.walletProviderKey,
+    expectedAccount: params.expectedAccount,
   });
   return captured.review;
 }
@@ -1082,7 +1117,12 @@ export async function validateReviewedEvmSource(params: {
   onBalanceValidated?: (check: EvmSourceBalanceCheck) => void;
 }): Promise<EvmSourceBalanceCheck> {
   const route = CCTP_EVM_TESTNET_ROUTES[params.sourceChain];
-  const runtimeSelection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+  const runtimeSelection = await resolveInjectedProvider(
+    params.walletProvider,
+    true,
+    params.walletProviderKey,
+    params.reviewedSource.payerAddress,
+  );
   const providerComparison = compareEvmProviders(params.reviewedSource, runtimeSelection);
   params.onProviderCheck?.(providerComparison);
   if (!providerComparison.stableIdentityEqual || !providerComparison.brandEqual) {
@@ -1870,7 +1910,12 @@ export async function executeStandardEvmPayment(params: {
   let provider: Eip1193Provider;
   let providerComparison: EvmProviderComparison | undefined;
   if (params.reviewedSource) {
-    const runtimeSelection = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+    const runtimeSelection = await resolveInjectedProvider(
+      params.walletProvider,
+      true,
+      params.walletProviderKey,
+      params.reviewedSource.payerAddress,
+    );
     providerComparison = compareEvmProviders(params.reviewedSource, runtimeSelection);
     if (!providerComparison.stableIdentityEqual || !providerComparison.brandEqual) {
       throw new Error("The wallet provider changed after review; review the payment again; no transfer was submitted.");
@@ -1880,7 +1925,7 @@ export async function executeStandardEvmPayment(params: {
       throw new Error("The reviewed wallet network or USDC contract changed; review the payment again; no transfer was submitted.");
     }
   } else {
-    provider = getInjectedProvider(params.walletProvider, params.walletProviderKey);
+    provider = await getInjectedProviderAsync(params.walletProvider, params.walletProviderKey);
   }
   const from = params.reviewedSource
     ? await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress)
@@ -2011,15 +2056,20 @@ export async function executeStandardEvmCctp(params: {
 
   if (!sourceTxHash) {
     const selection = params.reviewedSource
-      ? (() => {
-          const runtime = discoverInjectedProvider(params.walletProvider, true, params.walletProviderKey);
+      ? await (async () => {
+          const runtime = await resolveInjectedProvider(
+            params.walletProvider,
+            true,
+            params.walletProviderKey,
+            params.reviewedSource!.payerAddress,
+          );
           const comparison = compareEvmProviders(params.reviewedSource!, runtime);
           if (!comparison.stableIdentityEqual || !comparison.brandEqual) {
             throw new Error("The wallet provider changed after review; review the payment again; no CCTP burn was submitted.");
           }
           return { provider: params.reviewedSource!.provider, comparison };
         })()
-      : { provider: getInjectedProvider(params.walletProvider, params.walletProviderKey), comparison: undefined };
+      : { provider: await getInjectedProviderAsync(params.walletProvider, params.walletProviderKey), comparison: undefined };
     const provider = selection.provider;
     if (params.reviewedSource && (
       params.reviewedSource.chainId !== sourceRoute.chainId ||
@@ -2311,6 +2361,7 @@ export async function executeEvmToConfidentialVault(params: {
   runtime?: ConfidentialRuntime;
   stellarRecipient?: string;
   walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
   resumeSourceTxHash?: string;
   resumeStellarMintTxHash?: string;
   onStep?: (step: string) => void;
@@ -2358,7 +2409,12 @@ export async function executeEvmToConfidentialVault(params: {
   if (!sourceTxHash) {
     let provider: Eip1193Provider;
     if (params.reviewedSource) {
-      const runtimeSelection = discoverInjectedProvider(params.walletProvider, true);
+      const runtimeSelection = await resolveInjectedProvider(
+        params.walletProvider,
+        true,
+        params.walletProviderKey,
+        params.reviewedSource.payerAddress,
+      );
       providerComparison = compareEvmProviders(params.reviewedSource, runtimeSelection);
       params.onProviderCheck?.(providerComparison);
       if (!providerComparison.stableIdentityEqual || !providerComparison.brandEqual) {
@@ -2372,7 +2428,7 @@ export async function executeEvmToConfidentialVault(params: {
         throw new Error("The reviewed USDC contract does not match the selected source route; recalculate and explicitly review the payment again; no approval or burn was submitted.");
       }
     } else {
-      provider = getInjectedProvider(params.walletProvider);
+      provider = await getInjectedProviderAsync(params.walletProvider, params.walletProviderKey);
     }
     const from = params.reviewedSource
       ? await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress)

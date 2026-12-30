@@ -148,3 +148,54 @@ export function selectDiscoveredEvmProvider(
   }
   return providers[0] || null;
 }
+
+/**
+ * Resolve a persisted provider binding after a page reload.
+ *
+ * EIP-6963 UUIDs are normally stable, but an extension can expose the same
+ * wallet through a newly-created provider object or a different discovery
+ * path after refresh.  A stale key is never enough to select another wallet.
+ * The only repair allowed here is an explicit same-brand provider that
+ * independently reports the already-bound account through eth_accounts.
+ */
+export async function resolveDiscoveredEvmProvider(
+  preferred?: "metamask" | "okx",
+  preferredKey?: string,
+  requirePreferred = false,
+  expectedAccount?: string,
+  candidates?: DiscoveredEvmProvider[],
+): Promise<DiscoveredEvmProvider | null> {
+  const providers = candidates || listDiscoveredEvmProviders();
+  if (!preferredKey) return selectDiscoveredEvmProvider(preferred, undefined, requirePreferred, providers);
+
+  const exact = providers.find((item) => item.key === preferredKey);
+  if (exact) return exact;
+
+  // A stale persisted key may be repaired only when the session already
+  // identifies both the intended wallet brand and the expected EVM account.
+  // Account matching alone is insufficient because multiple extensions can
+  // expose the same account, and brand matching alone is insufficient because
+  // an extension can expose multiple accounts.
+  if (!preferred || !/^0x[0-9a-f]{40}$/i.test(expectedAccount || "")) return null;
+  const normalizedAccount = expectedAccount!.toLowerCase();
+  const sameBrand = providers.filter((item) => item.brand === preferred);
+  const matches: DiscoveredEvmProvider[] = [];
+  for (const item of sameBrand) {
+    try {
+      const accounts = await item.provider.request({ method: "eth_accounts" });
+      if (Array.isArray(accounts) && accounts.some(
+        (account) => typeof account === "string" && account.toLowerCase() === normalizedAccount,
+      )) {
+        matches.push(item);
+      }
+    } catch {
+      // An unavailable provider is not a valid repair candidate.
+    }
+  }
+  if (matches.length === 0) return null;
+
+  // Multiple same-brand wrappers can legitimately point at the same wallet.
+  // Prefer the explicit EIP-6963 announcement, but never cross the brand or
+  // account boundary to make the review succeed.
+  return matches.find((item) => item.discoveryPath === "eip6963:announceProvider") || matches[0];
+}

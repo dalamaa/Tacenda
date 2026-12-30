@@ -2,7 +2,7 @@ export interface EvmGasProvider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
 }
 
-export type EvmGasChain = "base" | "arbitrum";
+export type EvmGasChain = "eth-sepolia" | "base" | "arbitrum";
 export type EvmGasReadiness = "ready" | "insufficient" | "unknown";
 
 export interface EvmGasLeg {
@@ -56,8 +56,21 @@ export interface EvmGasPreflightResult {
 }
 
 export const EVM_GAS_RESERVE_BUFFER_BPS = 12_000;
+export const EVM_GAS_PREFLIGHT_TIMEOUT_MS = 12_000;
+
+export class GasPreflightCancelledError extends Error {
+  constructor() {
+    super("The native gas check was superseded before it completed.");
+    this.name = "GasPreflightCancelledError";
+  }
+}
+
+export function isGasPreflightCancellation(error: unknown): error is GasPreflightCancelledError {
+  return error instanceof GasPreflightCancelledError;
+}
 
 const CHAIN_LABELS: Record<EvmGasChain, string> = {
+  "eth-sepolia": "Ethereum Sepolia",
   base: "Base Sepolia",
   arbitrum: "Arbitrum Sepolia",
 };
@@ -178,10 +191,18 @@ async function requestRead(
   leg: EvmGasLeg,
   method: string,
   params: unknown[],
+  parentSignal?: AbortSignal,
 ): Promise<unknown> {
   if (!leg.rpcUrl) return leg.provider.request({ method, params });
+  if (parentSignal?.aborted) throw new GasPreflightCancelledError();
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 7_000);
+  let timedOut = false;
+  const abortFromParent = () => controller.abort();
+  parentSignal?.addEventListener("abort", abortFromParent, { once: true });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, EVM_GAS_PREFLIGHT_TIMEOUT_MS);
   try {
     const response = await fetch(leg.rpcUrl, {
       method: "POST",
@@ -195,8 +216,15 @@ async function requestRead(
     if (payload.error) throw new Error(`${leg.label} RPC ${method} failed: ${payload.error.message || "unknown error"}.`);
     if (payload.result === undefined || payload.result === null) throw new Error(`${leg.label} RPC ${method} returned no result.`);
     return payload.result;
+  } catch (error) {
+    if (parentSignal?.aborted) throw new GasPreflightCancelledError();
+    if (timedOut || controller.signal.aborted) {
+      throw new Error(`${leg.label} gas check timed out. Try the gas check again; no transaction was submitted.`);
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
+    parentSignal?.removeEventListener("abort", abortFromParent);
   }
 }
 
@@ -204,14 +232,15 @@ async function estimateBaseL1DataFee(
   leg: EvmGasLeg,
   gasLimit: bigint,
   gasPriceWei: bigint,
+  signal?: AbortSignal,
 ): Promise<bigint> {
   const nonce = parseRpcQuantity(
-    await requestRead(leg, "eth_getTransactionCount", [leg.from, "pending"]),
+    await requestRead(leg, "eth_getTransactionCount", [leg.from, "pending"], signal),
     `${leg.label} transaction nonce`,
   );
   const transaction = serializeBaseL1OracleTransaction(leg, gasLimit, gasPriceWei, nonce);
   return parseRpcQuantity(
-    await requestRead(leg, "eth_call", [{ to: BASE_GAS_PRICE_ORACLE, data: encodeGetL1FeeCall(transaction) }, "latest"]),
+    await requestRead(leg, "eth_call", [{ to: BASE_GAS_PRICE_ORACLE, data: encodeGetL1FeeCall(transaction) }, "latest"], signal),
     `${leg.label} Base L1 data fee`,
   );
 }
@@ -248,6 +277,7 @@ function resultStatus(chains: EvmGasChainQuote[]): EvmGasReadiness {
 export async function preflightEvmGas(
   legs: readonly EvmGasLeg[],
   bufferBps = EVM_GAS_RESERVE_BUFFER_BPS,
+  signal?: AbortSignal,
 ): Promise<EvmGasPreflightResult> {
   if (!Number.isInteger(bufferBps) || bufferBps < 10_000 || bufferBps > 50_000) {
     throw new Error("The native gas reserve buffer is invalid.");
@@ -269,9 +299,10 @@ export async function preflightEvmGas(
   const errors: string[] = [];
   for (const [chain, chainLegs] of grouped) {
     try {
+      if (signal?.aborted) throw new GasPreflightCancelledError();
       const [balanceRaw, gasPriceRaw] = await Promise.all([
-        requestRead(chainLegs[0], "eth_getBalance", [chainLegs[0].from, "latest"]),
-        requestRead(chainLegs[0], "eth_gasPrice", []),
+        requestRead(chainLegs[0], "eth_getBalance", [chainLegs[0].from, "latest"], signal),
+        requestRead(chainLegs[0], "eth_gasPrice", [], signal),
       ]);
       const nativeBalanceWei = parseRpcQuantity(balanceRaw, `${CHAIN_LABELS[chain]} native balance`);
       const gasPriceWei = parseRpcQuantity(gasPriceRaw, `${CHAIN_LABELS[chain]} gas price`);
@@ -280,13 +311,13 @@ export async function preflightEvmGas(
       const legQuotes: EvmGasLegQuote[] = [];
       for (const leg of chainLegs) {
         const gasLimit = parseRpcQuantity(
-          await requestRead(leg, "eth_estimateGas", [{ from: leg.from, to: leg.to, data: leg.data, value: "0x0" }]),
+          await requestRead(leg, "eth_estimateGas", [{ from: leg.from, to: leg.to, data: leg.data, value: "0x0" }], signal),
           `${leg.label} gas estimate`,
         );
         if (gasLimit <= 0n) throw new Error(`${leg.label} returned a zero gas estimate.`);
         const executionCostWei = gasLimit * gasPriceWei;
         const l1DataFeeWei = chain === "base"
-          ? await estimateBaseL1DataFee(leg, gasLimit, gasPriceWei)
+          ? await estimateBaseL1DataFee(leg, gasLimit, gasPriceWei, signal)
           : 0n;
         const quote: EvmGasLegQuote = {
           id: leg.id,
@@ -317,6 +348,7 @@ export async function preflightEvmGas(
         legs: legQuotes,
       });
     } catch (error) {
+      if (isGasPreflightCancellation(error)) throw error;
       const reason = error instanceof Error ? error.message : `${CHAIN_LABELS[chain]} gas preflight failed.`;
       errors.push(reason);
       chains.push(unknownChainQuote(chain, reason));
@@ -344,7 +376,7 @@ export function formatNativeWei(value: bigint, decimals = 6): string {
 export function assertEvmGasSufficient(result: EvmGasPreflightResult, context: string): void {
   if (result.status === "ready") return;
   if (result.status === "unknown") {
-    throw new Error(`${context}: native Testnet gas readiness is unknown. ${result.errors.join("; ")} No transaction was submitted.`);
+    throw new Error(`${context}: We couldn't verify network gas right now. Try the gas check again; no transaction was submitted.`);
   }
   const insufficient = result.chains
     .filter((chain) => chain.readiness === "insufficient")
