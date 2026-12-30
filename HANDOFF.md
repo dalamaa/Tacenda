@@ -1,8 +1,85 @@
 # Tacenda handoff
 
-Checkpoint: 2026-12-29
+Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
+
+## Multi-Network Gas Station — BNB route proof — 2026-12-30
+
+Status: **PARTIAL — BNB protocol feasibility and local deployment preparation
+pass; route execution is funding-blocked before broadcast**.
+
+Read [`docs/GAS_STATION_BNB_ROUTE_PROOF.md`](docs/GAS_STATION_BNB_ROUTE_PROOF.md)
+before continuing. BNB Testnet is EID `40102` / chain ID `97`; Endpoint V2
+reports support for Stellar EID `40600`. The read-only default path is one
+required LayerZero Labs DVN, receive confirmations `1`, send confirmations `5`,
+and Executor native cap `0.01 BNB`. Base’s `isSupportedEid(40600) = false`
+result is confirmed as an endpoint/library limitation, not a missing Tacenda
+default. Solana has transport metadata but no proven direct native-SOL refill
+program/account route.
+
+The existing `GasStationReceiver.sol` remains unchanged and is suitable for a
+separate BNB deployment: payable `lzReceive`, trusted peer, exact native value,
+GUID consumption, atomic recipient forwarding and no nativeDrop/prefunded
+liquidity. The local read-only probe is
+[`bnb-route-readiness.mjs`](poc/layerzero-gas-station/scripts/bnb-route-readiness.mjs)
+and reports a receiver creation estimate of `1,282,361` gas / `0.0001282361`
+tBNB at the observed Testnet gas price, plus native/WBNB transfer and approval
+estimates (`21,225` / `34,565` / `46,145` gas). Run it with
+`npm run readiness:bnb --prefix poc/layerzero-gas-station`.
+
+The official online faucet requires `0.002 BNB` on BSC Mainnet, and the
+official Discord/Telegram alternatives require external social authentication.
+Neither path was attempted. The BNB deployer and fresh destination both had
+zero native balance, so the authorized deployment stopped before any faucet
+claim, signing, peer write or live refill. No complete source quote was
+approved: the BNB quote correctly returned source error `#2001` while the BNB
+peer was absent. The route remains **PARTIAL / NOT CUSTOMER-VERIFIED**.
+
+Local evidence is green: EVM compile, Forge receiver tests **7/7**, and
+state-aware preflight tests **21/21**. The probe has no signer, wallet-file,
+configuration-write or broadcast path. Arbitrum remains the only executable
+route; do not enable BNB in the product route registry until deployment,
+peer/options readback, fresh quote/simulation and the authorized exact-once
+delivery proof are complete. Do not modify the existing Arbitrum peer.
+
+No deployment, peer update, wallet authorization, broadcast, faucet claim or
+browser-storage change occurred in this checkpoint. The existing Arbitrum peer
+and enforced option read back unchanged; BNB remains disabled in the registry.
+
+## Multi-Network Gas Station feasibility — 2026-12-29
+
+Status: **PARTIAL — evidence matrix and local fail-closed route selector
+implemented; Arbitrum remains the only executable route**.
+
+Continue from HEAD `fe45086` and preserve the dirty worktree. The read-only
+matrix is in [`docs/GAS_STATION_MULTI_NETWORK_FEASIBILITY.md`](docs/GAS_STATION_MULTI_NETWORK_FEASIBILITY.md).
+BNB Chain Testnet is promising but has no Stellar source peer or destination
+receiver. Solana Devnet has LayerZero programs but needs a separate program and
+account/PDA adapter. Base Sepolia is blocked by the current endpoint
+`isSupportedEid(40600)` check. Ethereum is unproven; Tron and Polygon Amoy are
+deferred.
+
+`frontend/src/lib/gasStationRoutes.ts` is the typed capability boundary. Only
+Arbitrum has `executable: true`; the Gas Station selector disables all other
+routes and invalidates quotes when the selection changes. The existing
+Arbitrum `gasStation.ts` adapter, exact-value receiver assumptions, fresh quote
+binding, reserve/TTL checks, delivery reconciliation and no-resend behavior are
+preserved. Do not add a generic cross-chain adapter that hides Solana or TVM
+security differences.
+
+The current source-peer map has only EID `40231`. A current read-only Arbitrum
+quote attempt returned Soroban `#1114`; treat that as an operational blocker or
+unknown for a new run, while retaining the historical exact-once evidence. No
+new route has current quote economics. No deployment, peer config change,
+wallet prompt, broadcast or financial transaction occurred.
+
+Focused route/UI tests are **4/4**, existing Gas Station **6/6**, gas preflight
+**6/6**, TypeScript, production build and `git diff --check` pass. The single
+server is being restored at `http://localhost:3001`; rendered selector/focus
+inspection remains pending because no browser session was inspected. Do not
+deploy or configure BNB/Solana until the user explicitly authorizes the
+route-specific proof sequence.
 
 ## Final Receive state isolation and refresh corrections — 2026-12-29
 

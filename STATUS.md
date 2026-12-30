@@ -1,10 +1,91 @@
 # Tacenda project status
 
-Checkpoint date: 2026-12-29
+Checkpoint date: 2026-12-30
 Branch: `milestone-receive-privately`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
+
+## Multi-Network Gas Station — BNB route proof — 2026-12-30
+
+Status: **PARTIAL — BNB protocol feasibility and local deployment preparation
+verified; deployment was blocked before broadcast by the permitted funding
+path**.
+
+The BNB-specific proof is in
+[`docs/GAS_STATION_BNB_ROUTE_PROOF.md`](docs/GAS_STATION_BNB_ROUTE_PROOF.md).
+BNB Smart Chain Testnet is chain ID `97`, LayerZero EID `40102`, and reports
+Stellar Testnet EID `40600` as supported on Endpoint V2
+`0x6edce65403992e310a62460808c4b910d972f10f`. Its default send/receive
+libraries, one-required-DVN configuration, Executor and `0.01 BNB` native cap
+were read through the public Testnet RPC. This establishes protocol feasibility,
+not a Tacenda route receipt.
+
+The existing payable `GasStationReceiver` is reusable without Solidity logic
+changes. It preserves trusted-peer validation, exact `msg.value` binding,
+GUID replay protection, atomic forwarding and no prefunded liquidity. The new
+read-only [`bnb-route-readiness.mjs`](poc/layerzero-gas-station/scripts/bnb-route-readiness.mjs)
+probe estimated receiver deployment at `1,282,361` gas and `0.0001282361`
+tBNB at the observed `0.1 gwei`; it also measured native transfer `21,225`
+gas, representative WBNB transfer `34,565` gas and approval `46,145` gas.
+The proposed Testnet-only BNB presets are `0.000005`, `0.00001` and
+`0.00002` BNB. These are not mainnet economics. No Arbitrum peer or receiver
+was changed; read-only source verification returned the existing Arbitrum peer
+and enforced option and no BNB peer.
+
+The official BNB online faucet requires `0.002 BNB` on BSC Mainnet before
+issuing tBNB; the official Discord/Telegram alternatives require external
+social authentication. Neither path was attempted. The BNB deployer and
+fresh recipient both had `0 wei`, so no faucet claim, deployment, peer write,
+wallet authorization or live refill was broadcast. The BNB route therefore
+remains disabled and customer-acceptance status is **NOT VERIFIED**.
+
+Focused verification: EVM compile pass, receiver Forge suite **7/7**, and
+state-aware preflight suite **21/21**. The BNB readiness probe is
+`PROTOCOL_READY_ONLY`; receiver deployment, Stellar/BNB peers, fresh quote,
+exact-value receipt and duplicate-delivery proof remain outstanding. BNB
+Testnet faucet availability is documented as free but rate-limited; no faucet
+claim or wallet authorization was made.
+
+Base is now **BLOCKED** precisely: Base Endpoint V2 (`eid() = 40245`) returned
+`isSupportedEid(40600) = false`, both Stellar defaults were zero, Base’s own
+registered libraries support `40245` but not `40600`, and BNB libraries are not
+registered on that endpoint. Solana native SOL is **PARTIAL for transport but
+blocked for a Tacenda refill route** because no direct native recipient
+program/account/replay path was proven; no Solana subsystem was added.
+
+## Multi-Network Gas Station feasibility — 2026-12-29
+
+Status: **PARTIAL — read-only investigation complete; local route registry and
+fail-closed selector implemented; no new route is executable**.
+
+The latest HEAD is `fe45086` (`feat: checkpoint Ethereum and Receive
+workflows`), with the existing dirty worktree preserved. Arbitrum Sepolia
+remains the only configured/experimentally verified Gas Station route. BNB
+Chain Testnet is the first promising candidate; Solana is a separate promising
+program/account investigation; Base is currently blocked because the read-only
+LayerZero endpoint check returned `isSupportedEid(40600) = false`. Ethereum is
+unproven, while Tron and Polygon Amoy are deferred.
+
+`frontend/src/lib/gasStationRoutes.ts` records route-specific EIDs, address
+kinds, native assets, evidence labels and blockers. `GasStationPanel` exposes
+the routes as a compact selector, disables every unverified route, clears stale
+quotes on selection changes and keeps active receipts locked to their route.
+The existing Arbitrum adapter still asserts its configured capability and was
+not generalized across EVM, Solana or TVM.
+
+The read-only source-peer map contains only Arbitrum EID `40231`. BNB reports
+LayerZero support for the Stellar EID but has no Tacenda peer or receiver;
+Base reports no support; Solana programs exist but no Tacenda Solana adapter or
+recipient-account proof exists. A current read-only Arbitrum quote attempt
+failed with Soroban error `#1114`; the historical exact-once Arbitrum evidence
+is retained and no fresh quote or economics claim is made. Full matrix and
+sources: [`docs/GAS_STATION_MULTI_NETWORK_FEASIBILITY.md`](docs/GAS_STATION_MULTI_NETWORK_FEASIBILITY.md).
+
+No deployment, peer update, wallet authorization, broadcast or financial
+transaction occurred. The focused route matrix is **4/4**, existing Gas Station
+regression **6/6**, gas preflight **6/6**, TypeScript, production build and
+`git diff --check` pass. Browser rendering remains pending.
 
 ## Final Receive state isolation and refresh corrections — 2026-12-29
 
