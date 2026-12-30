@@ -119,6 +119,8 @@ export interface PocketSource {
   balanceUsdc: number;
   balanceUnits?: string;
   assetBalance?: number;
+  /** False means the source is visible but its balance is not verified yet. */
+  balanceKnown?: boolean;
   selected: boolean;
   pullAmountUsdc: number;
 }

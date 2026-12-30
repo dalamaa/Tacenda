@@ -492,6 +492,7 @@ export function loadGasStationState(): GasStationState {
 export function saveGasStationState(state: GasStationState): void {
   if (typeof window === "undefined") return;
   window.localStorage.setItem(GAS_STATION_STORAGE_KEY, JSON.stringify(state));
+  window.dispatchEvent(new Event("tacenda:activity-changed"));
 }
 
 export function persistGasStationReceipt(receipt: GasStationReceipt): GasStationState {

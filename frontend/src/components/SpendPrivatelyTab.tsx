@@ -7,7 +7,6 @@ import {
   ChevronDown,
   CircleCheck,
   ExternalLink,
-  Info,
   Layers,
   ShieldAlert,
   ShieldCheck,
@@ -86,6 +85,7 @@ import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
 import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 import { buildExecutedSourceRows } from "@/lib/paymentReceiptAccounting";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
+import { ConnectedWalletAssets } from "@/components/ConnectedWalletAssets";
 import {
   buildAdaptiveDustSweepPlan,
   DustSweepPreferences,
@@ -103,6 +103,10 @@ interface SpendPrivatelyTabProps {
   onOpenWalletPicker: () => void;
   onOpenVault: () => void;
   onOpenGasStation?: (requiredGasWei?: string) => void;
+  onSwitchWallet?: () => void;
+  onDisconnectWallet?: () => void;
+  hasSessionDeductions?: boolean;
+  onResetDemoDeductions?: () => void;
   networkMode: NetworkMode;
   onRefreshPortfolio?: () => Promise<void>;
   newPaymentRequest?: number;
@@ -267,6 +271,7 @@ function persistActivePayment(value: ActivePaymentState | null): void {
   if (typeof window === "undefined") return;
   if (!value) window.localStorage.removeItem(ACTIVE_PAYMENT_STORAGE_KEY);
   else window.localStorage.setItem(ACTIVE_PAYMENT_STORAGE_KEY, JSON.stringify(value));
+  window.dispatchEvent(new Event("tacenda:activity-changed"));
 }
 
 interface PaymentDraft {
@@ -292,6 +297,14 @@ function loadPaymentDraft(): PaymentDraft | null {
       typeof value.merchantAddress !== "string" ||
       typeof value.checkoutAmount !== "string" ||
       !Array.isArray(value.disabledSourceIds)
+    ) return null;
+    // Older builds persisted the default 0.10 amount even when the customer
+    // had not entered a draft. Do not resurrect that historical empty state.
+    if (
+      !value.merchantAddress.trim() &&
+      value.checkoutAmount === "0.10" &&
+      value.dialogMode === null &&
+      value.disabledSourceIds.length === 0
     ) return null;
     return {
       version: 1,
@@ -381,6 +394,7 @@ function archiveCompletedPayment(value: ActivePaymentState): boolean {
     const history = loadCompletedPaymentHistory();
     if (history.some((item) => paymentHistoryKey(item) === paymentHistoryKey(value))) return true;
     window.localStorage.setItem(COMPLETED_PAYMENT_HISTORY_STORAGE_KEY, JSON.stringify([...history, value]));
+    window.dispatchEvent(new Event("tacenda:activity-changed"));
     return true;
   } catch {
     // The active record remains authoritative if the optional archive cannot be written.
@@ -399,6 +413,7 @@ function archiveCancelledPayment(value: ActivePaymentState): boolean {
       ...existing,
       { ...value, pausedAt: value.pausedAt || Date.now() },
     ]));
+    window.dispatchEvent(new Event("tacenda:activity-changed"));
     return true;
   } catch {
     return false;
@@ -603,6 +618,10 @@ export function SpendPrivatelyTab({
   onOpenWalletPicker,
   onOpenVault,
   onOpenGasStation,
+  onSwitchWallet,
+  onDisconnectWallet,
+  hasSessionDeductions,
+  onResetDemoDeductions,
   networkMode,
   onRefreshPortfolio,
   newPaymentRequest = 0,
@@ -613,7 +632,7 @@ export function SpendPrivatelyTab({
   const [destinationChain, setDestinationChain] = useState<DestinationChain>("base");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("private");
   const [merchantAddress, setMerchantAddress] = useState("");
-  const [checkoutAmount, setCheckoutAmount] = useState("0.10");
+  const [checkoutAmount, setCheckoutAmount] = useState("");
   const [dustPreferences, setDustPreferences] = useState<DustSweepPreferences>({
     fundingPriority: "smallest",
     utilizationPercent: 100,
@@ -687,14 +706,34 @@ export function SpendPrivatelyTab({
     if (existing?.completedAt) {
       archiveCompletedPayment(existing);
       setPaymentHistory(loadCompletedPaymentHistory());
-      setActivePayment(existing);
-      setReceipts(existing.completedReceipts || []);
     } else if (existing) {
       setActivePayment(existing);
       setReceipts(existing.completedReceipts || []);
       setPayStep(existing.progress?.label || "An existing payment is ready to resume.");
     }
   }, []);
+
+  useEffect(() => {
+    if (!activePayment?.completedAt) return;
+    // Completed receipts belong to Activity. Keep the persisted record there,
+    // but return Pay to a clean composer in the same session.
+    setActivePayment(null);
+    setReceipts([]);
+    setPayStep(null);
+    setPayError(null);
+    setDialogMode(null);
+    setReviewedPlanFingerprint(null);
+    setAuthorizationReview({});
+    sourceReviewsRef.current = {};
+    setDestinationAuthorizationReview(null);
+    destinationReviewRef.current = null;
+    setDestinationChain("base");
+    setPaymentMethod("private");
+    setMerchantAddress("");
+    setCheckoutAmount("");
+    setDisabledSourceIds([]);
+    persistPaymentDraft(null);
+  }, [activePayment?.completedAt]);
 
   useEffect(() => {
     if (dialogMode) preparationDialogRef.current?.focus();
@@ -883,6 +922,16 @@ export function SpendPrivatelyTab({
 
   useEffect(() => {
     if (!draftReady || activePayment) return;
+    const hasIntentionalDraft = Boolean(
+      merchantAddress.trim() ||
+      checkoutAmount.trim() ||
+      dialogMode ||
+      disabledSourceIds.length > 0,
+    );
+    if (!hasIntentionalDraft) {
+      persistPaymentDraft(null);
+      return;
+    }
     persistPaymentDraft({
       version: 1,
       destinationChain,
@@ -898,7 +947,7 @@ export function SpendPrivatelyTab({
   const scannedPockets: PocketSource[] = useMemo(() => {
     const sources: PocketSource[] = [];
     const add = (source: PocketSource) => {
-      if (source.balanceUsdc > 0) sources.push(source);
+      if (source.balanceUsdc > 0 || source.id === "stellar-vault") sources.push(source);
     };
 
     if (session.isSampleWallet) {
@@ -911,11 +960,20 @@ export function SpendPrivatelyTab({
       }
     }
 
-    if (vaultBalanceUsdc > 0) {
-      add({ id: "stellar-vault", chainId: "stellar", symbol: "USDC", label: "Stellar confidential vault", chain: "Private settlement", balanceUsdc: vaultBalanceUsdc, assetBalance: vaultBalanceUsdc, selected: true, pullAmountUsdc: 0 });
-    }
+    add({
+      id: "stellar-vault",
+      chainId: "stellar",
+      symbol: "USDC",
+      label: "Private Vault",
+      chain: "Private settlement",
+      balanceUsdc: privateVaultReady ? vaultBalanceUsdc : 0,
+      assetBalance: privateVaultReady ? vaultBalanceUsdc : undefined,
+      balanceKnown: privateVaultReady,
+      selected: privateVaultReady,
+      pullAmountUsdc: 0,
+    });
     return sources;
-  }, [session.balances, session.discoveredAssets, session.isSampleWallet, vaultBalanceUsdc]);
+  }, [privateVaultReady, session.balances, session.discoveredAssets, session.isSampleWallet, vaultBalanceUsdc]);
 
   const targetUnits = units6(checkoutAmount);
   const validTargetUnits = targetUnits !== null && targetUnits > 0n ? targetUnits : null;
@@ -1020,6 +1078,7 @@ export function SpendPrivatelyTab({
   const dustSweepResult = useMemo(() => {
     const eligibleSources = filterGasEligibleSources(scannedPockets, gasEligibility)
       .filter((source) => paymentMethod === "private" || source.chainId !== "stellar")
+      .filter((source) => source.balanceKnown !== false)
       .filter((source) => !disabledSourceIds.includes(source.id))
       .map((source) => ({
         ...source,
@@ -2118,7 +2177,7 @@ export function SpendPrivatelyTab({
     setDestinationChain("base");
     setPaymentMethod("private");
     setMerchantAddress("");
-    setCheckoutAmount("0.10");
+    setCheckoutAmount("");
     setDisabledSourceIds([]);
     persistPaymentDraft(null);
   };
@@ -2132,7 +2191,6 @@ export function SpendPrivatelyTab({
   const activeProgress = activePayment?.progress;
   const unresolvedPayment = Boolean(activePayment && !activePayment.completedAt);
   const completedPayment = activePayment?.completedAt ? activePayment : null;
-  const historyWithoutCurrent = paymentHistory.filter((item) => !completedPayment || paymentHistoryKey(item) !== paymentHistoryKey(completedPayment));
   const identityIntegrityReady = backupIntegrityVerified || hasCurrentSppSetup();
   const preparationComplete = privateVaultReady && (!sppEnabled || (!sppSetupNeeded && identityIntegrityReady));
   const currentExternalSource = activePayment?.pendingStandardCctp?.sourceChain === "base" || activePayment?.pendingStandardCctp?.sourceChain === "arbitrum"
@@ -2252,7 +2310,7 @@ export function SpendPrivatelyTab({
     setDestinationChain("base");
     setPaymentMethod("private");
     setMerchantAddress("");
-    setCheckoutAmount("0.10");
+    setCheckoutAmount("");
     setDisabledSourceIds([]);
     persistPaymentDraft(null);
   };
@@ -2368,7 +2426,7 @@ export function SpendPrivatelyTab({
       )}
 
       <div className="grid gap-4 lg:grid-cols-12">
-        <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment || completedPayment ? "hidden" : "space-y-3 rounded-xl border border-sky-500/25 bg-[#111318] p-4"} lg:col-span-7`}>
+        <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment ? "hidden" : "space-y-3 rounded-xl border border-sky-500/25 bg-[#111318] p-4"} lg:col-span-7`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div><div className="text-[11px] font-medium text-sky-300">Pay</div><h2 className="mt-1 text-lg font-semibold text-white">Pay a merchant from your real balances</h2><p className="mt-1 text-xs leading-5 text-slate-400">Choose how the payment is delivered, then review the exact route before authorization.</p></div>
             {!session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
@@ -2376,29 +2434,31 @@ export function SpendPrivatelyTab({
 
           {session.evmAddress && <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2 text-[11px] text-slate-400"><div className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 font-medium text-slate-300"><Wallet className="h-3.5 w-3.5 text-sky-400" />External funding wallet <span className="text-slate-500">(EVM)</span></span><button type="button" onClick={() => void copyFundingWallet()} className="min-h-[30px] rounded-md border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-200 transition-colors hover:bg-white/[0.05]">{walletCopied ? "Copied" : "Copy full address"}</button></div><div className="mt-1 font-mono text-slate-200" title={session.evmAddress}>{shortAddress(session.evmAddress)}</div><p className="mt-1 text-[10px] text-slate-500">This is the connected EVM funding wallet. It is separate from the app-managed Stellar funding and payout identities.</p><details className="mt-1"><summary className="cursor-pointer text-[10px] text-sky-300">Inspect full address</summary><code className="mt-1 block break-all rounded bg-[#111318] p-2 font-mono text-[10px] text-slate-300">{session.evmAddress}</code></details></div>}
 
-          <fieldset className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><legend className="px-1 text-[11px] font-medium text-slate-300">Payment method</legend><div className="grid gap-2 sm:grid-cols-2"><button type="button" aria-pressed={paymentMethod === "private"} onClick={() => setPaymentMethod("private")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "private" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Private</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Use the existing Vault and SPP route. Supports fragmented Base + Arbitrum funding.</span></button><button type="button" aria-pressed={paymentMethod === "standard"} onClick={() => setPaymentMethod("standard")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "standard" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Standard</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Combine selected Base and Arbitrum balances, consolidate on the destination network, then send one exact transfer.</span></button></div>{paymentMethod === "standard" && <p className="mt-2 text-[10px] leading-4 text-slate-500">Standard mode does not use the private Vault. Off-network sources use existing CCTP routes and mint to the connected wallet before the final merchant transfer. Network gas is paid by the wallet.</p>}</fieldset>
+          <fieldset className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><legend className="px-1 text-[11px] font-medium text-slate-300">Settlement mode</legend><div className="grid gap-2 sm:grid-cols-2"><button type="button" aria-pressed={paymentMethod === "private"} onClick={() => setPaymentMethod("private")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "private" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Private</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Pay without directly exposing your primary wallet to the recipient.</span></button><button type="button" aria-pressed={paymentMethod === "standard"} onClick={() => setPaymentMethod("standard")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "standard" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Standard</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Make a regular payment without added privacy protection.</span></button></div>{paymentMethod === "standard" && <p className="mt-2 text-[10px] leading-4 text-slate-500">Standard mode uses supported external wallet balances and pays network gas separately.</p>}</fieldset>
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div><label htmlFor="merchant-destination" className="mb-1.5 block text-[11px] font-medium text-slate-400">Destination network</label><select id="merchant-destination" value={destinationChain} onChange={(event) => setDestinationChain(event.target.value as DestinationChain)} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-xs font-medium text-white outline-none focus:border-sky-500/60">{DESTINATIONS.map((chain) => <option key={chain} value={chain}>{CCTP_EVM_TESTNET_ROUTES[chain].label}</option>)}</select></div>
-            <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient amount (USDC)</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
-            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient wallet address</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder="0x…" className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
+            <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient amount (USDC)</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} placeholder="0.00" aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
+            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient wallet address</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder={`${destinationChain === "base" ? "Base Sepolia" : "Arbitrum Sepolia"} recipient 0x…`} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
           </div>
 
           <section className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[11px] font-medium text-slate-300"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><span className="text-[10px] text-slate-500">Select the sources to use</span></div>
-            {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => { const disabled = disabledSourceIds.includes(source.id); const plan = computedSources.find((item) => item.id === source.id); const finality = quotes.sourceFinality[String(source.chainId)]; return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-50" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">Available ${pocketBalanceDisplay(source)}{plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}{finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}</span></span>{disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>; })}</div>}
+            {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => {
+              const lockedVault = source.id === "stellar-vault" && source.balanceKnown === false;
+              const excludedByMode = paymentMethod === "standard" && source.chainId === "stellar";
+              const disabled = disabledSourceIds.includes(source.id) || lockedVault || excludedByMode;
+              const plan = computedSources.find((item) => item.id === source.id);
+              const finality = quotes.sourceFinality[String(source.chainId)];
+              return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => lockedVault ? onOpenVault() : excludedByMode ? undefined : setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-70" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">{lockedVault ? "Locked — unlock Vault to read available balance" : excludedByMode ? "Not used in Standard mode" : `Available $${pocketBalanceDisplay(source)}${plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}${finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}`}</span></span>{lockedVault ? <span className="shrink-0 rounded-md border border-sky-400/30 px-2 py-1 text-[10px] font-semibold text-sky-200">Unlock Vault</span> : excludedByMode ? <span className="text-[10px] text-slate-500">Excluded</span> : disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>;
+            })}</div>}
             {gasBlockedSources.length > 0 && <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 text-[10px] leading-4 text-amber-100"><div className="font-medium">Excluded from executable funding</div>{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => <div key={chain} className="mt-1">{chain === "base" ? "Base Sepolia" : "Arbitrum Sepolia"}: {gasEligibility[chain as "base" | "arbitrum"]?.reason || "native gas is not ready"}</div>)}<div className="mt-1 text-amber-100/70">The allocator recalculates from eligible balances only. Your utilization ceiling and authorized debit are not increased silently.</div></div>}
             <details className="group mt-3 border-t border-white/[0.08] pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-medium text-slate-300"><span>Funding preferences</span><span className="flex items-center gap-2 text-[10px] text-slate-500"><span>{dustPreferences.fundingPriority === "smallest" ? "Smallest first" : "Largest first"} · {dustPreferences.utilizationPercent}% ceiling · {dustPreferences.adaptiveIncrease ? "Adaptive on" : "Adaptive off"}</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={selectedFundingSourceCount > 1 ? "text-[11px] text-slate-400" : "text-[11px] text-slate-600"}>Funding priority<select value={dustPreferences.fundingPriority} disabled={selectedFundingSourceCount <= 1} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></label><label className="text-[11px] text-slate-400">Utilization ceiling<select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">{[5, 25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}</select></label><label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2"><input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" /><span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount</span></label>{effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}</div></details>
-            <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">Loading current route information…</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard mode requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Fee-aware fragmented Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
+            <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">Loading current route information…</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard settlement requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
           </section>
-
-          <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-300"><span className="flex items-center gap-2"><Info className="h-3.5 w-3.5 text-slate-500" />Payment details</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary><div className="mt-3 space-y-1.5 text-[11px] leading-5 text-slate-400">{paymentMethod === "private" ? <><p>Private mode moves selected USDC through the verified Stellar confidential route before delivering it to the merchant.</p><p>Private note required: <span className="font-mono text-slate-200">${requiredConfidentialUsdc.toFixed(6)} USDC</span>. Planned SPP fees: <span className="font-mono text-slate-200">${(plannedSppDepositFees + plannedSppWithdrawalFee).toFixed(6)} USDC</span>.</p><p>Amounts and timing remain observable and may correlate the payment graph.</p></> : <p>Standard mode consolidates selected Base and Arbitrum USDC on the requested destination network, then sends one exact transfer to the recipient above. Network gas is paid separately in native ETH and is not included in the USDC total.</p>}</div></details>
-
-          {!unresolvedPayment && !completedPayment && <details className="group rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium text-slate-300"><span>Recover a confirmed payment</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></summary><div className="mt-3"><p className="text-[11px] leading-5 text-slate-500">Read-only verification checks the source receipt, Circle message, Stellar recipient, amount, nonce and on-chain nonce usage. It never repeats the burn.</p><div className="mt-2 grid gap-2 sm:grid-cols-[150px_1fr]"><select value={recoverySourceChain} onChange={(event) => setRecoverySourceChain(event.target.value as "base" | "arbitrum")} aria-label="Confirmed burn source chain" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-xs text-white outline-none focus:border-amber-400/60"><option value="base">Base Sepolia</option><option value="arbitrum">Arbitrum Sepolia</option></select><input value={recoveryHash} onChange={(event) => setRecoveryHash(event.target.value)} placeholder="0x confirmed burn transaction hash" aria-label="Confirmed CCTP burn transaction hash" className="min-h-[40px] rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 font-mono text-[11px] text-white outline-none focus:border-amber-400/60" /></div><button type="button" onClick={() => void handleRecoverConfirmedBurn()} disabled={recoveryBusy || !privateVaultReady} className="mt-2 min-h-[40px] rounded-lg border border-amber-300/40 bg-amber-300/10 px-3 text-[11px] font-semibold text-amber-100 transition-colors hover:bg-amber-300/20 disabled:cursor-not-allowed disabled:opacity-50">{recoveryBusy ? "Verifying existing burn…" : "Verify and recover (read-only)"}</button></div></details>}
 
           {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(activeElapsed)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 mt-3 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</section>}
 
-          {completedPayment && <section className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.05] p-3"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-xs font-semibold text-emerald-100"><CircleCheck className="h-4 w-4 text-emerald-300" />Payment settled</div><span className="font-mono text-[10px] text-slate-400">{completedPayment.completedAt ? new Date(completedPayment.completedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""}</span></div><div className="mt-2 grid gap-1 text-[11px] text-slate-300 sm:grid-cols-3"><span>Amount <strong className="ml-1 font-mono text-white">{completedPayment.amountUsdc} USDC</strong></span><span>Destination <strong className="ml-1 font-medium text-white">{CCTP_EVM_TESTNET_ROUTES[completedPayment.destinationChain].label}</strong></span><span>Receipt <strong className="ml-1 text-emerald-200">Confirmed</strong></span></div><details className="group mt-3 border-t border-emerald-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-emerald-100">Transaction details ({paymentTransactionDetails(completedPayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(completedPayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={handleNewPayment} className="mt-3 min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400">New payment</button></section>}
 
           {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}
           <button type="submit" disabled={paying || reviewBusy || unresolvedPayment} className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}<ArrowRight className="h-4 w-4" /></button>
@@ -2406,11 +2466,19 @@ export function SpendPrivatelyTab({
 
         {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-4 lg:col-span-7 ${activeStatus.tone === "amber" ? "border-amber-500/[0.3] bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(activeElapsed)}</span></div><ol aria-label="Payment progress" className="flex items-center gap-1.5 overflow-x-auto py-1 text-[10px]" data-stage={activeProgress?.stage || "unknown"}>{paymentProgressStages(activePayment, activeProgress || null).map((stage, index, stages) => <React.Fragment key={stage.key}><li aria-current={stage.status === "active" ? "step" : undefined} className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 ${stage.status === "completed" ? "bg-emerald-500/10 text-emerald-200" : stage.status === "active" ? "bg-sky-500/15 font-semibold text-sky-100 ring-1 ring-sky-400/30" : "bg-white/[0.04] text-slate-500"}`}><span className="font-mono">{stage.status === "completed" ? "✓" : index + 1}</span>{stage.label}</li>{index < stages.length - 1 && <li aria-hidden="true" className={`h-px min-w-4 flex-1 ${stage.status === "completed" ? "bg-emerald-400/50" : "bg-white/10"}`} />}</React.Fragment>)}</ol><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <><button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
 
-        {completedPayment && <section className="space-y-3 rounded-xl border border-emerald-500/25 bg-emerald-500/[0.05] p-4 lg:col-span-7"><div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-sm font-semibold text-emerald-100"><CircleCheck className="h-4 w-4 text-emerald-300" />Payment settled</div><span className="font-mono text-[10px] text-slate-400">{completedPayment.completedAt ? new Date(completedPayment.completedAt).toLocaleString() : ""}</span></div><div className="grid gap-1 text-[11px] text-slate-300 sm:grid-cols-3"><span>Recipient amount <strong className="ml-1 font-mono text-white">{completedPayment.amountUsdc} USDC</strong></span><span>Destination <strong className="ml-1 font-medium text-white">{CCTP_EVM_TESTNET_ROUTES[completedPayment.destinationChain].label}</strong></span><span>Recipient <strong className="ml-1 font-mono text-white">{shortAddress(completedPayment.merchantAddress)}</strong></span></div>{completedSourceRows.length > 0 && <div className="rounded-lg border border-emerald-500/15 bg-[#090A0D] p-3"><div className="mb-2 text-[11px] font-medium text-emerald-100">Executed source snapshot</div><div className="space-y-1.5 text-[11px] text-slate-300">{completedSourceRows.map((row) => <div key={`${row.sourceId}-${row.label}`} className="flex justify-between gap-3"><span>{row.label}</span><span className="font-mono tabular-nums text-white">${formatUnits6(BigInt(row.grossUnits6))} debit <span className="text-slate-500">· ${formatUnits6(BigInt(row.feeUnits6))} route fee</span></span></div>)}<div className="flex justify-between gap-3 border-t border-white/[0.08] pt-1.5"><span>Total source debit</span><span className="font-mono font-semibold tabular-nums text-white">${formatUnits6(completedDebit)} USDC</span></div><div className="flex justify-between gap-3"><span>Route fees</span><span className="font-mono tabular-nums text-white">${formatUnits6(completedCctpFees)} USDC</span></div></div></div>}<details className="border-t border-emerald-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-emerald-100">Transaction details ({paymentTransactionDetails(completedPayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(completedPayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={handleNewPayment} className="min-h-[40px] rounded-lg bg-sky-500 px-3.5 py-2.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98]">New payment</button></section>}
 
-        <aside className="space-y-4 lg:col-span-5">
-          {!unresolvedPayment && !completedPayment && <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-400" />Payment summary</div><div className="mt-3 space-y-2 text-xs text-slate-400"><div className="flex justify-between gap-3"><span>Recipient amount</span><span className="font-mono tabular-nums text-white">${displayAmountUnits(validTargetUnits)} USDC</span></div><div className="flex justify-between gap-3"><span>Destination</span><span className="text-right text-slate-200">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div><div className="flex justify-between gap-3"><span>Total source debit</span><span className="font-mono tabular-nums text-white">${plannedSourceDebit.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Fee reserve</span><span className="font-mono tabular-nums text-white">${plannedProtocolFees.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3 border-t border-white/[0.08] pt-2"><span>{paymentMethod === "private" ? "Private note required" : "Destination funds required"}</span><span className="font-mono font-semibold tabular-nums text-white">${requiredConfidentialUsdc.toFixed(6)} USDC</span></div></div></section>}
-          {historyWithoutCurrent.length > 0 && <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4"><details className="group"><summary className="flex cursor-pointer list-none items-center justify-between text-sm font-semibold text-white"><span>Payment history</span><span className="flex items-center gap-2 text-[11px] font-normal text-slate-500">{historyWithoutCurrent.length} completed<ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 space-y-2">{historyWithoutCurrent.slice().reverse().map((payment) => <details key={paymentHistoryKey(payment)} className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px]"><span><span className="block font-medium text-white">{payment.amountUsdc} USDC · {CCTP_EVM_TESTNET_ROUTES[payment.destinationChain].label}</span><span className="mt-0.5 block text-[10px] text-slate-500">{payment.completedAt ? new Date(payment.completedAt).toLocaleString() : "Completed payment"}</span></span><ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform" /></summary><div className="mt-2 space-y-1 text-[11px] text-slate-400"><div className="truncate">Recipient: <span className="font-mono text-slate-300">{payment.merchantAddress}</span></div><div className="mt-2 border-t border-white/[0.08] pt-2"><div className="mb-1 text-[10px] font-medium text-slate-500">Transaction details</div>{paymentTransactionDetails(payment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center gap-2 py-0.5 font-mono text-[10px] hover:text-white"><span className="font-sans text-slate-500">{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center gap-2 py-0.5 font-mono text-[10px]"><span className="font-sans text-slate-500">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></div></details>)}</div></details></section>}
+        <aside className="space-y-3 lg:col-span-5">
+          <ConnectedWalletAssets
+            session={session}
+            onConnect={onOpenWalletPicker}
+            onSwitch={onSwitchWallet || onOpenWalletPicker}
+            onDisconnect={onDisconnectWallet || (() => undefined)}
+            onRefuel={() => onOpenGasStation?.("0")}
+            gasPreflight={gasPreflight}
+            hasSessionDeductions={hasSessionDeductions}
+            onResetDemoDeductions={onResetDemoDeductions}
+          />
+          {!unresolvedPayment && validTargetUnits !== null && addressLooksValid(merchantAddress) && <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-400" />Payment estimate</div><div className="mt-3 space-y-2 text-xs text-slate-400"><div className="flex justify-between gap-3"><span>Recipient amount</span><span className="font-mono tabular-nums text-white">${displayAmountUnits(validTargetUnits)} USDC</span></div><div className="flex justify-between gap-3"><span>Destination</span><span className="text-right text-slate-200">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div><div className="flex justify-between gap-3"><span>Estimated source debit</span><span className="font-mono tabular-nums text-white">${plannedSourceDebit.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Estimated fee reserve</span><span className="font-mono tabular-nums text-white">${plannedProtocolFees.toFixed(6)} USDC</span></div></div><p className="mt-3 text-[10px] leading-4 text-slate-500">Exact allocation and authorization details appear only in Review.</p></section>}
         </aside>
       </div>
     </>
