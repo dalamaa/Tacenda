@@ -47,6 +47,8 @@ import {
   type EvmSourceAuthorizationReview,
   type EvmSourceReview,
   type StandardRecoveryInspection,
+  type CctpEvmChain,
+  type CctpSourceChain,
 } from "@/lib/cctp-runtime";
 import {
   assertEvmGasSufficient,
@@ -86,6 +88,7 @@ import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 import { buildExecutedSourceRows } from "@/lib/paymentReceiptAccounting";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 import { ConnectedWalletAssets } from "@/components/ConnectedWalletAssets";
+import { isSupportedUsdcFundingAsset } from "@/lib/networkRegistry";
 import {
   buildAdaptiveDustSweepPlan,
   DustSweepPreferences,
@@ -110,10 +113,11 @@ interface SpendPrivatelyTabProps {
   networkMode: NetworkMode;
   onRefreshPortfolio?: () => Promise<void>;
   newPaymentRequest?: number;
+  withdrawalRequest?: number;
 }
 
-const DESTINATIONS = ["base", "arbitrum"] as const;
-type DestinationChain = (typeof DESTINATIONS)[number];
+const DESTINATIONS = Object.keys(CCTP_EVM_TESTNET_ROUTES) as CctpEvmChain[];
+type DestinationChain = CctpEvmChain;
 type FundingPriority = "smallest" | "largest";
 type PaymentMethod = "private" | "standard";
 
@@ -127,8 +131,12 @@ function addressLooksValid(value: string): boolean {
   return /^0x[0-9a-f]{40}$/i.test(value.trim());
 }
 
-type PaymentSource = { id: string; chainId: "base" | "arbitrum"; amountUsdc: string; payerAddress?: string };
-type PaymentPlanSource = { id: string; chainId: "base" | "arbitrum" | "stellar"; amountUsdc: string; payerAddress?: string };
+function isEvmSourceChain(value: unknown): value is CctpEvmChain {
+  return value === "eth-sepolia" || value === "base" || value === "arbitrum";
+}
+
+type PaymentSource = { id: string; chainId: CctpEvmChain; amountUsdc: string; payerAddress?: string };
+type PaymentPlanSource = { id: string; chainId: CctpSourceChain; amountUsdc: string; payerAddress?: string };
 type PendingBurn = Omit<CctpSourceBurn, "amountUsdc"> & { amountUsdc: string };
 
 interface PaymentPlanSnapshot {
@@ -163,13 +171,13 @@ interface ActivePaymentState {
   completedReceipts: CctpExecutionReceipt[];
   pendingBurn: PendingBurn | null;
   pendingStandardTransfer?: {
-    sourceChain: "base" | "arbitrum";
+    sourceChain: CctpEvmChain;
     sourceId?: string;
     sourceTxHash: string;
     amountUsdc: string;
   };
   pendingStandardCctp?: {
-    sourceChain: "base" | "arbitrum";
+    sourceChain: CctpEvmChain;
     sourceId?: string;
     payerAddress?: string;
     sourceTxHash: string;
@@ -536,7 +544,7 @@ function formatCheckTime(timestamp?: number | null): string {
   return new Date(timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 }
 
-function sourceDomain(sourceChain: "base" | "arbitrum" | "stellar"): number {
+function sourceDomain(sourceChain: CctpSourceChain): number {
   return sourceChain === "stellar" ? CCTP_STELLAR_DOMAIN : CCTP_EVM_TESTNET_ROUTES[sourceChain].domain;
 }
 
@@ -625,12 +633,14 @@ export function SpendPrivatelyTab({
   networkMode,
   onRefreshPortfolio,
   newPaymentRequest = 0,
+  withdrawalRequest = 0,
 }: SpendPrivatelyTabProps) {
   const sppEnabled = Boolean(SPP_USDC_POOL_CONTRACT_ID);
   const privateVaultReady = sppEnabled ? Boolean(sppVaultAccess) : Boolean(confidentialRuntime);
   const privateVaultPassphrase = sppVaultAccess?.passphrase || confidentialRuntime?.passphrase || null;
   const [destinationChain, setDestinationChain] = useState<DestinationChain>("base");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("private");
+  const [withdrawalMode, setWithdrawalMode] = useState(false);
   const [merchantAddress, setMerchantAddress] = useState("");
   const [checkoutAmount, setCheckoutAmount] = useState("");
   const [dustPreferences, setDustPreferences] = useState<DustSweepPreferences>({
@@ -647,7 +657,7 @@ export function SpendPrivatelyTab({
   const [payError, setPayError] = useState<string | null>(null);
   const [receipts, setReceipts] = useState<CctpExecutionReceipt[]>([]);
   const [activePayment, setActivePayment] = useState<ActivePaymentState | null>(null);
-  const [recoverySourceChain, setRecoverySourceChain] = useState<"base" | "arbitrum">("base");
+  const [recoverySourceChain, setRecoverySourceChain] = useState<CctpEvmChain>("base");
   const [recoveryHash, setRecoveryHash] = useState("");
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const [standardRecoveryInspection, setStandardRecoveryInspection] = useState<StandardRecoveryInspection | null>(null);
@@ -657,10 +667,10 @@ export function SpendPrivatelyTab({
   const [paymentHistory, setPaymentHistory] = useState<ActivePaymentState[]>([]);
   const [dialogMode, setDialogMode] = useState<"prepare" | "review" | null>(null);
   const [reviewedPlanFingerprint, setReviewedPlanFingerprint] = useState<string | null>(null);
-  const [authorizationReview, setAuthorizationReview] = useState<Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>>>({});
+  const [authorizationReview, setAuthorizationReview] = useState<Partial<Record<CctpEvmChain, EvmSourceAuthorizationReview>>>({});
   const [destinationAuthorizationReview, setDestinationAuthorizationReview] = useState<EvmSourceReview | null>(null);
   const [gasPreflight, setGasPreflight] = useState<EvmGasPreflightResult | null>(null);
-  const [gasEligibility, setGasEligibility] = useState<Partial<Record<"base" | "arbitrum", FundingGasEligibility>>>({});
+  const [gasEligibility, setGasEligibility] = useState<Partial<Record<CctpEvmChain, FundingGasEligibility>>>({});
   const [reviewBusy, setReviewBusy] = useState(false);
   const [preparationBusy, setPreparationBusy] = useState(false);
   const [preparationError, setPreparationError] = useState<string | null>(null);
@@ -672,12 +682,13 @@ export function SpendPrivatelyTab({
   const [now, setNow] = useState(() => Date.now());
   const reconciliationAttempt = useRef<string | null>(null);
   const paymentExecutionRef = useRef(false);
-  const sourceReviewsRef = useRef<Partial<Record<"base" | "arbitrum", EvmSourceReview>>>({});
+  const sourceReviewsRef = useRef<Partial<Record<CctpEvmChain, EvmSourceReview>>>({});
   const destinationReviewRef = useRef<EvmSourceReview | null>(null);
   const gasPreflightRef = useRef<EvmGasPreflightResult | null>(null);
   const gasEligibilityScopeRef = useRef<string | null>(null);
   const preparationDialogRef = useRef<HTMLDialogElement>(null);
   const lastNewPaymentRequest = useRef(0);
+  const lastWithdrawalRequest = useRef(0);
 
   useEffect(() => {
     setDustPreferences(loadDustSweepPreferences());
@@ -729,6 +740,7 @@ export function SpendPrivatelyTab({
     destinationReviewRef.current = null;
     setDestinationChain("base");
     setPaymentMethod("private");
+    setWithdrawalMode(false);
     setMerchantAddress("");
     setCheckoutAmount("");
     setDisabledSourceIds([]);
@@ -951,11 +963,12 @@ export function SpendPrivatelyTab({
     };
 
     if (session.isSampleWallet) {
+      add({ id: "eth-sepolia", chainId: "eth-sepolia", symbol: "USDC", label: "Ethereum Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.ethSepolia ?? 0, balanceUnits: ((session.balances?.ethSepolia ?? 0).toFixed(6)), assetBalance: session.balances?.ethSepolia ?? 0, selected: true, pullAmountUsdc: 0 });
       add({ id: "base", chainId: "base", symbol: "USDC", label: "Base Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.base ?? 0, balanceUnits: ((session.balances?.base ?? 0).toFixed(6)), assetBalance: session.balances?.base ?? 0, selected: true, pullAmountUsdc: 0 });
       add({ id: "arbitrum", chainId: "arbitrum", symbol: "USDC", label: "Arbitrum Sepolia", chain: "Circle CCTP", balanceUsdc: session.balances?.arbitrum ?? 0, balanceUnits: ((session.balances?.arbitrum ?? 0).toFixed(6)), assetBalance: session.balances?.arbitrum ?? 0, selected: true, pullAmountUsdc: 0 });
     } else if (session.discoveredAssets?.length) {
       for (const asset of session.discoveredAssets) {
-        if ((asset.chainId !== "base" && asset.chainId !== "arbitrum") || asset.symbol.toUpperCase() !== "USDC") continue;
+        if (!isSupportedUsdcFundingAsset(asset)) continue;
         add({ id: `${asset.chainId}-${asset.contractAddress.toLowerCase()}`, chainId: asset.chainId, symbol: asset.symbol, label: `${asset.chainLabel} USDC`, chain: "Circle CCTP", balanceUsdc: getDiscoveredAssetUsdValue(asset), balanceUnits: asset.balanceUnits, assetBalance: asset.balance, selected: true, pullAmountUsdc: 0 });
       }
     }
@@ -1002,10 +1015,10 @@ export function SpendPrivatelyTab({
         setQuoteLoading(true);
         try {
           const externalSources = Array.from(new Set(scannedPockets
-            .filter((item) => item.chainId === "base" || item.chainId === "arbitrum")
+            .filter((item) => isEvmSourceChain(item.chainId))
             .map((item) => String(item.chainId))));
           const sourceEntries = await Promise.all(externalSources.map(async (chain) => {
-            const sourceChain = chain as "base" | "arbitrum";
+            const sourceChain = chain as CctpEvmChain;
             if (sourceChain === destinationChain) return [chain, { minimumFeeBps: 0, finalityThreshold: 0 }] as const;
             const source = await fetchCctpFees(CCTP_EVM_TESTNET_ROUTES[sourceChain].domain, CCTP_EVM_TESTNET_ROUTES[destinationChain].domain);
             return [chain, selectCctpFeeQuote(source, true)] as const;
@@ -1028,9 +1041,9 @@ export function SpendPrivatelyTab({
       try {
         const destination = await fetchCctpFees(CCTP_STELLAR_DOMAIN, CCTP_EVM_TESTNET_ROUTES[destinationChain].domain);
         const standardDestination = selectCctpFeeQuote(destination, false);
-        const externalSources = Array.from(new Set(scannedPockets.filter((item) => item.chainId === "base" || item.chainId === "arbitrum").map((item) => String(item.chainId))));
+        const externalSources = Array.from(new Set(scannedPockets.filter((item) => isEvmSourceChain(item.chainId)).map((item) => String(item.chainId))));
         const sourceEntries = await Promise.all(externalSources.map(async (chain) => {
-          const source = await fetchCctpFees(CCTP_EVM_TESTNET_ROUTES[chain as "base" | "arbitrum"].domain, CCTP_STELLAR_DOMAIN);
+          const source = await fetchCctpFees(CCTP_EVM_TESTNET_ROUTES[chain as CctpEvmChain].domain, CCTP_STELLAR_DOMAIN);
           const selected = selectCctpFeeQuote(source, true);
           return [chain, selected] as const;
         }));
@@ -1092,7 +1105,7 @@ export function SpendPrivatelyTab({
       requiredUnits: requiredConfidentialUnits,
       sourceFeesBps: quotes.sourceBps,
       fixedFeesByChain: paymentMethod === "private" && sppEnabled
-        ? { base: SPP_USDC_POOL_FEE_UNITS6, arbitrum: SPP_USDC_POOL_FEE_UNITS6 }
+        ? Object.fromEntries(DESTINATIONS.map((chain) => [chain, SPP_USDC_POOL_FEE_UNITS6]))
         : {},
       priority: dustPreferences.fundingPriority,
       utilizationPercent: dustPreferences.utilizationPercent,
@@ -1103,14 +1116,14 @@ export function SpendPrivatelyTab({
   const computedSources = dustSweepResult.plan;
   const effectiveUtilizationPercent = dustSweepResult.effectiveUtilizationPercent;
   const gasBlockedSources = scannedPockets.filter((source) => {
-    const chain = source.chainId === "base" || source.chainId === "arbitrum" ? source.chainId : null;
+    const chain = isEvmSourceChain(source.chainId) ? source.chainId : null;
     return chain ? gasEligibility[chain] && gasEligibility[chain]?.status !== "ready" : false;
   });
 
   const plannedSourceDebitUnits = computedSources.reduce((sum, source) => sum + source.amountUnits6, 0n);
   const plannedSettlementUnits = computedSources.reduce((sum, source) => sum + source.netAmountUnits6, 0n);
   const plannedSourceFeesUnits = computedSources.reduce((sum, source) => sum + source.feeUnits6, 0n);
-  const externalPrivateSourceCount = computedSources.filter((source) => source.chainId === "base" || source.chainId === "arbitrum").length;
+  const externalPrivateSourceCount = computedSources.filter((source) => isEvmSourceChain(source.chainId)).length;
   const plannedSppDepositFeesUnits = paymentMethod === "private" && sppEnabled ? BigInt(externalPrivateSourceCount) * SPP_USDC_POOL_FEE_UNITS6 : 0n;
   const plannedSppWithdrawalFeeUnits = paymentMethod === "private" && sppEnabled ? SPP_USDC_POOL_FEE_UNITS6 : 0n;
   const plannedSourceDebit = Number(plannedSourceDebitUnits) / 1_000_000;
@@ -1120,7 +1133,7 @@ export function SpendPrivatelyTab({
   const plannedSppWithdrawalFee = Number(plannedSppWithdrawalFeeUnits) / 1_000_000;
   const plannedProtocolFees = Number(plannedSourceFeesUnits + plannedSppDepositFeesUnits + plannedSppWithdrawalFeeUnits) / 1_000_000;
   const enoughBalance = computedSources.length > 0 && requiredConfidentialUnits !== null && plannedSettlementUnits >= requiredConfidentialUnits;
-  const standardPlanReady = paymentMethod === "standard" && computedSources.length > 0 && computedSources.every((source) => source.chainId === "base" || source.chainId === "arbitrum");
+  const standardPlanReady = paymentMethod === "standard" && computedSources.length > 0 && computedSources.every((source) => isEvmSourceChain(source.chainId));
   const privateOnlyPlanReady = paymentMethod === "private" && privateVaultReady && computedSources.length > 0 && computedSources.every((source) => source.chainId === "stellar");
   const externalWalletReady = session.connected && !session.isSampleWallet;
   const paymentPlanReady = networkMode === "testnet" && (externalWalletReady || privateOnlyPlanReady) && validTargetUnits !== null && requiredConfidentialUnits !== null && enoughBalance && addressLooksValid(merchantAddress) && !quoteLoading && destinationBps !== null && (paymentMethod === "private" || standardPlanReady);
@@ -1292,13 +1305,13 @@ export function SpendPrivatelyTab({
   };
 
   const buildGasLegsForCurrentPlan = (
-    authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = authorizationReview,
+    authorization: Partial<Record<CctpEvmChain, EvmSourceAuthorizationReview>> = authorizationReview,
     destinationReview: EvmSourceReview | null = destinationAuthorizationReview || destinationReviewRef.current,
   ): EvmGasLeg[] => {
     const legs: EvmGasLeg[] = [];
     const fundingAddress = sppVaultAccess?.fundingIdentity.address || confidentialRuntime?.address;
-    for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
-      const chain = source.chainId as "base" | "arbitrum";
+    for (const source of computedSources.filter((item) => isEvmSourceChain(item.chainId))) {
+      const chain = source.chainId as CctpEvmChain;
       const reviewed = authorization[chain];
       if (!reviewed) throw new Error(`The ${chain} source authorization review is missing; review the exact plan again.`);
       const sourceReview = reviewed.review;
@@ -1384,7 +1397,7 @@ export function SpendPrivatelyTab({
   };
 
   const runGasPreflightForCurrentPlan = async (
-    authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = authorizationReview,
+    authorization: Partial<Record<CctpEvmChain, EvmSourceAuthorizationReview>> = authorizationReview,
     destinationReview: EvmSourceReview | null = destinationAuthorizationReview || destinationReviewRef.current,
   ): Promise<EvmGasPreflightResult> => {
     const result = await preflightEvmGas(buildGasLegsForCurrentPlan(authorization, destinationReview));
@@ -1451,23 +1464,23 @@ export function SpendPrivatelyTab({
     }
     setReviewBusy(true);
     try {
-      const bindings: Partial<Record<"base" | "arbitrum", EvmSourceReview>> = {};
-      const authorization: Partial<Record<"base" | "arbitrum", EvmSourceAuthorizationReview>> = {};
-      const hasEvmSources = computedSources.some((item) => item.chainId === "base" || item.chainId === "arbitrum");
+      const bindings: Partial<Record<CctpEvmChain, EvmSourceReview>> = {};
+      const authorization: Partial<Record<CctpEvmChain, EvmSourceAuthorizationReview>> = {};
+      const hasEvmSources = computedSources.some((item) => isEvmSourceChain(item.chainId));
       const wallet = hasEvmSources
         ? resolveEvmProviderContext(session)
         : { walletProviderName: "SPP payout identity" } satisfies EvmProviderContext;
-      for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
+      for (const source of computedSources.filter((item) => isEvmSourceChain(item.chainId))) {
         const captured = await prepareEvmSourceAuthorizationReview({
-          sourceChain: source.chainId as "base" | "arbitrum",
+          sourceChain: source.chainId as CctpEvmChain,
           grossDebitUnits6: source.amountUnits6.toString(),
           expectedBalanceUnits6: source.balanceUnits6.toString(),
             checkAllowance: paymentMethod === "private" || (paymentMethod === "standard" && source.chainId !== destinationChain),
             walletProvider: wallet.walletProvider,
             walletProviderKey: wallet.walletProviderKey,
         });
-        bindings[source.chainId as "base" | "arbitrum"] = captured.review;
-        authorization[source.chainId as "base" | "arbitrum"] = captured;
+        bindings[source.chainId as CctpEvmChain] = captured.review;
+        authorization[source.chainId as CctpEvmChain] = captured;
       }
       const destinationSource = computedSources.find((source) => source.chainId === destinationChain);
       const destinationReview = destinationSource
@@ -1487,7 +1500,7 @@ export function SpendPrivatelyTab({
       if (paymentMethod !== "private" || !hasEvmSources || privateGasIdentityReady) {
         const gas = await runGasPreflightForCurrentPlan(authorization, destinationReview || null);
         if (gas.status !== "ready") {
-          const nextEligibility: Partial<Record<"base" | "arbitrum", FundingGasEligibility>> = {};
+          const nextEligibility: Partial<Record<CctpEvmChain, FundingGasEligibility>> = {};
           for (const chain of gas.chains) {
             if (chain.readiness !== "ready") nextEligibility[chain.chain] = {
               status: chain.readiness,
@@ -1611,7 +1624,7 @@ export function SpendPrivatelyTab({
       working = {
         ...working,
         pendingStandardCctp: {
-          sourceChain: burn.sourceChain as "base" | "arbitrum",
+          sourceChain: burn.sourceChain as CctpEvmChain,
           sourceId: burn.sourceId,
           payerAddress: sourcePayerAddress,
           sourceTxHash: burn.sourceTxHash,
@@ -1701,7 +1714,7 @@ export function SpendPrivatelyTab({
         const receipt = pending.direction === "inbound"
           ? useSpp
             ? await executeEvmToSpp({
-                sourceChain: pending.sourceChain as "base" | "arbitrum",
+                sourceChain: pending.sourceChain as CctpEvmChain,
                 sourceId: pending.sourceId,
                 amountUsdc: pending.amountUsdc,
                 sourceStellarAddress: fundingIdentity!.address,
@@ -1712,7 +1725,7 @@ export function SpendPrivatelyTab({
                 onSourceBurn: sourceBurn,
               })
             : await executeEvmToConfidentialVault({
-                sourceChain: pending.sourceChain as "base" | "arbitrum",
+                sourceChain: pending.sourceChain as CctpEvmChain,
                 sourceId: pending.sourceId,
                 amountUsdc: pending.amountUsdc,
                 runtime: confidentialRuntime!,
@@ -1983,7 +1996,7 @@ export function SpendPrivatelyTab({
       }
     }
     let wallet: EvmProviderContext = { walletProviderName: "SPP payout identity" };
-    if (computedSources.some((source) => source.chainId === "base" || source.chainId === "arbitrum")) {
+    if (computedSources.some((source) => isEvmSourceChain(source.chainId))) {
       try {
         wallet = resolveEvmProviderContext(session);
       } catch (error) {
@@ -1991,8 +2004,8 @@ export function SpendPrivatelyTab({
         return;
       }
     }
-    for (const source of computedSources.filter((item) => item.chainId === "base" || item.chainId === "arbitrum")) {
-      const reviewedSource = sourceReviewsRef.current[source.chainId as "base" | "arbitrum"];
+    for (const source of computedSources.filter((item) => isEvmSourceChain(item.chainId))) {
+      const reviewedSource = sourceReviewsRef.current[source.chainId as CctpEvmChain];
       if (!reviewedSource || reviewedSource.grossDebitUnits6 !== source.amountUnits6.toString() || reviewedSource.balanceUnits6 !== source.balanceUnits6.toString()) {
         setPayError("The reviewed wallet binding no longer matches the exact source plan. Review the payment again before authorizing funding.");
         setDialogMode("review");
@@ -2011,8 +2024,8 @@ export function SpendPrivatelyTab({
       paymentMethod,
       sources: computedSources.map((source) => ({
           id: source.id,
-          chainId: source.chainId as "base" | "arbitrum" | "stellar",
-          payerAddress: source.chainId === "base" || source.chainId === "arbitrum"
+          chainId: source.chainId as CctpSourceChain,
+          payerAddress: isEvmSourceChain(source.chainId)
             ? sourceReviewsRef.current[source.chainId]?.payerAddress
             : undefined,
           label: source.source.label,
@@ -2036,11 +2049,11 @@ export function SpendPrivatelyTab({
       merchantAddress: merchantAddress.trim(),
       amountUsdc: checkoutAmount,
       sources: computedSources
-        .filter((source) => source.chainId === "base" || source.chainId === "arbitrum")
+        .filter((source) => isEvmSourceChain(source.chainId))
         .map((source) => ({
           id: source.id,
-          chainId: source.chainId as "base" | "arbitrum",
-          payerAddress: sourceReviewsRef.current[source.chainId as "base" | "arbitrum"]?.payerAddress,
+          chainId: source.chainId as CctpEvmChain,
+          payerAddress: sourceReviewsRef.current[source.chainId as CctpEvmChain]?.payerAddress,
           amountUsdc: formatUnits6(source.netAmountUnits6),
           grossAmountUsdc: formatUnits6(source.amountUnits6),
           utilizationCapUsdc: formatUnits6(source.utilizationCapUnits6),
@@ -2176,6 +2189,7 @@ export function SpendPrivatelyTab({
     setBackupIntegrityVerified(hasCurrentSppSetup());
     setDestinationChain("base");
     setPaymentMethod("private");
+    setWithdrawalMode(false);
     setMerchantAddress("");
     setCheckoutAmount("");
     setDisabledSourceIds([]);
@@ -2188,16 +2202,31 @@ export function SpendPrivatelyTab({
     if (activePayment?.completedAt) handleNewPayment();
   }, [activePayment, newPaymentRequest]);
 
+  useEffect(() => {
+    if (!withdrawalRequest || withdrawalRequest === lastWithdrawalRequest.current) return;
+    lastWithdrawalRequest.current = withdrawalRequest;
+    setWithdrawalMode(true);
+    setPaymentMethod("private");
+    setMerchantAddress("");
+    setCheckoutAmount("");
+    setDialogMode(null);
+    setPayError(null);
+    setDisabledSourceIds(scannedPockets.filter((source) => source.chainId !== "stellar").map((source) => source.id));
+    persistPaymentDraft(null);
+  }, [scannedPockets, withdrawalRequest]);
+
   const activeProgress = activePayment?.progress;
   const unresolvedPayment = Boolean(activePayment && !activePayment.completedAt);
   const completedPayment = activePayment?.completedAt ? activePayment : null;
   const identityIntegrityReady = backupIntegrityVerified || hasCurrentSppSetup();
   const preparationComplete = privateVaultReady && (!sppEnabled || (!sppSetupNeeded && identityIntegrityReady));
-  const currentExternalSource = activePayment?.pendingStandardCctp?.sourceChain === "base" || activePayment?.pendingStandardCctp?.sourceChain === "arbitrum"
-    ? activePayment.pendingStandardCctp.sourceChain
-    : activePayment?.pendingBurn?.sourceChain === "base" || activePayment?.pendingBurn?.sourceChain === "arbitrum"
-      ? activePayment.pendingBurn.sourceChain
-    : activePayment?.sources.find((source) => !activePayment.completedReceipts.some((receipt) => receipt.sourceId === source.id))?.chainId;
+  const pendingStandardSource = activePayment?.pendingStandardCctp?.sourceChain;
+  const pendingBurnSource = activePayment?.pendingBurn?.sourceChain;
+  const currentExternalSource = pendingStandardSource && isEvmSourceChain(pendingStandardSource)
+    ? pendingStandardSource
+    : pendingBurnSource && isEvmSourceChain(pendingBurnSource)
+      ? pendingBurnSource
+      : activePayment?.sources.find((source) => !activePayment.completedReceipts.some((receipt) => receipt.sourceId === source.id))?.chainId;
   const activeNetworkLabel = activeProgress?.stage === "standard-transfer-submitted" || activeProgress?.stage === "standard-transfer-observation"
     ? currentExternalSource ? CCTP_EVM_TESTNET_ROUTES[currentExternalSource].label : "Selected destination network"
     : activeProgress?.stage.includes("withdrawal") || activeProgress?.stage.includes("stellar") || activeProgress?.stage.includes("confidential") || activeProgress?.stage.includes("spp")
@@ -2318,7 +2347,7 @@ export function SpendPrivatelyTab({
   const completedDebit = completedSourceRows.reduce((sum, row) => sum + BigInt(row.grossUnits6), 0n);
   const completedCctpFees = completedSourceRows.reduce((sum, row) => sum + BigInt(row.feeUnits6), 0n);
   type ComputedSource = (typeof computedSources)[number];
-  const isSupportedEvmSource = (source: ComputedSource): source is ComputedSource & { chainId: "base" | "arbitrum" } => source.chainId === "base" || source.chainId === "arbitrum";
+  const isSupportedEvmSource = (source: ComputedSource): source is ComputedSource & { chainId: CctpEvmChain } => isEvmSourceChain(source.chainId);
   const authorizationForSource = (source: ComputedSource): EvmSourceAuthorizationReview | undefined => isSupportedEvmSource(source) ? authorizationReview[source.chainId] : undefined;
   const standardOffDestinationSources = paymentMethod === "standard"
     ? computedSources.filter(isSupportedEvmSource).filter((source) => source.chainId !== destinationChain)
@@ -2412,7 +2441,7 @@ export function SpendPrivatelyTab({
                 </div>}
                 <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-[11px] text-slate-400">
                   <div className="mb-2 font-medium text-slate-300">Expected wallet confirmations</div>
-                  <div className="space-y-1.5">{computedSources.filter((source) => source.chainId === "base" || source.chainId === "arbitrum").map((source) => { const review = authorizationReview[source.chainId as "base" | "arbitrum"]; const standardLabel = source.chainId === destinationChain ? "included in the final merchant transfer" : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · CCTP funding to ${CCTP_EVM_TESTNET_ROUTES[destinationChain].label}`; return <div key={`approval-${source.id}`} className="flex items-start justify-between gap-3"><span>{source.source.label}</span><span className="text-right text-slate-300">{paymentMethod === "standard" ? standardLabel : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · ${review?.requiresApproval ? "exact allowance approval + CCTP burn" : "existing allowance + CCTP burn"}`}<span className="block font-mono tabular-nums">${formatUnits6(source.amountUnits6)}</span></span></div>; })}</div>
+                  <div className="space-y-1.5">{computedSources.filter((source) => isEvmSourceChain(source.chainId)).map((source) => { const review = authorizationReview[source.chainId as CctpEvmChain]; const standardLabel = source.chainId === destinationChain ? "included in the final merchant transfer" : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · CCTP funding to ${CCTP_EVM_TESTNET_ROUTES[destinationChain].label}`; return <div key={`approval-${source.id}`} className="flex items-start justify-between gap-3"><span>{source.source.label}</span><span className="text-right text-slate-300">{paymentMethod === "standard" ? standardLabel : `${review?.expectedWalletConfirmations ?? 0} wallet confirmations · ${review?.requiresApproval ? "exact allowance approval + CCTP burn" : "existing allowance + CCTP burn"}`}<span className="block font-mono tabular-nums">${formatUnits6(source.amountUnits6)}</span></span></div>; })}</div>
                   {paymentMethod === "standard" ? <><div className="mt-2 flex items-center justify-between gap-3 border-t border-white/[0.08] pt-2"><span>Final merchant transfer</span><span className="text-right text-slate-300">1 wallet confirmation<span className="block font-mono tabular-nums">${displayAmountUnits(validTargetUnits)} USDC</span></span></div><p className="mt-2 leading-5">Total expected: <span className="font-semibold text-white">{standardWalletConfirmationCount} wallet confirmations</span>. Network gas is paid separately in native ETH; it is not part of the USDC amount.</p></> : computedSources.every((source) => source.chainId === "stellar") ? <p className="mt-2 border-t border-white/[0.08] pt-2 leading-5">The prepared Vault will authorize the SPP withdrawal to the fresh payout identity. No external funding or new SPP deposit is required.</p> : <p className="mt-2 border-t border-white/[0.08] pt-2 leading-5">External source deposits use the prepared funding identity, then the Vault authorizes withdrawal to the fresh payout identity.</p>}
                 </div>
                 {paymentMethod === "standard" && standardOffDestinationSources.some((source) => authorizationForSource(source)?.requiresApproval) && <div className="rounded-lg border border-sky-400/25 bg-sky-400/[0.05] p-3 text-[11px] text-slate-300"><div className="font-medium text-sky-100">Approve USDC for Circle CCTP</div><p className="mt-1 leading-5">The verified spender is Circle TokenMessenger on each off-network source. Wallet extensions may show that third-party contract as “Unknown”; Tacenda cannot override the extension label.</p><div className="mt-2 space-y-2">{standardOffDestinationSources.filter((source) => authorizationForSource(source)?.requiresApproval).map((source) => { const review = authorizationForSource(source); const route = CCTP_EVM_TESTNET_ROUTES[source.chainId]; return <div key={`cctp-approval-${source.id}`} className="rounded-md border border-white/[0.08] bg-[#111318] px-2.5 py-2"><div className="flex items-center justify-between gap-3"><span>{route.label} · native USDC</span><span className="font-mono font-semibold tabular-nums text-white">{review ? formatUnits6(BigInt(review.review.grossDebitUnits6)) : "—"} USDC</span></div><div className="mt-1 break-all font-mono text-[10px] text-slate-500">Spender: {route.tokenMessenger}</div><button type="button" onClick={() => review && void copyApprovalAmount(review.review.grossDebitUnits6)} className="mt-2 min-h-[30px] rounded-md border border-sky-400/30 px-2.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-400/10">{approvalCopied ? "Copied exact amount" : "Copy exact approval amount"}</button></div>; })}</div><p className="mt-2 leading-5">Reuse an existing allowance when it already covers the displayed amount. Never approve unlimited USDC.</p></div>}
@@ -2428,18 +2457,18 @@ export function SpendPrivatelyTab({
       <div className="grid gap-4 lg:grid-cols-12">
         <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment ? "hidden" : "space-y-3 rounded-xl border border-sky-500/25 bg-[#111318] p-4"} lg:col-span-7`}>
           <div className="flex flex-wrap items-start justify-between gap-3">
-            <div><div className="text-[11px] font-medium text-sky-300">Pay</div><h2 className="mt-1 text-lg font-semibold text-white">Pay a merchant from your real balances</h2><p className="mt-1 text-xs leading-5 text-slate-400">Choose how the payment is delivered, then review the exact route before authorization.</p></div>
-            {!session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
+            <div><div className="text-[11px] font-medium text-sky-300">{withdrawalMode ? "Private Vault withdrawal" : "Pay"}</div><h2 className="mt-1 text-lg font-semibold text-white">{withdrawalMode ? "Withdraw from your Private Vault" : "Pay a merchant from your real balances"}</h2><p className="mt-1 text-xs leading-5 text-slate-400">{withdrawalMode ? "Move your own private USDC to a destination wallet. The existing private settlement engine remains the authorization boundary." : "Choose how the payment is delivered, then review the exact route before authorization."}</p></div>
+            {!withdrawalMode && !session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
           </div>
 
-          {session.evmAddress && <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2 text-[11px] text-slate-400"><div className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 font-medium text-slate-300"><Wallet className="h-3.5 w-3.5 text-sky-400" />External funding wallet <span className="text-slate-500">(EVM)</span></span><button type="button" onClick={() => void copyFundingWallet()} className="min-h-[30px] rounded-md border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-200 transition-colors hover:bg-white/[0.05]">{walletCopied ? "Copied" : "Copy full address"}</button></div><div className="mt-1 font-mono text-slate-200" title={session.evmAddress}>{shortAddress(session.evmAddress)}</div><p className="mt-1 text-[10px] text-slate-500">This is the connected EVM funding wallet. It is separate from the app-managed Stellar funding and payout identities.</p><details className="mt-1"><summary className="cursor-pointer text-[10px] text-sky-300">Inspect full address</summary><code className="mt-1 block break-all rounded bg-[#111318] p-2 font-mono text-[10px] text-slate-300">{session.evmAddress}</code></details></div>}
+          {!withdrawalMode && session.evmAddress && <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2 text-[11px] text-slate-400"><div className="flex flex-wrap items-center justify-between gap-2"><span className="inline-flex items-center gap-1.5 font-medium text-slate-300"><Wallet className="h-3.5 w-3.5 text-sky-400" />External funding wallet <span className="text-slate-500">(EVM)</span></span><button type="button" onClick={() => void copyFundingWallet()} className="min-h-[30px] rounded-md border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-200 transition-colors hover:bg-white/[0.05]">{walletCopied ? "Copied" : "Copy full address"}</button></div><div className="mt-1 font-mono text-slate-200" title={session.evmAddress}>{shortAddress(session.evmAddress)}</div><p className="mt-1 text-[10px] text-slate-500">This is the connected EVM funding wallet. It is separate from the app-managed Stellar funding and payout identities.</p><details className="mt-1"><summary className="cursor-pointer text-[10px] text-sky-300">Inspect full address</summary><code className="mt-1 block break-all rounded bg-[#111318] p-2 font-mono text-[10px] text-slate-300">{session.evmAddress}</code></details></div>}
 
-          <fieldset className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><legend className="px-1 text-[11px] font-medium text-slate-300">Settlement mode</legend><div className="grid gap-2 sm:grid-cols-2"><button type="button" aria-pressed={paymentMethod === "private"} onClick={() => setPaymentMethod("private")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "private" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Private</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Pay without directly exposing your primary wallet to the recipient.</span></button><button type="button" aria-pressed={paymentMethod === "standard"} onClick={() => setPaymentMethod("standard")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "standard" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Standard</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Make a regular payment without added privacy protection.</span></button></div>{paymentMethod === "standard" && <p className="mt-2 text-[10px] leading-4 text-slate-500">Standard mode uses supported external wallet balances and pays network gas separately.</p>}</fieldset>
+          {withdrawalMode ? <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/[0.05] p-3 text-[11px] leading-5 text-emerald-100">Private Vault withdrawal is selected. Only the synchronized Vault balance can fund this request; no external wallet balance is used.</div> : <fieldset className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"><legend className="px-1 text-[11px] font-medium text-slate-300">Settlement mode</legend><div className="grid gap-2 sm:grid-cols-2"><button type="button" aria-pressed={paymentMethod === "private"} onClick={() => setPaymentMethod("private")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "private" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Private</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Pay without directly exposing your primary wallet to the recipient.</span></button><button type="button" aria-pressed={paymentMethod === "standard"} onClick={() => setPaymentMethod("standard")} className={`rounded-lg border px-3 py-2.5 text-left transition-colors ${paymentMethod === "standard" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-xs font-semibold text-white">Standard</span><span className="mt-1 block text-[10px] leading-4 text-slate-400">Make a regular payment without added privacy protection.</span></button></div>{paymentMethod === "standard" && <p className="mt-2 text-[10px] leading-4 text-slate-500">Standard mode uses supported external wallet balances and pays network gas separately.</p>}</fieldset>}
 
           <div className="grid gap-3 sm:grid-cols-2">
             <div><label htmlFor="merchant-destination" className="mb-1.5 block text-[11px] font-medium text-slate-400">Destination network</label><select id="merchant-destination" value={destinationChain} onChange={(event) => setDestinationChain(event.target.value as DestinationChain)} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-xs font-medium text-white outline-none focus:border-sky-500/60">{DESTINATIONS.map((chain) => <option key={chain} value={chain}>{CCTP_EVM_TESTNET_ROUTES[chain].label}</option>)}</select></div>
-            <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient amount (USDC)</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} placeholder="0.00" aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
-            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1.5 block text-[11px] font-medium text-slate-400">Recipient wallet address</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder={`${destinationChain === "base" ? "Base Sepolia" : "Arbitrum Sepolia"} recipient 0x…`} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
+            <div><label htmlFor="merchant-amount" className="mb-1.5 block text-[11px] font-medium text-slate-400">{withdrawalMode ? "Withdrawal amount (USDC)" : "Recipient amount (USDC)"}</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} placeholder="0.00" aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
+            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1.5 block text-[11px] font-medium text-slate-400">{withdrawalMode ? "Destination wallet address" : "Recipient wallet address"}</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder={`${CCTP_EVM_TESTNET_ROUTES[destinationChain].label} recipient 0x…`} className="min-h-[42px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
           </div>
 
           <section className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
@@ -2447,28 +2476,29 @@ export function SpendPrivatelyTab({
             {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => {
               const lockedVault = source.id === "stellar-vault" && source.balanceKnown === false;
               const excludedByMode = paymentMethod === "standard" && source.chainId === "stellar";
-              const disabled = disabledSourceIds.includes(source.id) || lockedVault || excludedByMode;
+              const excludedByWithdrawal = withdrawalMode && source.chainId !== "stellar";
+              const disabled = disabledSourceIds.includes(source.id) || lockedVault || excludedByMode || excludedByWithdrawal;
               const plan = computedSources.find((item) => item.id === source.id);
               const finality = quotes.sourceFinality[String(source.chainId)];
-              return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => lockedVault ? onOpenVault() : excludedByMode ? undefined : setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-70" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">{lockedVault ? "Locked — unlock Vault to read available balance" : excludedByMode ? "Not used in Standard mode" : `Available $${pocketBalanceDisplay(source)}${plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}${finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}`}</span></span>{lockedVault ? <span className="shrink-0 rounded-md border border-sky-400/30 px-2 py-1 text-[10px] font-semibold text-sky-200">Unlock Vault</span> : excludedByMode ? <span className="text-[10px] text-slate-500">Excluded</span> : disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>;
+              return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => lockedVault ? onOpenVault() : excludedByMode || excludedByWithdrawal ? undefined : setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[44px] w-full items-center gap-2.5 rounded-lg border px-3 py-2 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-70" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-xs font-medium text-white">{source.label}</span><span className="block font-mono text-[11px] tabular-nums text-slate-400">{lockedVault ? "Locked — unlock Vault to read available balance" : excludedByWithdrawal ? "Not used for Vault withdrawal" : excludedByMode ? "Not used in Standard mode" : `Available $${pocketBalanceDisplay(source)}${plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}${finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}`}</span></span>{lockedVault ? <span className="shrink-0 rounded-md border border-sky-400/30 px-2 py-1 text-[10px] font-semibold text-sky-200">Unlock Vault</span> : excludedByMode || excludedByWithdrawal ? <span className="text-[10px] text-slate-500">Excluded</span> : disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>;
             })}</div>}
-            {gasBlockedSources.length > 0 && <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 text-[10px] leading-4 text-amber-100"><div className="font-medium">Excluded from executable funding</div>{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => <div key={chain} className="mt-1">{chain === "base" ? "Base Sepolia" : "Arbitrum Sepolia"}: {gasEligibility[chain as "base" | "arbitrum"]?.reason || "native gas is not ready"}</div>)}<div className="mt-1 text-amber-100/70">The allocator recalculates from eligible balances only. Your utilization ceiling and authorized debit are not increased silently.</div></div>}
+            {gasBlockedSources.length > 0 && <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 text-[10px] leading-4 text-amber-100"><div className="font-medium">Excluded from executable funding</div>{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => <div key={chain} className="mt-1">{isEvmSourceChain(chain) ? CCTP_EVM_TESTNET_ROUTES[chain].label : chain}: {gasEligibility[chain as CctpEvmChain]?.reason || "native gas is not ready"}</div>)}<div className="mt-1 text-amber-100/70">The allocator recalculates from eligible balances only. Your utilization ceiling and authorized debit are not increased silently.</div></div>}
             <details className="group mt-3 border-t border-white/[0.08] pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-medium text-slate-300"><span>Funding preferences</span><span className="flex items-center gap-2 text-[10px] text-slate-500"><span>{dustPreferences.fundingPriority === "smallest" ? "Smallest first" : "Largest first"} · {dustPreferences.utilizationPercent}% ceiling · {dustPreferences.adaptiveIncrease ? "Adaptive on" : "Adaptive off"}</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={selectedFundingSourceCount > 1 ? "text-[11px] text-slate-400" : "text-[11px] text-slate-600"}>Funding priority<select value={dustPreferences.fundingPriority} disabled={selectedFundingSourceCount <= 1} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></label><label className="text-[11px] text-slate-400">Utilization ceiling<select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">{[5, 25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}</select></label><label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2"><input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" /><span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount</span></label>{effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}</div></details>
-            <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">Loading current route information…</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard settlement requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
+            <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">{validTargetUnits === null ? "Enter an amount to request a live route quote." : "Loading current route information…"}</span> : validTargetUnits === null ? <span className="text-slate-500">Enter a positive USDC amount to continue.</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard settlement requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
           </section>
 
           {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(activeElapsed)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details><button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 mt-3 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</section>}
 
 
           {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}
-          <button type="submit" disabled={paying || reviewBusy || unresolvedPayment} className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}<ArrowRight className="h-4 w-4" /></button>
+          <button type="submit" disabled={paying || reviewBusy || unresolvedPayment || validTargetUnits === null} className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}<ArrowRight className="h-4 w-4" /></button>
         </form>
 
         {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-4 lg:col-span-7 ${activeStatus.tone === "amber" ? "border-amber-500/[0.3] bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(activeElapsed)}</span></div><ol aria-label="Payment progress" className="flex items-center gap-1.5 overflow-x-auto py-1 text-[10px]" data-stage={activeProgress?.stage || "unknown"}>{paymentProgressStages(activePayment, activeProgress || null).map((stage, index, stages) => <React.Fragment key={stage.key}><li aria-current={stage.status === "active" ? "step" : undefined} className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 ${stage.status === "completed" ? "bg-emerald-500/10 text-emerald-200" : stage.status === "active" ? "bg-sky-500/15 font-semibold text-sky-100 ring-1 ring-sky-400/30" : "bg-white/[0.04] text-slate-500"}`}><span className="font-mono">{stage.status === "completed" ? "✓" : index + 1}</span>{stage.label}</li>{index < stages.length - 1 && <li aria-hidden="true" className={`h-px min-w-4 flex-1 ${stage.status === "completed" ? "bg-emerald-400/50" : "bg-white/10"}`} />}</React.Fragment>)}</ol><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Stage <strong className="font-medium text-white">{activeProgress?.stage || "unknown"}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "wallet approval required" : "none pending"}</strong></span><span>Attestation <strong className="font-medium text-white">{activeProgress?.attestationStatus || "not started"}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div>{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <><button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
 
 
         <aside className="space-y-3 lg:col-span-5">
-          <ConnectedWalletAssets
+          {!withdrawalMode && <ConnectedWalletAssets
             session={session}
             onConnect={onOpenWalletPicker}
             onSwitch={onSwitchWallet || onOpenWalletPicker}
@@ -2477,7 +2507,7 @@ export function SpendPrivatelyTab({
             gasPreflight={gasPreflight}
             hasSessionDeductions={hasSessionDeductions}
             onResetDemoDeductions={onResetDemoDeductions}
-          />
+          />}
           {!unresolvedPayment && validTargetUnits !== null && addressLooksValid(merchantAddress) && <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4"><div className="flex items-center gap-2 text-sm font-semibold text-white"><ShieldCheck className="h-4 w-4 text-emerald-400" />Payment estimate</div><div className="mt-3 space-y-2 text-xs text-slate-400"><div className="flex justify-between gap-3"><span>Recipient amount</span><span className="font-mono tabular-nums text-white">${displayAmountUnits(validTargetUnits)} USDC</span></div><div className="flex justify-between gap-3"><span>Destination</span><span className="text-right text-slate-200">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div><div className="flex justify-between gap-3"><span>Estimated source debit</span><span className="font-mono tabular-nums text-white">${plannedSourceDebit.toFixed(6)} USDC</span></div><div className="flex justify-between gap-3"><span>Estimated fee reserve</span><span className="font-mono tabular-nums text-white">${plannedProtocolFees.toFixed(6)} USDC</span></div></div><p className="mt-3 text-[10px] leading-4 text-slate-500">Exact allocation and authorization details appear only in Review.</p></section>}
         </aside>
       </div>

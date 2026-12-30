@@ -4,6 +4,199 @@ Checkpoint: 2026-12-29
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Final Receive state isolation and refresh corrections — 2026-12-29
+
+Status: **IMPLEMENTED LOCALLY — Receive-focused regressions 62/62, TypeScript,
+production build and whitespace checks pass; browser acceptance is manual**.
+
+The remaining Receive defect was stale shared state. On mount, the component
+selected a persisted request automatically, and the draft quote/accounting
+read from that selected request. Editing `0.300000` while the old `0.250000`
+request was selected could therefore leave the old `0.2499000` Vault-credit
+calculation visible.
+
+The draft is now isolated from selected request details. Receive starts with a
+clean composer; persisted requests are loaded for the list but selected only
+after an explicit click or immediately after that request is newly created.
+`New request` / `Back to new request` clears the composer without deleting
+anything. Draft quotes are keyed to exact integer amount units and source
+network, invalidated on relevant input changes, and guarded against out-of-
+order responses. New public links are encoded from the exact newly created
+request and continue to use the current application origin.
+
+The `0.300000` reference accounting is exact: requested arrival `0.300000`,
+CCTP fee `0.000039`, expected payer debit `0.300039`, SPP fee `0.0001000`,
+expected Vault credit `0.2999000`. Receive/checkout/Activity/Vault do not add
+continuous request polling. Manual request Refresh is read-only, has a loading
+state and last-checked time, and no refresh path broadcasts or authorizes.
+
+No browser storage, encrypted identity, wallet credential or blockchain state
+was changed. The single server is restored at `http://localhost:3001`. Manual
+browser checks at 100% and 75% zoom, console inspection and the live acceptance
+transaction remain outstanding; stop before any live transaction.
+
+## Separate receiver, payer checkout and Vault withdrawal — 2026-12-29
+
+Status: **PARTIAL — local implementation, automated regression and production
+build pass; browser and two-profile acceptance remain manual**.
+
+Receive is receiver-only. It creates a request-bound independent G address,
+copies a public unsigned `/receive-checkout` link, and imports a payer source
+burn for read-only reconciliation before the receiver’s existing SPP runtime
+shields the confirmed Stellar arrival. The payer checkout uses its own EVM
+wallet, native USDC and gas; it stops after the public Stellar mint and never
+opens the receiver’s Vault or protected identity. The link is deliberately
+unsigned because no paid backend or custom cryptography was introduced, so the
+checkout warns the payer to verify the request through a trusted channel.
+
+Vault has a **Withdraw private funds** action that routes to the existing Pay
+private-only settlement engine and excludes external funding balances. The
+1.3-basis-point CCTP quote is rendered as `0.013%`; integer fee accounting is
+unchanged.
+
+The existing `0.250000 USDC` Base / `Video Editing` request was preserved. Its
+`preparing-receiver` completion state was not directly inspectable without the
+preserved browser profile and automation; no replacement identity or deletion
+was performed. Manual source-hash import is the current cross-device
+reconciliation mechanism. Authenticated request signing, passive notification
+and automatic discovery of a second-device payment remain blockers.
+
+## Production-style private receiving integration — 2026-12-29
+
+Status: **PARTIAL — main Receive integration implemented and typechecked; live
+browser acceptance and customer-authorized receipt remain pending.**
+
+The retired invoice-first surface is replaced by a compact receiver request
+flow. It uses the shared receiving capability registry for Base, Arbitrum and
+Ethereum Sepolia; requires the existing Private Vault, creates a fresh
+request-bound receiving G-account, and reuses the existing CCTP forward-to-G
+and delegated SPP deposit runtime after verified payer evidence is imported.
+It deposits `arrived - 0.0001000` USDC into the protected primary note owner’s
+Vault.
+
+`tacenda:receiving:requests:v1` stores only request/lifecycle/receipt metadata.
+Activity reads these records. Interrupted source burns retain their hash and
+can be resumed after refresh without a reburn. No private key, passphrase,
+provider object, wallet prompt, broadcast, deployment or storage clear occurred.
+Ethereum receiving is implemented locally and read-only compatible but not
+live-verified; Base/Arbitrum retain the historical verified receiving evidence.
+Browser rendering, 100%/75% zoom, clean-console and real customer execution
+remain manual blockers.
+
+## Network and asset architecture audit — 2026-12-29
+
+Status: **PARTIAL — Ethereum Sepolia implementation and bounded read-only
+compatibility checks pass; no live execution or browser acceptance occurred.**
+
+`frontend/src/lib/networkRegistry.ts` is now the typed capability boundary for
+discovery, exact native Circle USDC funding support and later gas/provider
+eligibility. Ethereum Sepolia is wired through Pay/CCTP preparation, Standard
+same-network and cross-network settlement, Private Stellar settlement,
+fragmented funding, gas preflight, recovery, receipt accounting and the
+destination relayer. Gas Station remains Stellar → Arbitrum only; Receive was
+not changed; other discovered networks remain unsupported.
+
+Exact route constants and the smallest customer acceptance plan are in
+[`docs/ETHEREUM_SEPOLIA_ARCHITECTURE_AUDIT.md`](docs/ETHEREUM_SEPOLIA_ARCHITECTURE_AUDIT.md).
+The ordinary customer wallet and separate Freighter funding account still must
+be selected manually. No protected SPP identity, private key, wallet prompt or
+transaction was used.
+
+## Customer workflow and UI architecture correction — 2026-12-29
+
+Status: **IMPLEMENTED LOCALLY, AUTOMATED-TEST AND BUILD VERIFIED — BROWSER
+ACCEPTANCE PENDING**.
+
+Pay is the default composer; primary navigation is Pay, Receive, Vault and
+Activity. Connected Wallet Assets and native-gas readiness are in Pay and do
+not require Vault unlock. Vault's public portfolio-assets surface was removed.
+Activity persists unresolved recovery and completed receipts. The shared Gas
+Station panel remains reachable from Pay and the Arbitrum gas row, with close/
+return preserving the Pay draft and no automatic authorization.
+
+The UI workflow regression is **6/6**. Gas Station `6/6`, gas preflight
+`6/6`, Pay `6/6`, wallet connection `4/4`, Receive `4/4`, SPP `6/6`, receipt
+`2/2`, TypeScript, whitespace checks and the guarded production build pass.
+No wallet prompt, transaction, deployment or browser-storage change occurred.
+Browser rendering at 100%/75% zoom remains manual because no browser session is
+available. Keep the existing profile on `http://localhost:3001`; do not switch
+to `127.0.0.1` or clear storage.
+
+Before this restructuring, Gas Station was isolated as local commit `9acfee2`
+and tag `gas-station-integration-implemented-2026-12-29` via a temporary Git
+index, preserving unrelated staged/unstaged work. It was not pushed. The UI
+correction remains uncommitted until manual browser acceptance; proposed
+follow-up tag: `gas-station-ui-acceptance-ready-2026-12-29`.
+
+Read-only acceptance preparation: the separate public Stellar reference
+account `GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5` currently
+has `19,947.4812648 XLM`, zero subentries and `19,946.4812648 XLM` above the
+`1.0000000 XLM` classic reserve. It is the existing deployer identity, so use
+it only as a funding-feasibility reference; the ordinary-customer acceptance
+must connect a separate non-protected G-account through Freighter. The prior
+disposable Arbitrum recipient `0x9e6b122Af031d0ea01C0e9E3B6D40517d778cB50`
+now has `0.00040895 ETH` and `0 USDC` and must not be drained. The fresh
+customer wallet and fresh merchant address are still unselected.
+
+The revised value-path read-only preflight for `0.000005 ETH` returned
+expected/max `0.4643426 XLM` at ledger `6513818`, with no signing or broadcast.
+The read-only Arbitrum ERC-20 transfer estimate was `62,985` gas at
+`20,948,000` wei (`0.00000131940978 ETH`, `0.000001583291736 ETH` with 20%
+reserve). Re-quote and re-estimate after the ordinary customer wallet and
+merchant are selected; these values are not live-transaction approval.
+
+## Gas Station application integration — 2026-12-29
+
+Status: **IMPLEMENTED LOCALLY, AUTOMATED-TEST AND BUILD VERIFIED — NO
+FINANCIAL TRANSACTION**.
+
+The browser Gas Station is integrated with Tacenda's existing Portfolio and
+Pay review flow for the approved Stellar Testnet → Arbitrum Sepolia route. It
+uses the deployed revised native-value path only; the browser path has no
+`nativeDrop`, redeployment, server signer, sponsor or protected SPP note-owner
+funding. Pinned deployment values are:
+
+- Stellar source OApp: `CBX6IHOABFLGZFIH2ZSVEDYCZ3BMHW44VAVUYQ52GE2VVA4FTEEP4CYW`
+- Arbitrum receiver: `0xac83db8225735b98fbaaefe8a4d69c66cab55bbe`
+- LayerZero route: source EID `40600` → destination EID `40231`
+
+Portfolio Arbitrum gas rows expose **Refuel**. An insufficient exact Arbitrum
+gas preflight from Pay opens the same panel with the required amount. The
+customer selects Emergency, Small reserve or Custom native ETH; the panel
+requires a public Stellar G-account connected through Freighter, re-quotes and
+re-simulates immediately before signing, checks reserve/TTL/resource fees,
+shows expected and maximum XLM expenditure, and rejects a changed quote
+fingerprint.
+
+The receipt verifier reads the Stellar source result and `gs_sent` GUID,
+matches the receiver's `GasStationReceived` event to the reviewed recipient
+and amount, confirms `consumedGuid`, and compares the destination native
+balance delta. It stops on missing, insufficient, excess or discrepant
+evidence; automatic resend is disabled. Local active receipts and exact-once
+completed history survive refresh, and the panel returns to Pay after a
+verified delivery.
+
+Verified locally: `npm run test:gas-station` `6/6`, `npm run test:gas-preflight`
+`6/6`, `npm run test:pay` `6/6`, `npx tsc --noEmit`, `git diff --check`, the
+guarded production build, preserved LayerZero preflight `21/21`, and revised
+receiver `forge test --use solc --offline -vv` `7/7`. No live transaction or
+deployment was submitted. Browser rendering, wallet prompts, 100%/75% zoom,
+and interactive delivery verification remain manual/pending in the absence of
+an available browser session.
+
+Acceptance-prep follow-up: `GasStationPanel.tsx` now clears a stale quote when
+the modal closes or its source, destination or required refill changes, while
+leaving persisted recovery and the underlying Pay draft intact. Focused tests,
+TypeScript, whitespace checks and the guarded production build pass after the
+fix; the single server is healthy at `http://localhost:3001`. The documented
+Arbitrum payer currently has `0.0099832161357715 ETH` and `18.797066 USDC`, so
+it must not be drained to manufacture the zero-ETH scenario. A suitable
+customer-controlled Stellar account and fresh merchant address are still
+required before fresh quote/read-only acceptance checks. Browser acceptance is
+not complete; the pre-restructuring integration checkpoint is already
+`9acfee2`/`gas-station-integration-implemented-2026-12-29`, while the UI
+correction remains outside that checkpoint pending manual review.
+
 ## Current LayerZero custom OApp deployment result — 2026-12-29
 
 The authorized incremental custom-OApp deployment completed on Testnet. The

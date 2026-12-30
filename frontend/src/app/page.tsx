@@ -19,7 +19,6 @@ import { type SppVaultAccess } from "@/lib/spp";
 import {
   AuthProvider,
   BurnerPaymentReceipt,
-  MuxedInvoice,
   NetworkMode,
   SettlementRail,
   WalletSession,
@@ -48,8 +47,6 @@ import {
 import { isSuccessfulSettlement } from "@/lib/paymentGuards.mjs";
 import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 
-const INITIAL_INVOICES: MuxedInvoice[] = [];
-
 export default function HomePage() {
   const [activeTab, setActiveTab] = useState<"pay" | "receive" | "vault" | "activity">("pay");
   const [networkMode, setNetworkMode] = useState<NetworkMode>("testnet");
@@ -60,7 +57,6 @@ export default function HomePage() {
     networkMode === "simulator" ? demoVaultBalanceUsdc : liveVaultBalanceUsdc;
   const [vaultDecrypted, setVaultDecrypted] = useState<boolean>(false);
   const [pickerOpen, setPickerOpen] = useState<boolean>(false);
-  const [invoices, setInvoices] = useState<MuxedInvoice[]>(INITIAL_INVOICES);
   const [receipts, setReceipts] = useState<BurnerPaymentReceipt[]>([]);
   const [testnetStatus, setTestnetStatus] = useState<TestnetStatus>({
     healthy: true,
@@ -75,6 +71,7 @@ export default function HomePage() {
   const [connectionError, setConnectionError] = useState<string | null>(null);
   const [connectionBusy, setConnectionBusy] = useState(false);
   const [newPaymentRequest, setNewPaymentRequest] = useState(0);
+  const [withdrawalRequest, setWithdrawalRequest] = useState(0);
   const [gasStationOpen, setGasStationOpen] = useState(false);
   const [gasStationRequiredWei, setGasStationRequiredWei] = useState("0");
   const [activityCount, setActivityCount] = useState(0);
@@ -202,40 +199,6 @@ export default function HomePage() {
     }
   };
 
-  const handleInvoiceCreated = (inv: MuxedInvoice) => {
-    setInvoices((prev) => [inv, ...prev]);
-  };
-
-  const handleInvoicePaid = (
-    muxedId: number,
-    paidVia: SettlementRail,
-    inboundTxHash: string,
-    stellarTxHash: string,
-    stellarExplorerUrl: string
-  ) => {
-    if (networkMode !== "simulator") return;
-    setInvoices((prev) =>
-      prev.map((inv) => {
-        if (inv.muxedId === muxedId && !inv.paid) {
-          if (networkMode === "simulator") {
-            setDemoVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
-          } else {
-            setLiveVaultBalanceUsdc((bal) => bal + inv.amountUsdc);
-          }
-          return {
-            ...inv,
-            paid: true,
-            paidVia,
-            inboundTxHash,
-            stellarTxHash,
-            stellarExplorerUrl,
-          };
-        }
-        return inv;
-      })
-    );
-  };
-
   const handleBurnerPaid = (
     stellarUsedUsdc: number,
     receipt: BurnerPaymentReceipt
@@ -361,10 +324,10 @@ export default function HomePage() {
 
         {activeTab === "receive" ? (
           <ReceivePrivatelyTab
-            invoices={invoices}
-            onInvoiceCreated={handleInvoiceCreated}
-            onInvoicePaid={handleInvoicePaid}
             networkMode={networkMode}
+            sppVaultAccess={sppVaultAccess}
+            onVaultAccessChange={setSppVaultAccess}
+            onVaultBalanceChange={setLiveVaultBalanceUsdc}
           />
         ) : activeTab === "pay" ? (
           <SpendPrivatelyTab
@@ -384,6 +347,7 @@ export default function HomePage() {
             onResetDemoDeductions={() => void handleResetDemoDeductions()}
             networkMode={networkMode}
             newPaymentRequest={newPaymentRequest}
+            withdrawalRequest={withdrawalRequest}
             onRefreshPortfolio={async () => {
               const fresh = await fetchDiscoveredPortfolio(session);
               setSession(session.isSampleWallet ? applySessionDeductions(fresh, loadSessionDeductions()) : fresh);
@@ -402,6 +366,7 @@ export default function HomePage() {
               }}
               onBalanceChange={setLiveVaultBalanceUsdc}
               onStartPayment={() => { setActiveTab("pay"); setNewPaymentRequest((current) => current + 1); }}
+              onWithdraw={() => { setActiveTab("pay"); setWithdrawalRequest((current) => current + 1); }}
             />
 
             <details className="rounded-xl border border-white/[0.08] bg-[#111318] p-4">

@@ -28,6 +28,7 @@ interface SppVaultPanelProps {
   onAccessChange: (access: SppVaultAccess | null) => void;
   onBalanceChange: (balanceUsdc: number) => void;
   onStartPayment?: () => void;
+  onWithdraw?: () => void;
 }
 
 function formatUnits7(units: bigint): string {
@@ -69,6 +70,7 @@ export function SppVaultPanel({
   onAccessChange,
   onBalanceChange,
   onStartPayment,
+  onWithdraw,
 }: SppVaultPanelProps) {
   const [passphrase, setPassphrase] = useState("");
   const [busy, setBusy] = useState(false);
@@ -186,16 +188,16 @@ export function SppVaultPanel({
   };
 
   return (
-    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-5 lg:col-span-7" data-testid="spp-vault-panel">
+    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-4" data-testid="spp-vault-panel">
       <div className="flex items-start justify-between gap-4">
         <div className="flex items-start gap-3">
           <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-sm font-semibold text-white">SPP Private Vault</h2>
+            <h2 className="text-sm font-semibold text-white">Private Vault</h2>
             <p className="mt-1 text-xs leading-5 text-slate-400">
-              Existing Stellar Private Payments holdings, synchronized from encrypted OPFS storage.
+              Existing private USDC holdings, synchronized from the encrypted Vault on this browser.
             </p>
           </div>
         </div>
@@ -225,11 +227,11 @@ export function SppVaultPanel({
           </div>
           <div className="grid gap-2 text-[11px] sm:grid-cols-2">
             <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
-              <span className="block text-slate-500">Note owner</span>
+              <span className="block text-slate-500">Private Vault owner</span>
               <span className="mt-1 block font-mono text-emerald-200">{publicAddress(access.fundingIdentity.address)}</span>
             </div>
             <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
-              <span className="block text-slate-500">{access.payoutIdentityIsFresh ? "Fresh withdrawal signer" : "Historical withdrawal signer"}</span>
+              <span className="block text-slate-500">{access.payoutIdentityIsFresh ? "Withdrawal signing address" : "Historical signing address"}</span>
               <span className="mt-1 block font-mono text-sky-200">{publicAddress(access.payoutIdentity.address)}</span>
               {!access.payoutIdentityIsFresh && <span className="mt-1 block leading-4 text-amber-200/80">Read-only recovery signer. Private payments require a separate fresh payout identity.</span>}
             </div>
@@ -257,6 +259,11 @@ export function SppVaultPanel({
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
             <span className="text-[11px] text-slate-500">Receive notes and private payments use this same note owner.</span>
             <div className="flex items-center gap-2">
+              {onWithdraw && (
+                <button type="button" onClick={onWithdraw} className="inline-flex min-h-[34px] items-center rounded-lg border border-emerald-400/30 bg-emerald-400/10 px-2.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-400/20">
+                  Withdraw private funds
+                </button>
+              )}
               {onStartPayment && (
                 <button type="button" onClick={onStartPayment} className="inline-flex min-h-[34px] items-center rounded-lg bg-sky-500 px-2.5 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">
                   Start a payment

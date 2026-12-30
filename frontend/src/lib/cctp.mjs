@@ -16,6 +16,7 @@ export const CCTP_STANDARD_ATTESTATION_TIMEOUT_MS = 30 * 60 * 1000;
 // guarantees. Keep these labels close to the route metadata so the UI never
 // invents a completion estimate for an unsupported source.
 export const CCTP_ATTESTATION_ESTIMATES = Object.freeze({
+  "eth-sepolia": Object.freeze({ fast: "about 8 seconds", standard: "about 15–19 minutes" }),
   base: Object.freeze({ fast: "about 8 seconds", standard: "about 15–19 minutes" }),
   arbitrum: Object.freeze({ fast: "about 8 seconds", standard: "about 15–19 minutes" }),
   stellar: Object.freeze({ fast: null, standard: "about 5 seconds" }),
@@ -33,6 +34,17 @@ export const CCTP_STELLAR_TESTNET = Object.freeze({
 });
 
 export const CCTP_EVM_TESTNET_ROUTES = Object.freeze({
+  "eth-sepolia": Object.freeze({
+    id: "eth-sepolia",
+    label: "Ethereum Sepolia",
+    chainId: 11155111,
+    domain: 0,
+    rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
+    usdc: "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238",
+    tokenMessenger: "0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA",
+    messageTransmitter: "0xE737e5cebeeba77EFE34d4AA090756590b1CE275",
+    explorerTx: "https://sepolia.etherscan.io/tx/",
+  }),
   base: Object.freeze({
     id: "base",
     label: "Base Sepolia",
@@ -57,7 +69,7 @@ export const CCTP_EVM_TESTNET_ROUTES = Object.freeze({
   }),
 });
 
-export const EXECUTABLE_EXTERNAL_CHAINS = Object.freeze(["base", "arbitrum"]);
+export const EXECUTABLE_EXTERNAL_CHAINS = Object.freeze(["eth-sepolia", "base", "arbitrum"]);
 
 /**
  * Circle's Iris endpoint uses the native transaction-hash representation for

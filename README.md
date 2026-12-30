@@ -16,10 +16,10 @@ These examples illustrate the problem; they are not claims of measured market de
 Tacenda presents three current customer actions:
 
 - **Pay:** choose a public Standard payment or a Stellar-centered Private payment. Tacenda discovers supported balances from one connected EVM wallet, plans exact source fragments and displays fees, debits, destination and authorization stages.
-- **Receive:** inspect a controlled Testnet walkthrough where Client A and Client B use independent Stellar receiving identities for SPP deposits. The current invoice preview is unavailable and does not create synthetic payment evidence.
-- **Vault:** inspect and spend existing private holdings from the preserved browser-local SPP state. The `.490000 USDC` private-only settlement is historically verified, but the repository cannot access the developer’s encrypted browser identity or notes.
+- **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, copy an unsigned public `/receive-checkout` link for a separate payer device, import verified payment evidence and complete the delegated SPP deposit. `/receive-test` remains a controlled evidence harness.
+- **Vault:** inspect, withdraw and spend existing private holdings from the preserved browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. The `.490000 USDC` private-only settlement is historically verified, but the repository cannot access the developer’s encrypted browser identity or notes.
 
-The current executable external route set is Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. The separate Standard route is intentionally public and does not use SPP or the Vault.
+The current executable external route set is Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Ethereum Sepolia is implemented locally and remains live-unverified in this checkpoint. The separate Standard route is intentionally public and does not use SPP or the Vault.
 
 ## Why Stellar?
 
@@ -27,11 +27,11 @@ Stellar is the indispensable settlement and privacy core of Tacenda’s distinct
 
 ```mermaid
 flowchart LR
-  W[One connected wallet\nBase / Arbitrum USDC] --> C[Circle CCTP\ntransport into Stellar]
+  W[One connected wallet\nEthereum / Base / Arbitrum USDC] --> C[Circle CCTP\ntransport into Stellar]
   C --> S[Stellar Testnet\nSPP pool and private notes]
   S --> P[Fresh payout G\npublic withdrawal signer]
   P --> E[Stellar CCTP\nattestation and destination mint]
-  E --> M[Requested merchant\nBase or Arbitrum]
+  E --> M[Requested merchant\nEthereum / Base / Arbitrum]
 ```
 
 Tacenda uses the upstream [Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments) protocol and its deployed USDC pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`. SPP provides the private pool, encrypted note lifecycle, deposit and withdrawal operations, and the delegated receiving boundary. The primary note owner can remain different from the receiving signer or fresh payout signer.
@@ -104,17 +104,28 @@ Inspect the linked explorers and Circle Iris records in the transaction ledger. 
 
 Current limitations:
 
-- Testnet only; executable external routes are Base Sepolia and Arbitrum Sepolia USDC.
+- Testnet only; executable external routes are Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC. Ethereum Sepolia is implemented locally but has no live customer execution in this checkpoint.
 - The SPP browser SDK and confidential-token SDK are experimental and require clean-console browser verification.
-- The invoice preview is unavailable; `/receive-test` is a controlled Testnet harness.
+- The old invoice preview has been removed from the primary Receive surface; the new shareable request is unsigned and requires trusted-channel verification. `/receive-test` is a controlled Testnet harness and live customer receiving remains pending browser acceptance.
 - Current Vercel browser, wallet-extension, OPFS and private Vault synchronization remain unverified.
 - Browser-local encrypted identity recovery is not demonstrated as portable, cross-device or seed-phrase-only recovery.
 - The historical strict allocation cap failed; adaptive live execution was not used.
 - Public wallet relationships, addresses, amounts, timing, CCTP records, pool activity and merchant history remain correlation risks.
-- Gas awareness is partial. The destination relayer checks its own native gas, but route-wide customer gas/reserve preflight is not complete.
+- EVM gas awareness is implemented locally for the supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid approval, burn and Standard merchant-transfer legs, including Base L1 data fees and fail-closed planner integration. Portfolio discovery also reports classic Stellar XLM above the account reserve, but Soroban resource fees, USDC trustline/future-trustline requirements, SPP fees, generic sponsorship and browser payment verification remain partial or pending.
 - Selective disclosure and genuine invoice support are not implemented current capabilities.
 
-Future improvements are not submission claims: full route-wide gas awareness, Stellar-sponsored receiving identities and fee-bumped private settlement, XLM-funded cross-chain gas refuelling, additional networks/assets, portable encrypted recovery, verified selective disclosure and genuine invoice support.
+Future improvements are not submission claims: complete Stellar XLM/resource-fee awareness, Stellar-sponsored receiving identities and fee-bumped private settlement, XLM-funded cross-chain gas refuelling, additional networks/assets, portable encrypted recovery, verified selective disclosure and genuine invoice support.
+
+The isolated LayerZero gas-station PoC now contains a state-aware read-only
+preflight under [`poc/layerzero-gas-station`](poc/layerzero-gas-station). It
+binds fresh quotes to the exact recipient/amount/route/simulation, accounts for
+resource and inclusion fees, detects restoration/TTL signals, checks XLM above
+reserve and fails closed when the current RPC does not expose enough TTL/rent
+data. The custom Stellar and Arbitrum OApps are now deployed and configured on
+Testnet, and one custom message reached Arbitrum Sepolia. The receiver executed
+once, but the Executor credited the native-drop recipient twice, so exact-once
+exact-amount delivery remains an integration blocker. See the
+[deployment evidence](poc/layerzero-gas-station/evidence/custom-oapp-deployment-2026-12-29.md).
 
 The official rubric categories are Working product, Innovation, Market fit and Code quality. This README links the evidence needed to evaluate each category; internal scoring remains in the supporting rubric document and is not presented as a product claim.
 

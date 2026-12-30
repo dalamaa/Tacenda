@@ -1,524 +1,365 @@
 "use client";
 
-import React, { useState } from "react";
-import Link from "next/link";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Clipboard, ExternalLink, LockKeyhole, RefreshCw, ShieldCheck } from "lucide-react";
 import {
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  FileKey2,
-  Link2,
-  MessageCircle,
-  QrCode,
-  Shield,
-  X,
-} from "lucide-react";
+  CCTP_EVM_TESTNET_ROUTES,
+  CCTP_STELLAR_DOMAIN,
+  executeEvmToSppReceiving,
+  fetchCctpFees,
+  grossUpForBps,
+  recoverCctpInboundBurn,
+  selectCctpFeeQuote,
+  type CctpExecutionProgress,
+} from "@/lib/cctp-runtime";
 import {
-  AuditorProof,
-  MuxedInvoice,
-  NetworkMode,
-  SettlementRail,
-} from "@/lib/types";
+  ensureManagedIdentityReady,
+  freshPayoutIdentityBinding,
+  hasPayoutIdentity,
+  hasReceivingIdentity,
+  loadOrCreateReceivingIdentity,
+  unlockFreshPayoutIdentity,
+  unlockFundingIdentity,
+  unlockPayoutIdentity,
+} from "@/lib/payoutIdentity";
+import { openSppReceivingRuntime, openSppRuntime, sppVaultSnapshot, type SppReceivingRuntime, type SppVaultAccess } from "@/lib/spp";
+import { VERIFIED_SPP_PRIMARY_ADDRESS } from "@/components/SppVaultPanel";
+import { NetworkMode } from "@/lib/types";
+import { isExecutableReceivingNetwork, NETWORK_REGISTRY } from "@/lib/networkRegistry";
 import {
-  createMuxedInvoice,
-  verifyAuditorViewKey,
-} from "@/lib/stellar";
+  createSppReceivingRequest,
+  encodePublicReceivingRequest,
+  loadSppReceivingRequests,
+  saveSppReceivingRequest,
+  type PersistedSppReceivingRequest,
+  type ReceivingRequestStatus,
+  type ReceivingSourceChain,
+} from "@/lib/receivingRequest";
 
 interface ReceivePrivatelyTabProps {
-  invoices: MuxedInvoice[];
-  onInvoiceCreated: (invoice: MuxedInvoice) => void;
-  onInvoicePaid: (
-    muxedId: number,
-    paidVia: SettlementRail,
-    inboundTxHash: string,
-    stellarTxHash: string,
-    stellarExplorerUrl: string
-  ) => void;
   networkMode: NetworkMode;
+  sppVaultAccess: SppVaultAccess | null;
+  onVaultAccessChange: (access: SppVaultAccess | null) => void;
+  onVaultBalanceChange: (balanceUsdc: number) => void;
 }
 
-const CHECKOUT_RAILS: { id: SettlementRail; label: string; sub: string }[] = [
-  {
-    id: "base",
-    label: "Base Sepolia USDC",
-    sub: "Circle CCTP route foundation — manual verification pending",
-  },
-  {
-    id: "arbitrum",
-    label: "Arbitrum Sepolia USDC",
-    sub: "Circle CCTP route foundation — manual verification pending",
-  },
-  {
-    id: "stellar",
-    label: "Stellar Testnet USDC",
-    sub: "Use the verified Vault deposit flow; invoice mapping is not live",
-  },
-];
+type Quote = {
+  feeBps: number;
+  finalityThreshold: number;
+  expectedGrossUsdc: string;
+  maximumGrossUsdc: string;
+  cctpFeeUsdc: string;
+  draftKey: string;
+};
 
-export function ReceivePrivatelyTab({
-  invoices,
-  onInvoiceCreated,
-  onInvoicePaid,
-  networkMode,
-}: ReceivePrivatelyTabProps) {
-  const [amountInput, setAmountInput] = useState("10.00");
-  const [memoInput, setMemoInput] = useState("Order reference");
-  const [creating, setCreating] = useState(false);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+const RECEIVING_NETWORKS = (["base", "arbitrum", "eth-sepolia"] as const).filter(isExecutableReceivingNetwork);
+const STATUS_LABELS: Record<ReceivingRequestStatus, string> = {
+  draft: "Draft", "preparing-receiver": "Preparing receiver", "awaiting-payment": "Awaiting payment", "source-submitted": "Payment submitted", attestation: "Verifying payment", "arrived-stellar": "Arrived on Stellar", shielding: "Shielding into Vault", complete: "Complete", interrupted: "Interrupted — recoverable", failed: "Failed — review required",
+};
 
-  // Client Checkout Drawer state
-  const [checkoutInvoice, setCheckoutInvoice] = useState<MuxedInvoice | null>(
-    null
-  );
-  const [checkoutRail, setCheckoutRail] = useState<SettlementRail>("base");
-  const [clientTxHash, setClientTxHash] = useState("");
-  const [settling, setSettling] = useState(false);
-  const [settleError, setSettleError] = useState<string | null>(null);
+function errorMessage(error: unknown): string { return error instanceof Error ? error.message : "The receiving request could not be completed."; }
+function parseSixDecimalUnits(value: string): bigint | null {
+  const normalized = value.trim();
+  if (!/^\d+(\.\d{1,6})?$/.test(normalized)) return null;
+  const [whole, fraction = ""] = normalized.split(".");
+  const units = BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, "0") || "0");
+  return units > 0n ? units : null;
+}
+function formatSixDecimalUnits(units: bigint): string { return `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, "0")}`; }
+function formatSevenDecimalUnits(units: bigint): string { return `${units / 10_000_000n}.${(units % 10_000_000n).toString().padStart(7, "0")}`; }
+function shortAddress(value: string): string { return `${value.slice(0, 8)}…${value.slice(-8)}`; }
+function formatFeePercent(feeBps: number): string { return `${(feeBps / 100).toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}%`; }
+function draftKeyFor(sourceChain: ReceivingSourceChain, amountUnits: bigint): string { return `${sourceChain}:${amountUnits.toString()}`; }
+function newRequestId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return `receive-${crypto.randomUUID()}`;
+  return `receive-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+function sourceLabel(chain: ReceivingSourceChain): string { return NETWORK_REGISTRY[chain].label; }
+function progressStatus(stage: string): ReceivingRequestStatus {
+  if (["burn-submitted", "burn-observation", "source-burned"].includes(stage)) return "source-submitted";
+  if (stage === "attestation") return "attestation";
+  if (["stellar-forward", "destination-mint", "stellar-arrival-confirmed"].includes(stage)) return "arrived-stellar";
+  if (["confidential-deposit", "shielded"].includes(stage)) return "shielding";
+  return "awaiting-payment";
+}
 
-  // Auditor View Key Proof Modal state
-  const [auditorProof, setAuditorProof] = useState<AuditorProof | null>(null);
+async function fetchDraftQuote(sourceChain: ReceivingSourceChain, targetUnits: bigint, draftKey: string): Promise<Quote> {
+  const fees = await fetchCctpFees(CCTP_EVM_TESTNET_ROUTES[sourceChain].domain, CCTP_STELLAR_DOMAIN);
+  const selected = selectCctpFeeQuote(fees, true);
+  const grossUnits = grossUpForBps(targetUnits, selected.minimumFeeBps);
+  return {
+    feeBps: selected.minimumFeeBps,
+    finalityThreshold: selected.finalityThreshold,
+    expectedGrossUsdc: formatSixDecimalUnits(grossUnits),
+    maximumGrossUsdc: formatSixDecimalUnits(grossUnits),
+    cctpFeeUsdc: formatSixDecimalUnits(grossUnits - targetUnits),
+    draftKey,
+  };
+}
 
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsed = parseFloat(amountInput);
-    if (isNaN(parsed) || parsed <= 0) return;
+export function ReceivePrivatelyTab({ networkMode, sppVaultAccess, onVaultAccessChange, onVaultBalanceChange }: ReceivePrivatelyTabProps) {
+  const [amountInput, setAmountInput] = useState("");
+  const [referenceInput, setReferenceInput] = useState("");
+  const [sourceChain, setSourceChain] = useState<ReceivingSourceChain>("base");
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [quoteError, setQuoteError] = useState<string | null>(null);
+  const [requests, setRequests] = useState<PersistedSppReceivingRequest[]>([]);
+  const [currentRequest, setCurrentRequest] = useState<PersistedSppReceivingRequest | null>(null);
+  const [sourceHashInput, setSourceHashInput] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [status, setStatus] = useState("Create a request for an independent Stellar receiving address.");
+  const [quoteLoading, setQuoteLoading] = useState(false);
+  const [lastQuoteCheckedAt, setLastQuoteCheckedAt] = useState<number | null>(null);
+  const [lastRequestsCheckedAt, setLastRequestsCheckedAt] = useState<number | null>(null);
+  const quoteGeneration = useRef(0);
+  const copiedResetTimer = useRef<number | null>(null);
 
-    setCreating(true);
-    try {
-      const nextId = invoices.length + 1;
-      const inv = await createMuxedInvoice({
-        muxedId: nextId,
-        amountUsdc: parsed,
-        memo: memoInput.trim() || `Invoice #${nextId}`,
+  useEffect(() => {
+    const refresh = () => {
+      const saved = loadSppReceivingRequests();
+      setRequests(saved);
+      setCurrentRequest((current) => current ? saved.find((item) => item.requestId === current.requestId) || null : null);
+      setLastRequestsCheckedAt(Date.now());
+    };
+    refresh();
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === "tacenda:receiving:requests:v1") refresh();
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("tacenda:activity-changed", refresh);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("tacenda:activity-changed", refresh);
+    };
+  }, []);
+
+  useEffect(() => () => {
+    if (copiedResetTimer.current !== null) window.clearTimeout(copiedResetTimer.current);
+  }, []);
+
+  useEffect(() => {
+    const targetUnits = parseSixDecimalUnits(amountInput);
+    const generation = ++quoteGeneration.current;
+    if (!targetUnits || !isExecutableReceivingNetwork(sourceChain)) {
+      setQuote(null);
+      setQuoteError(null);
+      setQuoteLoading(false);
+      return;
+    }
+    const draftKey = draftKeyFor(sourceChain, targetUnits);
+    setQuote(null);
+    setQuoteError(null);
+    setQuoteLoading(true);
+    void fetchDraftQuote(sourceChain, targetUnits, draftKey)
+      .then((nextQuote) => {
+        if (generation !== quoteGeneration.current) return;
+        setQuote(nextQuote);
+        setLastQuoteCheckedAt(Date.now());
+      })
+      .catch((nextError) => {
+        if (generation !== quoteGeneration.current) return;
+        setQuote(null);
+        setQuoteError(errorMessage(nextError));
+      })
+      .finally(() => {
+        if (generation === quoteGeneration.current) setQuoteLoading(false);
       });
-      onInvoiceCreated(inv);
-      setMemoInput("");
+  }, [amountInput, sourceChain]);
+
+  const targetUnits = parseSixDecimalUnits(amountInput);
+  const draftKey = targetUnits ? draftKeyFor(sourceChain, targetUnits) : null;
+  const quoteMatchesDraft = Boolean(quote && draftKey && quote.draftKey === draftKey);
+
+  const refreshDraftQuote = async (): Promise<void> => {
+    if (!targetUnits || !draftKey) {
+      setQuote(null);
+      setQuoteError("Enter a positive USDC amount before refreshing the quote.");
+      return;
+    }
+    const generation = ++quoteGeneration.current;
+    setQuote(null);
+    setQuoteError(null);
+    setQuoteLoading(true);
+    try {
+      const nextQuote = await fetchDraftQuote(sourceChain, targetUnits, draftKey);
+      if (generation !== quoteGeneration.current) return;
+      setQuote(nextQuote);
+      setLastQuoteCheckedAt(Date.now());
+    } catch (nextError) {
+      if (generation === quoteGeneration.current) {
+        setQuote(null);
+        setQuoteError(errorMessage(nextError));
+      }
     } finally {
-      setCreating(false);
+      if (generation === quoteGeneration.current) setQuoteLoading(false);
     }
   };
 
-  const getInvoicePath = (inv: MuxedInvoice) =>
-    `/invoice/${inv.muxedId}?amount=${inv.amountUsdc}&memo=${encodeURIComponent(
-      inv.memo
-    )}&addr=${inv.muxedAddress}`;
-
-  const getInvoiceUrl = (inv: MuxedInvoice) => {
-    const path = getInvoicePath(inv);
-    if (typeof window !== "undefined") {
-      return `${window.location.origin}${path}`;
-    }
-    return `https://tacenda.app${path}`;
+  const persist = (next: PersistedSppReceivingRequest, select = false): void => {
+    saveSppReceivingRequest(next);
+    setRequests((current) => [next, ...current.filter((item) => item.requestId !== next.requestId)]);
+    setCurrentRequest((current) => select || current?.requestId === next.requestId ? next : current);
   };
 
-  const handleCopy = (text: string, key: string) => {
-    navigator.clipboard?.writeText(text);
-    setCopiedKey(key);
-    setTimeout(() => setCopiedKey(null), 1600);
+  const refreshRequests = (): void => {
+    if (busy) return;
+    setBusy("refresh-requests");
+    const saved = loadSppReceivingRequests();
+    setRequests(saved);
+    setCurrentRequest((current) => current ? saved.find((item) => item.requestId === current.requestId) || null : null);
+    setLastRequestsCheckedAt(Date.now());
+    setStatus("Receiving requests refreshed. No transaction was submitted.");
+    setBusy(null);
   };
 
-  const handleWhatsAppShare = (inv: MuxedInvoice) => {
-    const url = getInvoiceUrl(inv);
-    const text = `Tacenda Private Invoice Preview #${inv.muxedId}: $${inv.amountUsdc.toFixed(
-      2
-    )} USDC (${inv.memo}). Live invoice settlement is not enabled in this release: ${url}`;
-    window.open(
-      `https://wa.me/?text=${encodeURIComponent(text)}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
+  const startNewRequest = (): void => {
+    setCurrentRequest(null);
+    setSourceHashInput("");
+    setAmountInput("");
+    setReferenceInput("");
+    setSourceChain("base");
+    quoteGeneration.current += 1;
+    setQuote(null);
+    setQuoteError(null);
+    setError(null);
+    setStatus("Create a request for an independent Stellar receiving address.");
   };
 
-  const handleSettle = async () => {
-    if (!checkoutInvoice) return;
-    setSettleError(
-      networkMode === "simulator"
-        ? "The legacy invoice preview is isolated and cannot submit network requests. Use the SPP Vault in Live Testnet mode for real operations."
-        : "Invoice settlement is not available in this release. Use the verified receiving flow below instead."
-    );
-    return;
+  const selectRequest = (request: PersistedSppReceivingRequest): void => {
+    setCurrentRequest(request);
+    setSourceHashInput(request.sourceTxHash || "");
+    setError(null);
+    setStatus(`Viewing ${request.amountUsdc} USDC ${sourceLabel(request.sourceChain)} request.`);
   };
 
-  const handleExportViewKey = async (inv: MuxedInvoice) => {
-    const proof = await verifyAuditorViewKey(inv);
-    setAuditorProof(proof);
+  const readVault = async (access: SppVaultAccess): Promise<SppVaultAccess> => {
+    const snapshot = await sppVaultSnapshot(access.runtime);
+    return { ...access, balanceUnits7: snapshot.balanceUnits7, noteCount: snapshot.notes.length, notes: snapshot.notes, synchronizedAt: Date.now() };
   };
+
+  const unlockVault = async (): Promise<void> => {
+    setBusy("unlock-vault"); setError(null);
+    try {
+      if (networkMode !== "testnet") throw new Error("Switch to Stellar Testnet before opening the private Vault.");
+      if (!vaultPassphrase) throw new Error("Enter the existing Vault recovery passphrase.");
+      const fundingIdentity = await unlockFundingIdentity(vaultPassphrase);
+      if (fundingIdentity.address !== VERIFIED_SPP_PRIMARY_ADDRESS) throw new Error("The saved Private Vault identity does not match the verified receiving note owner.");
+      const binding = freshPayoutIdentityBinding();
+      const fresh = binding && binding.status !== "completed" ? binding : null;
+      const payoutIdentity = fresh ? await unlockFreshPayoutIdentity(vaultPassphrase, fresh) : hasPayoutIdentity() ? await unlockPayoutIdentity(vaultPassphrase) : (() => { throw new Error("No saved Private Vault withdrawal signer is available; no replacement was created."); })();
+      if (payoutIdentity.address === fundingIdentity.address) throw new Error("The Private Vault owner and withdrawal signer must remain independent.");
+      const runtime = await openSppRuntime({ identity: fundingIdentity, payoutIdentity, passphrase: vaultPassphrase });
+      if (runtime.registrationRequired) { await runtime.stop(); throw new Error("The existing Private Vault identity is not registered on Testnet; no registration transaction was submitted."); }
+      const next = await readVault({ passphrase: vaultPassphrase, fundingIdentity, payoutIdentity, payoutIdentityIsFresh: Boolean(fresh), runtime, balanceUnits7: 0n, noteCount: 0, notes: [], synchronizedAt: 0 });
+      onVaultAccessChange(next); onVaultBalanceChange(Number(next.balanceUnits7) / 10_000_000); setVaultPassphrase("");
+      setStatus("Private Vault unlocked and synchronized. The receiver and payer remain separate workflows.");
+    } catch (nextError) { setError(errorMessage(nextError)); } finally { setBusy(null); }
+  };
+
+  const createRequest = async (event: React.FormEvent): Promise<void> => {
+    event.preventDefault(); setError(null);
+    const draftTargetUnits = parseSixDecimalUnits(amountInput);
+    if (!draftTargetUnits) { setError("Enter a positive USDC amount with at most six decimals."); return; }
+    if (draftTargetUnits <= 100n) { setError("The requested amount must exceed the deployed 0.0001000-USDC SPP pool fee."); return; }
+    if (!sppVaultAccess) { setError("Unlock the existing Private Vault before creating a receiving request."); return; }
+    if (!quote || !quoteMatchesDraft || quote.draftKey !== draftKey) { setError("Wait for a fresh quote for this exact amount and network before creating the request."); return; }
+    const requestId = newRequestId(); const now = new Date().toISOString();
+    const draftAmountUsdc = formatSixDecimalUnits(draftTargetUnits);
+    let draft: PersistedSppReceivingRequest = { version: 1, requestId, amountUsdc: draftAmountUsdc, memo: referenceInput.trim(), receivingAddress: "", createdAt: now, updatedAt: now, sourceChain, status: "preparing-receiver", expectedGrossUsdc: quote.expectedGrossUsdc, maximumGrossUsdc: quote.maximumGrossUsdc, cctpFeeUsdc: quote.cctpFeeUsdc, cctpFeeBps: String(quote.feeBps), expectedStellarUsdc: draftAmountUsdc, sppFeeUsdc: "0.0001000", expectedVaultCreditUsdc: formatSevenDecimalUnits(draftTargetUnits * 10n - 1000n) };
+    persist(draft, true); setBusy("create-request"); setStatus("Preparing a fresh independent Stellar receiving account. No payer transaction has started.");
+    try {
+      const receivingIdentity = await loadOrCreateReceivingIdentity({ requestId, passphrase: sppVaultAccess.passphrase, mode: hasReceivingIdentity(requestId) ? "unlock" : "create" });
+      draft = { ...draft, receivingAddress: receivingIdentity.address, updatedAt: new Date().toISOString() }; persist(draft, true);
+      await ensureManagedIdentityReady(receivingIdentity);
+      const request = createSppReceivingRequest({ requestId, amountUsdc: draft.amountUsdc, memo: draft.memo, receivingIdentity, createdAt: draft.createdAt });
+      draft = { ...draft, ...request, status: "awaiting-payment", updatedAt: new Date().toISOString() }; persist(draft, true);
+      setAmountInput(""); setReferenceInput(""); setSourceHashInput(""); setQuote(null); setQuoteError(null);
+      setStatus("Request ready. Share the public payment link with the payer; their browser will not receive Vault credentials.");
+    } catch (nextError) {
+      draft = { ...draft, status: "failed", error: errorMessage(nextError), updatedAt: new Date().toISOString() }; persist(draft, true); setError(errorMessage(nextError));
+    } finally { setBusy(null); }
+  };
+
+  const copyPaymentLink = async (): Promise<void> => {
+    if (!currentRequest?.receivingAddress || !navigator.clipboard) { setError("This browser cannot copy the payment link. Use a supported browser clipboard or share the public request data manually."); return; }
+    try {
+      const encoded = encodePublicReceivingRequest(currentRequest);
+      const link = `${window.location.origin}/receive-checkout?request=${encodeURIComponent(encoded)}`;
+      await navigator.clipboard.writeText(link);
+      setCopied(true); setError(null); setStatus("Public payment link copied. It contains no Vault credential or protected identity.");
+      if (copiedResetTimer.current !== null) window.clearTimeout(copiedResetTimer.current);
+      copiedResetTimer.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch (nextError) { setError(errorMessage(nextError)); }
+  };
+
+  const importPaymentEvidence = async (): Promise<void> => {
+    if (!currentRequest?.receivingAddress) { setError("Prepare the receiving address before importing payment evidence."); return; }
+    const sourceTxHash = sourceHashInput.trim();
+    const expectedGrossUnits6 = currentRequest.expectedGrossUsdc ? parseSixDecimalUnits(currentRequest.expectedGrossUsdc) : undefined;
+    setBusy("import-evidence"); setError(null);
+    try {
+      const evidence = await recoverCctpInboundBurn({ sourceChain: currentRequest.sourceChain, sourceTxHash, expectedStellarRecipient: currentRequest.receivingAddress, expectedGrossUnits6: expectedGrossUnits6 ?? undefined });
+      const next: PersistedSppReceivingRequest = { ...currentRequest, status: evidence.isNonceUsed ? "arrived-stellar" : "source-submitted", sourceTxHash: evidence.sourceTxHash, stellarTxHash: evidence.stellarMintTxHash || currentRequest.stellarTxHash, updatedAt: new Date().toISOString(), lastProgress: evidence.isNonceUsed ? "Confirmed CCTP burn and existing Stellar mint. Ready to shield into the Private Vault." : "Confirmed CCTP burn and request-bound recipient. Circle attestation is verified." };
+      persist(next); setSourceHashInput(evidence.sourceTxHash); setStatus(next.lastProgress || "Payment evidence verified read-only. No transaction was submitted.");
+    } catch (nextError) { setError(errorMessage(nextError)); }
+    finally { setBusy(null); }
+  };
+
+  const shieldIntoVault = async (): Promise<void> => {
+    if (!currentRequest || !sppVaultAccess || !currentRequest.sourceTxHash) { setError("Unlock the Private Vault and import a confirmed payer burn before shielding."); return; }
+    setBusy("shield"); setError(null); let runtime: SppReceivingRuntime | null = null;
+    try {
+      const receivingIdentity = await loadOrCreateReceivingIdentity({ requestId: currentRequest.requestId, passphrase: sppVaultAccess.passphrase, mode: "unlock" });
+      runtime = await openSppReceivingRuntime({ primaryIdentity: sppVaultAccess.fundingIdentity, receivingIdentity, passphrase: sppVaultAccess.passphrase });
+      const updateProgress = (progress: CctpExecutionProgress): void => { persist({ ...currentRequest, status: progressStatus(progress.stage), lastProgress: progress.label, sourceTxHash: progress.transactionHash || currentRequest.sourceTxHash, updatedAt: new Date().toISOString() }); setStatus(progress.label); };
+      const receipt = await executeEvmToSppReceiving({ sourceChain: currentRequest.sourceChain, sourceId: currentRequest.requestId, amountUsdc: currentRequest.amountUsdc, approvedGrossAmountUsdc: currentRequest.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: currentRequest.maximumGrossUsdc, approvedFeeBps: currentRequest.cctpFeeBps, receivingStellarAddress: receivingIdentity.address, sppRuntime: runtime, walletProvider: "metamask", resumeSourceTxHash: currentRequest.sourceTxHash, onProgress: updateProgress });
+      const completed: PersistedSppReceivingRequest = { ...currentRequest, status: "complete", sourceTxHash: receipt.sourceTxHash, stellarTxHash: receipt.destinationTxHash, sppDepositTxHash: receipt.privateSettlementTxHash || receipt.confidentialDepositTxHash, updatedAt: new Date().toISOString(), lastProgress: "Payment shielded into the Private Vault." };
+      persist(completed); const refreshed = await readVault(sppVaultAccess); onVaultAccessChange(refreshed); onVaultBalanceChange(Number(refreshed.balanceUnits7) / 10_000_000); setStatus("Complete. The verified payment was shielded into the Private Vault.");
+    } catch (nextError) { const message = errorMessage(nextError); persist({ ...currentRequest, status: currentRequest.sourceTxHash ? "interrupted" : "failed", error: message, updatedAt: new Date().toISOString() }); setError(message); }
+    finally { if (runtime) await runtime.stop().catch(() => undefined); setBusy(null); }
+  };
+
+  const active = Boolean(currentRequest && !["complete", "failed"].includes(currentRequest.status));
+  const draftIsValid = Boolean(targetUnits && targetUnits > 100n);
+  const viewingExistingRequest = Boolean(currentRequest);
+  const activeRequestCount = requests.filter((request) => !["complete", "failed"].includes(request.status)).length;
+  const checkedLabel = lastRequestsCheckedAt ? new Date(lastRequestsCheckedAt).toLocaleTimeString() : "Not checked yet";
 
   return (
-    <div className="grid gap-6 lg:grid-cols-12">
-      {/* Left: Universal Muxed Invoice Creator (Amount + Memo only) */}
-      <div className="lg:col-span-5">
-        <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-          <div className="mb-4">
-            <h2 className="text-sm font-semibold text-white">
-              Receive USDC privately
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-400">
-              A genuine validated Stellar muxed contract address and invoice deposit route are still pending. The verified Testnet receiving path is the SPP harness, which deposits notes owned by the existing primary identity.
-            </p>
-          </div>
-
-          <form onSubmit={handleCreate} className="space-y-4">
-            <div>
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Amount (USDC)
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.01"
-                required
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-base tabular-nums text-white outline-none transition focus:border-sky-500/60"
-                placeholder="10.00"
-              />
-            </div>
-
-            <div>
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Memo / Title
-              </label>
-              <input
-                type="text"
-                required
-                value={memoInput}
-                onChange={(e) => setMemoInput(e.target.value)}
-                className="min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 text-sm text-white outline-none transition focus:border-sky-500/60"
-                placeholder="e.g. Order reference"
-              />
-            </div>
-
-            <button
-              type="submit"
-              disabled
-              className="min-h-[44px] w-full rounded-lg bg-sky-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
-            >
-              {creating
-                ? "Generating preview…"
-                : "Invoice preview unavailable"}
-            </button>
+    <div className="mx-auto max-w-5xl space-y-4" data-testid="receive-privately">
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(320px,0.9fr)]">
+        <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4 sm:p-5">
+          <div className="flex items-start gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-emerald-400/25 bg-emerald-400/10 text-emerald-300"><ShieldCheck className="h-4 w-4" /></div><div><h1 className="text-base font-semibold text-white">Receive privately</h1><p className="mt-1 text-xs leading-5 text-slate-400">Receive USDC into your Private Vault without sharing your primary wallet address.</p></div></div>
+          {viewingExistingRequest && <div className="mt-4 flex items-start justify-between gap-3 rounded-lg border border-sky-400/15 bg-sky-400/[0.04] p-3 text-[11px] text-sky-100"><span>Viewing an existing request. The composer below is a separate new-request draft and cannot edit this request.</span><button type="button" onClick={startNewRequest} className="shrink-0 font-semibold text-sky-300 hover:text-sky-200">Back to new request</button></div>}
+          <form onSubmit={(event) => void createRequest(event)} className="mt-5 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2"><label className="block text-[11px] font-medium text-slate-400">Requested amount (USDC)<input aria-label="Receive amount" type="text" inputMode="decimal" value={amountInput} onChange={(event) => { quoteGeneration.current += 1; setAmountInput(event.target.value); setQuote(null); setQuoteError(null); }} placeholder="0.00" className="mt-1.5 min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 font-mono text-base tabular-nums text-white outline-none transition focus:border-sky-400/60" /></label><label className="block text-[11px] font-medium text-slate-400">Supported sender network<select aria-label="Sender network" value={sourceChain} onChange={(event) => { quoteGeneration.current += 1; setSourceChain(event.target.value as ReceivingSourceChain); setQuote(null); setQuoteError(null); }} className="mt-1.5 min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-sm text-white outline-none focus:border-sky-400/60">{RECEIVING_NETWORKS.map((chain) => <option key={chain} value={chain}>{sourceLabel(chain)}</option>)}</select></label></div>
+            <label className="block text-[11px] font-medium text-slate-400">Payment reference <span className="font-normal text-slate-600">optional</span><input aria-label="Payment reference" type="text" value={referenceInput} onChange={(event) => setReferenceInput(event.target.value)} placeholder="Optional order reference" className="mt-1.5 min-h-[44px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-sm text-white outline-none focus:border-sky-400/60" /></label>
+            <div className="rounded-lg border border-white/[0.07] bg-[#090A0D] p-3 text-[11px] text-slate-400"><div className="flex items-center justify-between gap-3"><span>Private Vault destination</span><span className={sppVaultAccess ? "text-emerald-300" : "text-amber-300"}>{sppVaultAccess ? "Unlocked" : "Unlock required"}</span></div><div className="mt-1 text-slate-500">The protected Vault owner stays local and is never placed in a payment link.</div></div>
+            {quoteMatchesDraft && quote && targetUnits && <div className="rounded-lg border border-sky-400/15 bg-sky-400/[0.04] p-3 text-[11px] text-slate-300"><div className="flex items-center justify-between gap-3"><span>Fresh CCTP quote</span><span className="text-right text-sky-200">{quote.finalityThreshold === 2000 ? "Standard" : "Fast"} · {formatFeePercent(quote.feeBps)}{lastQuoteCheckedAt ? ` · ${new Date(lastQuoteCheckedAt).toLocaleTimeString()}` : ""}</span></div><div className="mt-2 grid gap-1 sm:grid-cols-2"><span>Requested Stellar arrival <strong className="font-mono text-white">{formatSixDecimalUnits(targetUnits)} USDC</strong></span><span>Expected payer debit <strong className="font-mono text-white">{quote.expectedGrossUsdc} USDC</strong></span><span>Maximum payer debit <strong className="font-mono text-white">{quote.maximumGrossUsdc} USDC</strong></span><span>CCTP fee reserve <strong className="font-mono text-white">{quote.cctpFeeUsdc} USDC</strong></span><span>Expected Vault credit <strong className="font-mono text-white">{draftIsValid ? formatSevenDecimalUnits(targetUnits * 10n - 1000n) : "—"} USDC</strong></span></div><p className="mt-2 text-[10px] text-slate-500">The requested Stellar arrival and net Vault credit are different because the deployed SPP deposit fee is deducted during shielding.</p><button type="button" onClick={() => void refreshDraftQuote()} disabled={busy !== null || quoteLoading} className="mt-3 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-sky-400/25 px-2.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-400/10 disabled:opacity-40"><RefreshCw className={quoteLoading ? "h-3 w-3 animate-spin" : "h-3 w-3"} />{quoteLoading ? "Refreshing quote…" : "Refresh quote"}</button></div>}
+            {quoteLoading && !quoteMatchesDraft && targetUnits && <div className="rounded-lg border border-sky-400/15 bg-sky-400/[0.04] p-3 text-[11px] text-sky-100">Refreshing a quote for this exact amount and network…</div>}
+            {quoteError && <div className="flex gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] p-3 text-[11px] text-amber-200"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{quoteError}</div>}
+            <button type="submit" disabled={busy !== null || !sppVaultAccess || !draftIsValid || !quoteMatchesDraft} className="min-h-[44px] w-full rounded-lg bg-emerald-400 px-4 text-xs font-semibold text-slate-950 transition hover:bg-emerald-300 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{busy === "create-request" ? "Preparing private receiving address…" : "Create payment request"}</button>
           </form>
+          {!sppVaultAccess && <div className="mt-4 rounded-lg border border-amber-400/20 bg-amber-400/[0.04] p-3"><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><LockKeyhole className="h-3.5 w-3.5" />Unlock your Private Vault</div><p className="mt-1 text-[11px] leading-5 text-slate-400">This unlocks only the encrypted Vault identity already saved on this origin. It does not create a replacement or authorize a payer transaction.</p><input type="password" value={vaultPassphrase} onChange={(event) => setVaultPassphrase(event.target.value)} placeholder="Vault recovery passphrase" autoComplete="current-password" className="mt-3 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-sm text-white outline-none focus:border-amber-300/60" /><button type="button" onClick={() => void unlockVault()} disabled={busy !== null || !vaultPassphrase} className="mt-2 min-h-[40px] rounded-lg border border-amber-300/30 px-3 text-[11px] font-semibold text-amber-100 hover:bg-amber-300/10 disabled:opacity-40">{busy === "unlock-vault" ? "Synchronizing Vault…" : "Unlock and sync Vault"}</button></div>}
+        </section>
 
-          <div className="mt-4 rounded-lg border border-white/[0.06] bg-[#090A0D] p-3 text-[11px] text-slate-400">
-            <span className="font-medium text-emerald-200">Verified Testnet receiving flow:</span> use the <Link href="/receive-test" className="font-medium text-emerald-300 hover:text-emerald-200">receiving walkthrough</Link>, then open Vault to synchronize the resulting private notes. The invoice preview above is unavailable and does not create a hash, balance or synthetic payment evidence.
-          </div>
-        </div>
+        <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2"><Clipboard className="h-4 w-4 text-sky-300" /><h2 className="text-sm font-semibold text-white">{currentRequest ? "Receiving request details" : "New request preview"}</h2></div><div className="flex items-center gap-2">{currentRequest && <span className="rounded-md bg-white/[0.06] px-2 py-1 text-[10px] text-slate-400">{STATUS_LABELS[currentRequest.status]}</span>}{currentRequest && <button type="button" onClick={startNewRequest} className="min-h-[32px] rounded-md border border-sky-400/25 px-2.5 text-[10px] font-semibold text-sky-100 hover:bg-sky-400/10">New request</button>}</div></div>
+          <p className="mt-2 text-[11px] leading-5 text-slate-400">{currentRequest ? "This request is selected explicitly. Its link, accounting and reconciliation state are isolated from the new-request composer." : "Enter an amount to preview the payer debit and expected Vault credit. No request or payment link exists until you create one."}</p>
+          {currentRequest ? <div className="mt-4 space-y-3 text-[11px]">
+            <div className="rounded-lg border border-white/[0.07] bg-[#090A0D] p-3"><div className="flex justify-between gap-3"><span className="text-slate-500">Request</span><span className="font-mono text-slate-300">{currentRequest.requestId.slice(0, 20)}…</span></div><div className="mt-1 flex justify-between gap-3"><span className="text-slate-500">Amount</span><span className="font-mono text-white">{currentRequest.amountUsdc} USDC</span></div><div className="mt-1 flex justify-between gap-3"><span className="text-slate-500">Network</span><span className="text-slate-300">{sourceLabel(currentRequest.sourceChain)}</span></div>{currentRequest.memo && <div className="mt-1 flex justify-between gap-3"><span className="text-slate-500">Reference</span><span className="text-right text-slate-300">{currentRequest.memo}</span></div>}{currentRequest.receivingAddress && <div className="mt-1 flex justify-between gap-3"><span className="text-slate-500">Private receiving address</span><span className="font-mono text-slate-300">{shortAddress(currentRequest.receivingAddress)}</span></div>}</div>
+            {currentRequest.receivingAddress && <button type="button" onClick={() => void copyPaymentLink()} disabled={busy !== null || ["preparing-receiver", "failed"].includes(currentRequest.status)} className="inline-flex min-h-[40px] w-full items-center justify-center gap-2 rounded-lg border border-sky-400/30 px-3 text-[11px] font-semibold text-sky-100 hover:bg-sky-400/10 disabled:opacity-40">{copied ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> : <Clipboard className="h-3.5 w-3.5" />}{copied ? "Payment link copied" : "Copy payment link"}</button>}
+            {active && currentRequest.receivingAddress && <div className="rounded-lg border border-white/[0.07] bg-[#090A0D] p-3"><div className="font-medium text-slate-300">Verify received payment</div><p className="mt-1 leading-5 text-slate-500">The payer’s browser does not share localStorage with this browser. Import the confirmed source burn hash from their receipt; Tacenda verifies the chain, native USDC, CCTP destination, recipient, amount, attestation, nonce and replay state before shielding.</p><label className="mt-3 block text-[10px] text-slate-500">Payer transaction hash<input aria-label="Payer transaction hash" value={sourceHashInput} onChange={(event) => setSourceHashInput(event.target.value)} placeholder="0x confirmed source burn hash" className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 font-mono text-[11px] text-white outline-none focus:border-sky-400/60" /></label><button type="button" onClick={() => void importPaymentEvidence()} disabled={busy !== null || !sourceHashInput.trim()} className="mt-2 min-h-[40px] w-full rounded-lg border border-sky-400/30 px-3 text-[11px] font-semibold text-sky-100 hover:bg-sky-400/10 disabled:opacity-40">{busy === "import-evidence" ? "Verifying public payment…" : "Verify received payment"}</button>{currentRequest.sourceTxHash && <button type="button" onClick={() => void shieldIntoVault()} disabled={busy !== null || !sppVaultAccess || currentRequest.status === "complete"} className="mt-2 min-h-[42px] w-full rounded-lg bg-emerald-400 px-3 text-[11px] font-semibold text-slate-950 hover:bg-emerald-300 disabled:opacity-40">{busy === "shield" ? "Shielding into Private Vault…" : sppVaultAccess ? "Shield verified payment into Vault" : "Unlock Vault to shield payment"}</button>}</div>}
+            <div className="rounded-lg border border-white/[0.06] p-3 text-slate-500"><div className="font-medium text-slate-300">Request status</div><div className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1">{(["preparing-receiver", "awaiting-payment", "source-submitted", "attestation", "arrived-stellar", "shielding", "complete"] as ReceivingRequestStatus[]).map((stage) => <span key={stage} className={currentRequest.status === stage ? "text-sky-200" : ""}>{STATUS_LABELS[stage]}</span>)}</div><details className="mt-3 border-t border-white/[0.07] pt-2"><summary className="cursor-pointer text-[11px] text-sky-300">Technical request details</summary><p className="mt-2 leading-5">The public link contains only a versioned unsigned request: request identifier, Testnet native USDC, exact amount, source network, independent receiving G address and optional reference. It never contains the protected Vault identity, passphrase or browser storage. An unsigned link is not an authenticated invoice; confirm the request with the receiver through a trusted channel before authorization.</p>{currentRequest.sourceTxHash && <a className="mt-2 inline-flex items-center gap-1 text-sky-300 hover:text-sky-200" href={`${CCTP_EVM_TESTNET_ROUTES[currentRequest.sourceChain].explorerTx}${currentRequest.sourceTxHash}`} target="_blank" rel="noreferrer">Open source transaction <ExternalLink className="h-3 w-3" /></a>}</details></div>
+          </div> : quoteMatchesDraft && quote && targetUnits ? <div className="mt-5 rounded-lg border border-sky-400/15 bg-sky-400/[0.04] p-3 text-[11px] text-slate-300"><div className="font-medium text-sky-100">Current draft preview</div><div className="mt-3 space-y-1.5"><div className="flex justify-between gap-3"><span className="text-slate-500">Requested arrival</span><span className="font-mono text-white">{formatSixDecimalUnits(targetUnits)} USDC</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Sender network</span><span className="text-slate-200">{sourceLabel(sourceChain)}</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Expected payer debit</span><span className="font-mono text-white">{quote.expectedGrossUsdc} USDC</span></div><div className="flex justify-between gap-3"><span className="text-slate-500">Expected Vault credit</span><span className="font-mono text-white">{draftIsValid ? formatSevenDecimalUnits(targetUnits * 10n - 1000n) : "—"} USDC</span></div>{referenceInput.trim() && <div className="flex justify-between gap-3"><span className="text-slate-500">Reference</span><span className="text-right text-slate-200">{referenceInput.trim()}</span></div>}</div><p className="mt-3 text-[10px] leading-4 text-slate-500">Create the request to generate its independent receiving address and payment link.</p></div> : <div className="mt-5 rounded-lg border border-dashed border-white/[0.1] px-3 py-5 text-center text-[11px] text-slate-500">Enter a positive amount and select a supported sender network to preview receiving instructions and exact draft accounting.</div>}
+        </section>
       </div>
-
-      {/* Right: Muxed Invoices List */}
-      <div className="lg:col-span-7">
-        <div className="rounded-xl border border-white/[0.08] bg-[#111318] p-5">
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-white">
-              Invoice previews ({invoices.length})
-            </h2>
-            <span className="text-[11px] text-slate-500">
-              Share only after a real invoice route is verified
-            </span>
-          </div>
-
-          <div className="space-y-3">
-            {invoices.map((inv) => (
-              <div
-                key={inv.muxedId}
-                className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-4"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-sm font-medium text-white">
-                        {inv.memo}
-                      </span>
-                      <span
-                        className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                          inv.paid
-                            ? "bg-emerald-500/15 text-emerald-400"
-                            : "bg-amber-500/15 text-amber-300"
-                        }`}
-                      >
-                        {inv.paid ? "Shielded & Paid" : "Awaiting Deposit"}
-                      </span>
-                    </div>
-
-                    <div className="mt-1.5 flex items-center gap-2 font-mono text-[11px] text-slate-400">
-                      <span>
-                        {inv.muxedAddress.slice(0, 14)}…
-                        {inv.muxedAddress.slice(-8)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleCopy(inv.muxedAddress, `addr-${inv.muxedId}`)
-                        }
-                        className="inline-flex items-center gap-1 text-slate-400 hover:text-white"
-                      >
-                        <Copy className="h-3 w-3" />
-                        {copiedKey === `addr-${inv.muxedId}`
-                          ? "Copied"
-                          : "Copy M…"}
-                      </button>
-                    </div>
-
-                    {inv.stellarExplorerUrl && (
-                      <a
-                        href={inv.stellarExplorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="mt-1.5 inline-flex items-center gap-1 font-mono text-[11px] text-emerald-400 hover:underline"
-                      >
-                        Stellar Expert Tx
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    )}
-                  </div>
-
-                  <div className="text-right">
-                    <div className="font-mono text-base font-semibold tabular-nums text-white">
-                      ${inv.amountUsdc.toFixed(2)}{" "}
-                      <span className="text-xs font-normal text-slate-400">
-                        USDC
-                      </span>
-                    </div>
-                    <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
-                      {!inv.paid ? (
-                        <button
-                          type="button"
-                          onClick={() => setCheckoutInvoice(inv)}
-                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md bg-white/10 px-2.5 py-1 text-xs font-medium text-white transition hover:bg-white/15"
-                        >
-                          <QrCode className="h-3.5 w-3.5" />
-                          Client Checkout
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleExportViewKey(inv)}
-                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20"
-                        >
-                          <FileKey2 className="h-3.5 w-3.5" />
-                          Export Auditor View Key
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Shareable Payment Link Actions */}
-                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
-                  <Link
-                    href={getInvoicePath(inv)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-sky-500/30 bg-sky-500/10 px-2.5 py-1 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/20"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    Open /invoice/{inv.muxedId}
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleCopy(getInvoiceUrl(inv), `link-${inv.muxedId}`)
-                    }
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-white/20 hover:text-white"
-                  >
-                    <Link2 className="h-3.5 w-3.5 text-sky-400" />
-                    {copiedKey === `link-${inv.muxedId}`
-                      ? "Link Copied"
-                      : "Copy Link"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleWhatsAppShare(inv)}
-                    className="inline-flex min-h-[34px] items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111318] px-2.5 py-1 text-[11px] font-medium text-slate-200 transition hover:border-emerald-500/30 hover:text-emerald-300"
-                  >
-                    <MessageCircle className="h-3.5 w-3.5 text-emerald-400" />
-                    WhatsApp
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Client Checkout Drawer/Modal */}
-      {checkoutInvoice && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-white/[0.1] bg-[#111318] p-5 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <div>
-                <h3 className="text-sm font-semibold text-white">
-                  Client Checkout
-                </h3>
-                <p className="text-xs text-slate-400">
-                  Invoice #{checkoutInvoice.muxedId} • {checkoutInvoice.memo}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setCheckoutInvoice(null)}
-                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="mb-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-center">
-              <div className="text-[11px] uppercase tracking-wider text-slate-500">
-                Amount Due
-              </div>
-              <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
-                ${checkoutInvoice.amountUsdc.toFixed(2)} USDC
-              </div>
-              <div className="mt-2 truncate font-mono text-[10px] text-slate-400">
-                {checkoutInvoice.muxedAddress}
-              </div>
-            </div>
-
-            <div className="mb-4 space-y-2">
-              <div className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Select Payment Network
-              </div>
-              {CHECKOUT_RAILS.map((rail) => (
-                <button
-                  key={rail.id}
-                  type="button"
-                  onClick={() => setCheckoutRail(rail.id)}
-                  className={`flex min-h-[46px] w-full items-center justify-between rounded-lg border p-3 text-left transition ${
-                    checkoutRail === rail.id
-                      ? "border-sky-500/60 bg-sky-500/10"
-                      : "border-white/[0.08] bg-[#090A0D] hover:border-white/20"
-                  }`}
-                >
-                  <div className="pr-3">
-                    <div className="text-xs font-medium text-white">
-                      {rail.label}
-                    </div>
-                    <div className="text-[11px] text-slate-400">{rail.sub}</div>
-                  </div>
-                  <div
-                    className={`h-3.5 w-3.5 shrink-0 rounded-full border ${
-                      checkoutRail === rail.id
-                        ? "border-sky-400 bg-sky-400"
-                        : "border-slate-600"
-                    }`}
-                  />
-                </button>
-              ))}
-            </div>
-
-            <div className="mb-4">
-              <label className="mb-1.5 block text-[11px] font-medium uppercase tracking-wider text-slate-400">
-                Source Tx Hash{" "}
-                <span className="normal-case text-slate-500">
-                  (preview field — settlement is disabled)
-                </span>
-              </label>
-              <input
-                type="text"
-                value={clientTxHash}
-                onChange={(e) => setClientTxHash(e.target.value)}
-                placeholder="Unavailable until invoice settlement is implemented"
-                className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-2 font-mono text-xs text-white outline-none focus:border-sky-500/60"
-              />
-            </div>
-
-            {settleError && (
-              <div className="mb-3 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">
-                {settleError}
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={handleSettle}
-              disabled={settling}
-              className="min-h-[44px] w-full rounded-lg bg-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 transition hover:bg-emerald-400 disabled:opacity-50"
-            >
-              {settling
-                ? "Relaying & Shielding on Stellar Testnet…"
-                : `Pay $${checkoutInvoice.amountUsdc.toFixed(2)} USDC`}
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* Auditor View Key Proof Modal */}
-      {auditorProof && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-xl border border-emerald-500/30 bg-[#111318] p-5 shadow-2xl">
-            <div className="mb-3 flex items-center justify-between">
-              <div className="flex items-center gap-2 text-emerald-400">
-                <CheckCircle2 className="h-4 w-4" />
-                <h3 className="text-sm font-semibold text-white">
-                  Auditor View Key Proof
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAuditorProof(null)}
-                className="rounded-md p-1 text-slate-400 hover:bg-white/10 hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <p className="mb-3 text-xs text-slate-400">
-              Selective read-only receipt verified against{" "}
-              <code className="text-slate-200">
-                private_shield::verify_view_key
-              </code>
-              . Total Confidential Vault balance remains hidden.
-            </p>
-
-            <div className="space-y-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 font-mono text-[11px]">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Invoice</span>
-                <span className="text-white">
-                  #{auditorProof.muxedId} ({auditorProof.memo})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Amount</span>
-                <span className="text-emerald-400">
-                  ${auditorProof.amountUsdc.toFixed(2)} USDC
-                </span>
-              </div>
-              <div>
-                <div className="text-slate-500">View Key</div>
-                <div className="truncate text-slate-300">
-                  {auditorProof.viewKey}
-                </div>
-              </div>
-              <div>
-                <div className="text-slate-500">Receipt Commitment</div>
-                <div className="truncate text-slate-300">
-                  {auditorProof.receiptCommitment}
-                </div>
-              </div>
-              <div className="flex items-center justify-between pt-1">
-                <span className="text-slate-500">On-Chain Proof</span>
-                <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <Shield className="h-3 w-3" />
-                  {auditorProof.verifiedOnChain ? "VERIFIED" : "FAILED"}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() =>
-                  handleCopy(JSON.stringify(auditorProof, null, 2), "proof-json")
-                }
-                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/10"
-              >
-                <ExternalLink className="h-3.5 w-3.5" />
-                {copiedKey === "proof-json" ? "Copied JSON" : "Copy Proof JSON"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {error && <div role="alert" className="flex gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-xs text-rose-200"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
+      <div className="flex items-start justify-between gap-3 rounded-lg border border-white/[0.07] bg-[#0d0f13] px-3 py-2.5 text-[11px] text-slate-400"><span>{status}</span><span className="shrink-0 text-slate-600">No automatic wallet authorization</span></div>
+      {requests.length > 0 && <section className="rounded-xl border border-white/[0.08] bg-[#111318] p-4"><div className="mb-3 flex items-center justify-between gap-3"><div><h2 className="text-sm font-semibold text-white">Active receiving requests</h2><p className="mt-0.5 text-[11px] text-slate-500">Persistent on this browser origin; public links contain no passphrases or private keys. Completed receipts remain in Activity.</p></div><button type="button" onClick={refreshRequests} disabled={busy !== null} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-40"><RefreshCw className={busy === "refresh-requests" ? "h-3.5 w-3.5 animate-spin" : "h-3.5 w-3.5"} />{busy === "refresh-requests" ? "Refreshing…" : "Refresh"}</button></div><div className="mb-3 text-[10px] text-slate-600">{activeRequestCount} active · last checked {checkedLabel}</div><div className="space-y-2">{requests.slice(0, 5).map((request) => <button key={request.requestId} type="button" onClick={() => selectRequest(request)} className={`w-full rounded-lg border p-3 text-left transition hover:bg-white/[0.03] ${currentRequest?.requestId === request.requestId ? "border-sky-400/30 bg-sky-400/[0.04]" : "border-white/[0.07] bg-[#090A0D]"}`}><div className="flex items-center justify-between gap-3"><span className="flex items-center gap-2 text-xs font-medium text-white">{request.status === "complete" ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-300" /> : <RefreshCw className="h-3.5 w-3.5 text-sky-300" />}{request.amountUsdc} USDC · {sourceLabel(request.sourceChain)}</span><span className="text-[10px] text-slate-500">{STATUS_LABELS[request.status]}</span></div><div className="mt-1 text-[11px] text-slate-500">{request.memo || "No reference"} · {new Date(request.updatedAt).toLocaleString()}</div></button>)}</div></section>}
     </div>
   );
 }

@@ -22,9 +22,11 @@ import {
 } from "../src/lib/cctp.mjs";
 
 test("CCTP route metadata uses the official Testnet domains and native USDC contracts", () => {
+  assert.equal(CCTP_EVM_TESTNET_ROUTES["eth-sepolia"].domain, 0);
   assert.equal(CCTP_EVM_TESTNET_ROUTES.base.domain, 6);
   assert.equal(CCTP_EVM_TESTNET_ROUTES.arbitrum.domain, 3);
   assert.equal(CCTP_STELLAR_TESTNET.domain, 27);
+  assert.equal(CCTP_EVM_TESTNET_ROUTES["eth-sepolia"].usdc, "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238");
   assert.equal(CCTP_EVM_TESTNET_ROUTES.base.usdc, "0x036CbD53842c5426634e7929541eC2318f3dCF7e");
   assert.equal(CCTP_EVM_TESTNET_ROUTES.arbitrum.usdc, "0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d");
 });
@@ -34,6 +36,7 @@ test("CCTP route finality and resumable polling remain explicit", async () => {
   assert.equal(CCTP_STANDARD_FINALITY, 2000);
   assert.equal(CCTP_STANDARD_ATTESTATION_TIMEOUT_MS, 30 * 60 * 1000);
   assert.equal(CCTP_ATTESTATION_ESTIMATES.base.fast, "about 8 seconds");
+  assert.equal(CCTP_ATTESTATION_ESTIMATES["eth-sepolia"].standard, "about 15–19 minutes");
   assert.equal(CCTP_ATTESTATION_ESTIMATES.base.standard, "about 15–19 minutes");
   assert.equal(CCTP_ATTESTATION_ESTIMATES.stellar.fast, null);
   const runtime = await readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8");
@@ -149,3 +152,4 @@ test("public Stellar CCTP forwarding uses the fee-only relayer without customer 
   assert.doesNotMatch(publicForward, /runtime\.client\.invoke/);
   assert.match(adapter, /body: JSON\.stringify\(\{ func: hostFunction\.toXDR\("base64"\), auth: \[\] \}\)/);
 });
+  assert.equal(CCTP_EVM_TESTNET_ROUTES["eth-sepolia"].usdc, "0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238");

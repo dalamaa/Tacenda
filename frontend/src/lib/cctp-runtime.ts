@@ -66,6 +66,9 @@ import {
 
 export * from "./cctp.mjs";
 
+export type CctpEvmChain = "eth-sepolia" | "base" | "arbitrum";
+export type CctpSourceChain = CctpEvmChain | "stellar";
+
 export interface Eip1193Provider {
   request(args: { method: string; params?: unknown[] }): Promise<unknown>;
   isMetaMask?: boolean;
@@ -102,7 +105,7 @@ interface InjectedWindow {
 
 export interface CctpExecutionReceipt {
   sourceId?: string;
-  sourceChain: "base" | "arbitrum" | "stellar";
+  sourceChain: CctpSourceChain;
   sourceTxHash: string;
   approvalTxHash?: string;
   sourceExplorerUrl: string;
@@ -259,7 +262,7 @@ function writeCctpSettlementRecovery(record: CctpSettlementRecoveryRecord): void
 export interface CctpSourceBurn {
   direction: "inbound" | "outbound";
   sourceId?: string;
-  sourceChain: "base" | "arbitrum" | "stellar";
+  sourceChain: CctpSourceChain;
   sourceTxHash: string;
   amountUsdc: string;
 }
@@ -385,7 +388,7 @@ function emitProgress(
 }
 
 function attestationEstimate(
-  sourceChain: "base" | "arbitrum" | "stellar",
+  sourceChain: CctpSourceChain,
   finalityThreshold: number = CCTP_STANDARD_FINALITY,
 ): string | null {
   return CCTP_ATTESTATION_ESTIMATES[sourceChain]?.[
@@ -977,7 +980,7 @@ export interface EvmSourceAuthorizationReview {
  * the caller and is never persisted to browser storage.
  */
 export async function prepareEvmSourceAuthorizationReview(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   grossDebitUnits6: string;
   expectedBalanceUnits6?: string;
   checkAllowance?: boolean;
@@ -1041,7 +1044,7 @@ export async function prepareEvmSourceAuthorizationReview(params: {
  * consolidation transfer. The destination balance is intentionally not bound:
  * an earlier CCTP leg may mint additional USDC before the final transfer. */
 export async function prepareEvmProviderBinding(params: {
-  chain: "base" | "arbitrum";
+  chain: CctpEvmChain;
   walletProvider?: "metamask" | "okx";
   walletProviderKey?: string;
 }): Promise<EvmSourceReview> {
@@ -1065,7 +1068,7 @@ export async function prepareEvmProviderBinding(params: {
  * ready to authorize a transaction.
  */
 export async function validateReviewedEvmSource(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   amountUsdc: string;
   approvedGrossAmountUsdc?: string;
   approvedMaximumGrossAmountUsdc?: string;
@@ -1226,7 +1229,7 @@ async function readEvmRpc(route: EvmTestnetRoute, method: string, params: unknow
   }
 }
 
-async function destinationNonceUsed(destinationChain: "base" | "arbitrum", message: string): Promise<boolean> {
+async function destinationNonceUsed(destinationChain: CctpEvmChain, message: string): Promise<boolean> {
   const route = CCTP_EVM_TESTNET_ROUTES[destinationChain];
   const clean = message.replace(/^0x/i, "");
   const nonce = `0x${clean.slice(24, 88)}` as Hex;
@@ -1253,7 +1256,7 @@ async function destinationNonceUsed(destinationChain: "base" | "arbitrum", messa
 }
 
 export async function verifyCompletedDestinationSettlement(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   transactionHash: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -1317,7 +1320,7 @@ export async function verifyCompletedDestinationSettlement(params: {
 }
 
 export async function verifyCompletedStandardTransfer(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   transactionHash: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -1344,7 +1347,7 @@ export async function verifyCompletedStandardTransfer(params: {
 }
 
 async function submitPermissionlessDestinationMint(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   merchantAddress: string;
   message: string;
   attestation: string;
@@ -1502,7 +1505,7 @@ async function quoteInboundFee(
 
 export interface CctpInboundRecovery {
   sourceTxHash: string;
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   amountUsdc: string;
   feeUsdc: string;
   grossUnits6?: string;
@@ -1519,7 +1522,7 @@ const CCTP_DEPOSIT_FOR_BURN_TOPIC0 = "0x0c8c1cbdc5190613ebd485511d4e2812cfa45eec
 export type StandardRecoveryBurnState = "not-submitted" | "pending" | "confirmed" | "reverted" | "unknown";
 
 export interface StandardRecoveryInspection {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   payerAddress: string;
   requiredGrossUnits6: string;
   allowanceUnits6: string;
@@ -1548,7 +1551,7 @@ function addressTopic(address: string): string {
  * transaction. The caller must keep the action disabled until this succeeds.
  */
 export async function inspectStandardRecoveryState(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   payerAddress: string;
   grossAmountUsdc: string;
   burnTxHash?: string;
@@ -1735,7 +1738,7 @@ async function findConfirmedStellarMintByCredit(
  * nonce simulation. No approval, burn, mint, deposit, or settlement is sent.
  */
 export async function recoverCctpInboundBurn(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   sourceTxHash: string;
   expectedStellarRecipient: string;
   expectedPayerAddress?: string;
@@ -1845,7 +1848,7 @@ export async function recoverCctpInboundBurn(params: {
 
 /** Execute the final merchant transfer for a Standard payment. */
 export async function executeStandardEvmPayment(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   sourceId?: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -1966,8 +1969,8 @@ export async function executeStandardEvmPayment(params: {
  * single exact transfer.
  */
 export async function executeStandardEvmCctp(params: {
-  sourceChain: "base" | "arbitrum";
-  destinationChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
+  destinationChain: CctpEvmChain;
   destinationPayerAddress: string;
   sourceId?: string;
   amountUsdc: string;
@@ -2297,7 +2300,7 @@ export async function executeStandardEvmCctp(params: {
  * a stage-specific error if an earlier step did not finalize.
  */
 export async function executeEvmToConfidentialVault(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   sourceId?: string;
   amountUsdc: string;
   approvedGrossAmountUsdc?: string;
@@ -2317,6 +2320,8 @@ export async function executeEvmToConfidentialVault(params: {
   onBalanceCheck?: (check: EvmSourceBalanceCheck) => void;
   onBalanceValidated?: (check: EvmSourceBalanceCheck) => void;
   onStellarArrival?: (amountUnits7: bigint, mintHash: string) => Promise<{ hash: string }>;
+  /** Stop after the public Stellar mint for a separate-device payer checkout. */
+  stopAfterStellarArrival?: boolean;
 }): Promise<CctpExecutionReceipt> {
   const stellarRecipient = params.stellarRecipient || params.runtime?.address;
   if (!stellarRecipient || (!StrKey.isValidEd25519PublicKey(stellarRecipient) && !StrKey.isValidContract(stellarRecipient))) {
@@ -2332,7 +2337,7 @@ export async function executeEvmToConfidentialVault(params: {
 
   if (sourceTxHash) {
     sourceTxHash = normalizeCctpSourceTransactionHash(
-      params.sourceChain === "arbitrum" ? 3 : 6,
+      route.domain,
       sourceTxHash,
       "The resumable CCTP burn hash is invalid.",
     );
@@ -2695,6 +2700,26 @@ export async function executeEvmToConfidentialVault(params: {
   });
   await waitForStellarTransaction(mintHash);
   const receivedUnits7 = actual.netUnits6 * 10n;
+  if (params.stopAfterStellarArrival) {
+    emitProgress(params.onStep, params.onProgress, {
+      stage: "stellar-arrival-confirmed",
+      label: "USDC arrived on Stellar. The receiver must import this payment before shielding it into the Private Vault.",
+      requiresWalletAuthorization: false,
+      transactionHash: mintHash,
+    });
+    return {
+      sourceId: params.sourceId,
+      sourceChain: params.sourceChain,
+      sourceTxHash,
+      approvalTxHash: approvalHash,
+      sourceExplorerUrl: `${route.explorerTx}${sourceTxHash}`,
+      destinationTxHash: mintHash,
+      destinationExplorerUrl: `https://stellar.expert/explorer/testnet/tx/${mintHash}`,
+      amountUsdc: formatSixDecimalUnits(actual.netUnits6),
+      feeUsdc: formatSixDecimalUnits(actual.feeUnits6),
+      stage: "source-burned",
+    };
+  }
   emitProgress(params.onStep, params.onProgress, {
     stage: "confidential-deposit",
     label: params.onStellarArrival
@@ -2732,12 +2757,61 @@ export async function executeEvmToConfidentialVault(params: {
 }
 
 /**
+ * Separate-device payer leg for a public receiving request. The payer's
+ * browser funds the request-bound Stellar G account and stops after the
+ * confirmed public mint. It never opens the receiver's Vault or receives any
+ * protected identity material.
+ */
+export async function executeEvmToStellarReceiving(params: {
+  sourceChain: CctpEvmChain;
+  sourceId?: string;
+  amountUsdc: string;
+  approvedGrossAmountUsdc?: string;
+  approvedMaximumGrossAmountUsdc?: string;
+  approvedBalanceUnits6?: string;
+  approvedFeeBps?: string;
+  reviewedSource?: EvmSourceReview;
+  receivingStellarAddress: string;
+  walletProvider?: "metamask" | "okx";
+  resumeSourceTxHash?: string;
+  resumeStellarMintTxHash?: string;
+  onStep?: (step: string) => void;
+  onProgress?: CctpProgressHandler;
+  onSourceBurn?: (burn: CctpSourceBurn) => void;
+  onProviderCheck?: (comparison: EvmProviderComparison) => void;
+  onBalanceCheck?: (check: EvmSourceBalanceCheck) => void;
+  onBalanceValidated?: (check: EvmSourceBalanceCheck) => void;
+}): Promise<CctpExecutionReceipt> {
+  return executeEvmToConfidentialVault({
+    sourceChain: params.sourceChain,
+    sourceId: params.sourceId,
+    amountUsdc: params.amountUsdc,
+    approvedGrossAmountUsdc: params.approvedGrossAmountUsdc,
+    approvedMaximumGrossAmountUsdc: params.approvedMaximumGrossAmountUsdc,
+    approvedBalanceUnits6: params.approvedBalanceUnits6,
+    approvedFeeBps: params.approvedFeeBps,
+    reviewedSource: params.reviewedSource,
+    stellarRecipient: params.receivingStellarAddress,
+    walletProvider: params.walletProvider,
+    resumeSourceTxHash: params.resumeSourceTxHash,
+    resumeStellarMintTxHash: params.resumeStellarMintTxHash,
+    stopAfterStellarArrival: true,
+    onStep: params.onStep,
+    onProgress: params.onProgress,
+    onSourceBurn: params.onSourceBurn,
+    onProviderCheck: params.onProviderCheck,
+    onBalanceCheck: params.onBalanceCheck,
+    onBalanceValidated: params.onBalanceValidated,
+  });
+}
+
+/**
  * CCTP inbound funding followed by an explicit SPP USDC pool deposit. The
  * source G account is the app-managed internal funding identity; the SPP pool
  * later exits to the independent app-managed payout G identity.
  */
 export async function executeEvmToSpp(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   sourceId?: string;
   amountUsdc: string;
   approvedGrossAmountUsdc?: string;
@@ -2804,7 +2878,7 @@ export async function executeEvmToSpp(params: {
  * amount and adds its 0.0001000-USDC fee to public `ext_amount` itself.
  */
 export async function executeEvmToSppReceiving(params: {
-  sourceChain: "base" | "arbitrum";
+  sourceChain: CctpEvmChain;
   sourceId?: string;
   amountUsdc: string;
   approvedGrossAmountUsdc?: string;
@@ -2872,7 +2946,7 @@ export async function executeEvmToSppReceiving(params: {
  * recipient and never needs to connect to Tacenda or authorize a transaction.
  */
 export async function executeConfidentialToEvm(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   sourceId?: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -3020,7 +3094,7 @@ export async function executeConfidentialToEvm(params: {
  * The payout key remains browser-only and signs the allowance and burn.
  */
 export async function executePayoutIdentityToEvm(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   sourceId?: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -3035,7 +3109,7 @@ export async function executePayoutIdentityToEvm(params: {
 }
 
 async function executePayoutIdentityToEvmInternal(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   sourceId?: string;
   merchantAddress: string;
   amountUsdc: string;
@@ -3174,7 +3248,7 @@ async function executePayoutIdentityToEvmInternal(params: {
  * before allowing this function to be resumed after a later failure.
  */
 export async function executeSppToEvm(params: {
-  destinationChain: "base" | "arbitrum";
+  destinationChain: CctpEvmChain;
   sourceId?: string;
   merchantAddress: string;
   amountUsdc: string;
