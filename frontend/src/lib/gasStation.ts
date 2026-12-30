@@ -12,26 +12,90 @@ import {
 import { getAddress } from "@stellar/freighter-api";
 import { keccak256, stringToHex } from "viem";
 import { signWithFreighter, TESTNET_NETWORK_PASSPHRASE } from "./walletPersistence";
+import { assertExecutableGasStationRoute } from "./gasStationRoutes";
+import type { GasStationRouteId } from "./gasStationRoutes";
 
-export const GAS_STATION_ROUTE = Object.freeze({
+export type GasStationExecutionRouteId = Extract<GasStationRouteId, "arbitrum-sepolia" | "bnb-testnet">;
+
+export interface GasStationExecutionRoute {
+  readonly id: GasStationExecutionRouteId;
+  readonly sourceLabel: "Stellar Testnet";
+  readonly destinationLabel: string;
+  readonly nativeAsset: string;
+  readonly sourceEid: 40600;
+  readonly destinationEid: number;
+  readonly sourceOApp: string;
+  readonly destinationReceiver: string;
+  readonly stellarRpcUrl: string;
+  readonly horizonUrl: string;
+  readonly destinationRpcUrl: string;
+  readonly stellarExplorerUrl: string;
+  readonly destinationExplorerUrl: string;
+  readonly inclusionFeeStroops: 100n;
+}
+
+const COMMON_STELLAR_ROUTE = {
   sourceLabel: "Stellar Testnet",
-  destinationLabel: "Arbitrum Sepolia",
   sourceEid: 40600,
-  destinationEid: 40231,
   sourceOApp: "CBX6IHOABFLGZFIH2ZSVEDYCZ3BMHW44VAVUYQ52GE2VVA4FTEEP4CYW",
-  destinationReceiver: "0xac83db8225735b98fbaaefe8a4d69c66cab55bbe",
   stellarRpcUrl: "https://soroban-testnet.stellar.org",
   horizonUrl: "https://horizon-testnet.stellar.org",
-  arbitrumRpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
   stellarExplorerUrl: "https://stellar.expert/explorer/testnet/tx",
-  arbitrumExplorerUrl: "https://sepolia.arbiscan.io/tx",
   inclusionFeeStroops: 100n,
+} as const;
+
+export const GAS_STATION_EXECUTION_ROUTES: Readonly<Record<GasStationExecutionRouteId, GasStationExecutionRoute>> = Object.freeze({
+  "arbitrum-sepolia": Object.freeze({
+    ...COMMON_STELLAR_ROUTE,
+    id: "arbitrum-sepolia",
+    destinationLabel: "Arbitrum Sepolia",
+    nativeAsset: "ETH",
+    destinationEid: 40231,
+    destinationReceiver: "0xac83db8225735b98fbaaefe8a4d69c66cab55bbe",
+    destinationRpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
+    destinationExplorerUrl: "https://sepolia.arbiscan.io/tx",
+  }),
+  "bnb-testnet": Object.freeze({
+    ...COMMON_STELLAR_ROUTE,
+    id: "bnb-testnet",
+    destinationLabel: "BNB Chain Testnet",
+    nativeAsset: "tBNB",
+    destinationEid: 40102,
+    destinationReceiver: "0x370915a84465069bdC3F9E506dFE3BA95353f407",
+    destinationRpcUrl: "https://bsc-testnet-dataseed.bnbchain.org",
+    destinationExplorerUrl: "https://testnet.bscscan.com/tx",
+  }),
 });
+
+export const GAS_STATION_ROUTE = GAS_STATION_EXECUTION_ROUTES["arbitrum-sepolia"];
 
 export const GAS_STATION_PRESETS = Object.freeze({
   emergency: 5_000_000_000_000n,
   smallReserve: 25_000_000_000_000n,
 });
+
+interface GasStationPresetSet {
+  readonly emergency: bigint;
+  readonly smallReserve: bigint;
+}
+
+export const GAS_STATION_PRESETS_BY_ROUTE: Readonly<Record<GasStationExecutionRouteId, GasStationPresetSet>> = Object.freeze({
+  "arbitrum-sepolia": GAS_STATION_PRESETS,
+  "bnb-testnet": Object.freeze({
+    emergency: 5_000_000_000_000n,
+    smallReserve: 10_000_000_000_000n,
+  }),
+});
+
+export function getGasStationPresets(routeId: GasStationExecutionRouteId = "arbitrum-sepolia") {
+  return GAS_STATION_PRESETS_BY_ROUTE[routeId];
+}
+
+export function getGasStationExecutionRoute(routeId: GasStationExecutionRouteId = "arbitrum-sepolia"): GasStationExecutionRoute {
+  const route = GAS_STATION_EXECUTION_ROUTES[routeId];
+  if (!route) throw new Error(`Unknown executable Gas Station route: ${routeId}`);
+  return route;
+}
 
 const GAS_STATION_QUOTE_TTL_MS = 60_000;
 const GAS_STATION_STORAGE_KEY = "tacenda:gas-station:state:v1";
@@ -50,6 +114,7 @@ export type GasStationDeliveryStatus =
   | "unexpected-discrepancy";
 
 export interface GasStationQuote {
+  routeId: GasStationExecutionRouteId;
   sourceAccount: string;
   recipient: string;
   amountWei: string;
@@ -82,6 +147,7 @@ export interface GasStationQuote {
 export interface GasStationReceipt {
   version: 1;
   id: string;
+  routeId?: GasStationExecutionRouteId;
   sourceAccount: string;
   recipient: string;
   amountWei: string;
@@ -106,11 +172,12 @@ export interface GasStationState {
   history: GasStationReceipt[];
 }
 
-function assertTestnetRoute(): void {
-  if (GAS_STATION_ROUTE.sourceLabel !== "Stellar Testnet" || GAS_STATION_ROUTE.destinationLabel !== "Arbitrum Sepolia") {
-    throw new Error("Only Stellar Testnet → Arbitrum Sepolia gas refills are supported.");
+function assertTestnetRoute(route: GasStationExecutionRoute): void {
+  assertExecutableGasStationRoute(route.id);
+  if (route.sourceLabel !== "Stellar Testnet") {
+    throw new Error("Only Stellar Testnet gas refills are supported.");
   }
-  if (GAS_STATION_ROUTE.stellarRpcUrl.includes("mainnet") || GAS_STATION_ROUTE.arbitrumRpcUrl.includes("arb1")) {
+  if (route.stellarRpcUrl.includes("mainnet") || route.destinationRpcUrl.includes("mainnet") || route.destinationRpcUrl.includes("arb1")) {
     throw new Error("Mainnet gas-station execution is forbidden.");
   }
 }
@@ -121,9 +188,9 @@ function assertStellarPublicAddress(address: string): void {
   }
 }
 
-function assertRecipient(address: string): string {
+function assertRecipient(address: string, route: GasStationExecutionRoute): string {
   if (!/^0x[0-9a-f]{40}$/i.test(address)) {
-    throw new Error("Enter a valid Arbitrum Sepolia EVM destination address.");
+    throw new Error(`Enter a valid ${route.destinationLabel} EVM destination address.`);
   }
   return address.toLowerCase();
 }
@@ -187,12 +254,12 @@ function buildMessage(recipient: string, amountWei: bigint): { payloadHex: strin
   };
 }
 
-function quoteOperation(recipient: string, amountWei: bigint): { args: xdr.ScVal[]; message: ReturnType<typeof buildMessage> } {
+function quoteOperation(route: GasStationExecutionRoute, recipient: string, amountWei: bigint): { args: xdr.ScVal[]; message: ReturnType<typeof buildMessage> } {
   const message = buildMessage(recipient, amountWei);
   return {
     message,
     args: [
-      nativeToScVal(GAS_STATION_ROUTE.destinationEid, { type: "u32" }),
+      nativeToScVal(route.destinationEid, { type: "u32" }),
       nativeToScVal(bytesFromHex(message.payloadHex), { type: "bytes" }),
       nativeToScVal(bytesFromHex(message.optionsHex), { type: "bytes" }),
       nativeToScVal(false, { type: "bool" }),
@@ -200,12 +267,12 @@ function quoteOperation(recipient: string, amountWei: bigint): { args: xdr.ScVal
   };
 }
 
-function buildSendOperation(sourceAccount: string, recipient: string, amountWei: bigint, nativeFee: bigint, zroFee: bigint): xdr.Operation {
+function buildSendOperation(route: GasStationExecutionRoute, sourceAccount: string, recipient: string, amountWei: bigint, nativeFee: bigint, zroFee: bigint): xdr.Operation {
   const message = buildMessage(recipient, amountWei);
-  return new Contract(GAS_STATION_ROUTE.sourceOApp).call(
+  return new Contract(route.sourceOApp).call(
     "send_gas_drop",
     new Address(sourceAccount).toScVal(),
-    nativeToScVal(GAS_STATION_ROUTE.destinationEid, { type: "u32" }),
+    nativeToScVal(route.destinationEid, { type: "u32" }),
     nativeToScVal(bytesFromHex(message.payloadHex), { type: "bytes" }),
     nativeToScVal(bytesFromHex(message.optionsHex), { type: "bytes" }),
     feeScVal(nativeFee, zroFee),
@@ -281,17 +348,18 @@ async function inspectSorobanState(server: rpc.Server, simulation: rpc.Api.Simul
   };
 }
 
-export async function quoteGasStation(params: { sourceAccount: string; recipient: string; amountWei: string }): Promise<GasStationQuote> {
-  assertTestnetRoute();
+export async function quoteGasStation(params: { sourceAccount: string; recipient: string; amountWei: string; routeId?: GasStationExecutionRouteId }): Promise<GasStationQuote> {
+  const route = getGasStationExecutionRoute(params.routeId);
+  assertTestnetRoute(route);
   assertStellarPublicAddress(params.sourceAccount);
-  const recipient = assertRecipient(params.recipient);
+  const recipient = assertRecipient(params.recipient, route);
   const amountWei = assertPositiveWei(params.amountWei);
-  const server = new rpc.Server(GAS_STATION_ROUTE.stellarRpcUrl);
-  const { args, message } = quoteOperation(recipient, amountWei);
+  const server = new rpc.Server(route.stellarRpcUrl);
+  const { args, message } = quoteOperation(route, recipient, amountWei);
   const readTx = new TransactionBuilder(new Account(params.sourceAccount, "0"), {
     fee: "100",
     networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
-  }).addOperation(new Contract(GAS_STATION_ROUTE.sourceOApp).call("quote_gas_drop", ...args)).setTimeout(30).build();
+  }).addOperation(new Contract(route.sourceOApp).call("quote_gas_drop", ...args)).setTimeout(30).build();
   const quoteSimulation = await rpcSimulation(server, readTx);
   const nativeQuote = scValToNative(quoteSimulation.result!.retval) as Record<string, unknown>;
   const nativeFee = toBigInt(nativeQuote.native_fee, "LayerZero native fee");
@@ -302,15 +370,15 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
   const sendTx = new TransactionBuilder(account, {
     fee: "100",
     networkPassphrase: TESTNET_NETWORK_PASSPHRASE,
-  }).addOperation(buildSendOperation(params.sourceAccount, recipient, amountWei, nativeFee, zroFee)).setTimeout(180).build();
+  }).addOperation(buildSendOperation(route, params.sourceAccount, recipient, amountWei, nativeFee, zroFee)).setTimeout(180).build();
   const sendSimulation = await rpcSimulation(server, sendTx);
   const stateSummary = await inspectSorobanState(server, sendSimulation);
   const resourceFee = toBigInt(sendSimulation.minResourceFee, "Soroban resource fee");
   const reserve = await readHorizonReserve(params.sourceAccount);
-  const expectedTotal = nativeFee + zroFee + resourceFee + GAS_STATION_ROUTE.inclusionFeeStroops;
+  const expectedTotal = nativeFee + zroFee + resourceFee + route.inclusionFeeStroops;
   const prepared = await server.prepareTransaction(sendTx);
   const simulationEnvelopeHash = await sha256(prepared.toXDR());
-  const recipientBalanceBefore = await readEvmBalance(recipient);
+  const recipientBalanceBefore = await readEvmBalance(route, recipient);
   const issuedAt = Date.now();
   const fingerprint = await sha256(JSON.stringify({
     sourceAccount: params.sourceAccount,
@@ -320,11 +388,12 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
     optionsHex: message.optionsHex,
     nativeFee: nativeFee.toString(),
     resourceFee: resourceFee.toString(),
-    inclusionFee: GAS_STATION_ROUTE.inclusionFeeStroops.toString(),
+    inclusionFee: route.inclusionFeeStroops.toString(),
     latestLedger: sendSimulation.latestLedger,
     simulationEnvelopeHash,
   }));
   return {
+    routeId: route.id,
     sourceAccount: params.sourceAccount,
     recipient,
     amountWei: amountWei.toString(),
@@ -333,7 +402,7 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
     nativeFeeStroops: nativeFee.toString(),
     zroFeeStroops: zroFee.toString(),
     resourceFeeStroops: resourceFee.toString(),
-    inclusionFeeStroops: GAS_STATION_ROUTE.inclusionFeeStroops.toString(),
+    inclusionFeeStroops: route.inclusionFeeStroops.toString(),
     expectedTotalStroops: expectedTotal.toString(),
     maximumAuthorizedStroops: expectedTotal.toString(),
     nativeBalanceStroops: reserve.balance.toString(),
@@ -352,37 +421,39 @@ export async function quoteGasStation(params: { sourceAccount: string; recipient
 }
 
 export async function submitGasStationQuote(quote: GasStationQuote): Promise<{ sourceTxHash: string; quote: GasStationQuote }> {
+  const route = getGasStationExecutionRoute(quote.routeId);
+  assertTestnetRoute(route);
   if (Date.now() > quote.expiresAt) throw new Error("The Gas Station quote expired. Re-quote before authorizing.");
   if (quote.status !== "ready") throw new Error("The customer-controlled Stellar account does not have enough XLM above reserve.");
   const addressResult = await getAddress();
   const connectedAddress = addressResult?.address || "";
   if (connectedAddress !== quote.sourceAccount) throw new Error("Freighter is connected to a different Stellar account than the reviewed funding identity.");
-  const fresh = await quoteGasStation({ sourceAccount: quote.sourceAccount, recipient: quote.recipient, amountWei: quote.amountWei });
+  const fresh = await quoteGasStation({ sourceAccount: quote.sourceAccount, recipient: quote.recipient, amountWei: quote.amountWei, routeId: route.id });
   if (fresh.fingerprint !== quote.fingerprint) throw new Error("The LayerZero quote or Soroban envelope changed. Review the fresh quote before authorizing.");
   const signedXdr = await signWithFreighter(fresh.preparedTransactionXdr);
   if (!signedXdr) throw new Error("Freighter did not return a signed Stellar transaction. No refill was submitted.");
-  const server = new rpc.Server(GAS_STATION_ROUTE.stellarRpcUrl);
+  const server = new rpc.Server(route.stellarRpcUrl);
   const sent = await server.sendTransaction(TransactionBuilder.fromXDR(signedXdr, TESTNET_NETWORK_PASSPHRASE));
   if (sent.status === "ERROR") throw new Error("Stellar rejected the Gas Station transaction. No delivery was recorded.");
   return { sourceTxHash: sent.hash, quote: fresh };
 }
 
-async function rpcCall(method: string, params: unknown[]): Promise<unknown> {
-  const response = await fetch(GAS_STATION_ROUTE.arbitrumRpcUrl, {
+async function rpcCall(route: GasStationExecutionRoute, method: string, params: unknown[]): Promise<unknown> {
+  const response = await fetch(route.destinationRpcUrl, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`Arbitrum RPC returned HTTP ${response.status}.`);
+  if (!response.ok) throw new Error(`${route.destinationLabel} RPC returned HTTP ${response.status}.`);
   const body = await response.json() as { result?: unknown; error?: { message?: string } };
-  if (body.error) throw new Error(`Arbitrum RPC failed: ${body.error.message || "unknown error"}.`);
+  if (body.error) throw new Error(`${route.destinationLabel} RPC failed: ${body.error.message || "unknown error"}.`);
   return body.result;
 }
 
-async function readEvmBalance(address: string): Promise<string> {
-  const result = await rpcCall("eth_getBalance", [address, "latest"]);
-  if (typeof result !== "string" || !/^0x[0-9a-f]+$/i.test(result)) throw new Error("Arbitrum returned no usable destination gas balance.");
+async function readEvmBalance(route: GasStationExecutionRoute, address: string): Promise<string> {
+  const result = await rpcCall(route, "eth_getBalance", [address, "latest"]);
+  if (typeof result !== "string" || !/^0x[0-9a-f]+$/i.test(result)) throw new Error(`${route.destinationLabel} returned no usable destination gas balance.`);
   return BigInt(result).toString();
 }
 
@@ -426,9 +497,9 @@ function decodeGasStationLog(log: { topics?: unknown; data?: unknown; transactio
   };
 }
 
-async function readGuidConsumed(guid: string): Promise<boolean> {
-  const result = await rpcCall("eth_call", [{
-    to: GAS_STATION_ROUTE.destinationReceiver,
+async function readGuidConsumed(route: GasStationExecutionRoute, guid: string): Promise<boolean> {
+  const result = await rpcCall(route, "eth_call", [{
+    to: route.destinationReceiver,
     data: `${CONSUMED_GUID_SELECTOR}${guid.replace(/^0x/, "")}`,
   }, "latest"]);
   return typeof result === "string" && /1$/.test(result);
@@ -436,7 +507,9 @@ async function readGuidConsumed(guid: string): Promise<boolean> {
 
 export async function inspectGasStationDelivery(receipt: GasStationReceipt): Promise<GasStationReceipt> {
   if (!receipt.sourceTxHash) return receipt;
-  const server = new rpc.Server(GAS_STATION_ROUTE.stellarRpcUrl);
+  const route = getGasStationExecutionRoute(receipt.routeId);
+  assertTestnetRoute(route);
+  const server = new rpc.Server(route.stellarRpcUrl);
   const source = await server.getTransaction(receipt.sourceTxHash);
   if (source.status === rpc.Api.GetTransactionStatus.NOT_FOUND) {
     return { ...receipt, status: "submitted", statusMessage: "Submitted on Stellar; awaiting source confirmation.", lastCheckedAt: Date.now() };
@@ -448,21 +521,21 @@ export async function inspectGasStationDelivery(receipt: GasStationReceipt): Pro
   if (!guid) {
     return { ...receipt, status: "unexpected-discrepancy", statusMessage: "The Stellar transaction succeeded but no Gas Station GUID event was found.", failure: "Missing gs_sent GUID event.", lastCheckedAt: Date.now() };
   }
-  const latestHex = await rpcCall("eth_blockNumber", []);
-  if (typeof latestHex !== "string") throw new Error("Arbitrum returned no latest block.");
+  const latestHex = await rpcCall(route, "eth_blockNumber", []);
+  if (typeof latestHex !== "string") throw new Error(`${route.destinationLabel} returned no latest block.`);
   const latest = BigInt(latestHex);
   const fromBlock = latest > 20_000n ? `0x${(latest - 20_000n).toString(16)}` : "0x0";
-  const logs = await rpcCall("eth_getLogs", [{ address: GAS_STATION_ROUTE.destinationReceiver, fromBlock, toBlock: "latest", topics: [GAS_STATION_EVENT_TOPIC] }]);
+  const logs = await rpcCall(route, "eth_getLogs", [{ address: route.destinationReceiver, fromBlock, toBlock: "latest", topics: [GAS_STATION_EVENT_TOPIC] }]);
   const decoded = Array.isArray(logs)
     ? logs.map((log) => decodeGasStationLog(log as { topics?: unknown; data?: unknown; transactionHash?: unknown })).find((item) => item?.guid === guid.toLowerCase())
     : null;
   const base = { ...receipt, guid, lastCheckedAt: Date.now() };
   if (!decoded) return { ...base, status: "awaiting-delivery", statusMessage: "Source confirmed; awaiting the Arbitrum receiver event. Automatic resend is disabled." };
-  const after = await readEvmBalance(receipt.recipient);
+  const after = await readEvmBalance(route, receipt.recipient);
   const before = BigInt(receipt.nativeBalanceBeforeWei || "0");
   const afterWei = BigInt(after);
   const delta = afterWei > before ? afterWei - before : 0n;
-  const consumed = await readGuidConsumed(guid);
+  const consumed = await readGuidConsumed(route, guid);
   if (decoded.recipient !== receipt.recipient.toLowerCase() || decoded.amountWei !== BigInt(receipt.amountWei) || !consumed) {
     return { ...base, destinationTxHash: decoded.transactionHash, nativeBalanceAfterWei: after, nativeBalanceDeltaWei: delta.toString(), status: "unexpected-discrepancy", statusMessage: "Destination evidence does not match the reviewed recipient, amount or consumed GUID.", failure: "Unexpected delivery discrepancy." };
   }

@@ -4,7 +4,46 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
-## Multi-Network Gas Station — BNB route proof — 2026-12-30
+## Current milestone — BNB Gas Station deployment and exact-once proof — 2026-12-30
+
+Status: **PASS at contract level — frontend route integrated; ordinary customer
+Freighter acceptance remains outstanding**.
+
+BNB Testnet chain ID `97` / LayerZero EID `40102` was revalidated against the
+Stellar EID `40600` pathway, including Endpoint, default libraries, required DVN,
+Executor and the `0.01 BNB` native cap. The existing payable
+`GasStationReceiver` was reused unchanged at
+`0x370915a84465069bdC3F9E506dFE3BA95353f407`.
+
+Deployment transaction:
+`0x7da3ecb2a77a59517b1987034a6ef6cb4e6410adac62d2a24fc6ade91cbb3b36`;
+actual fee `0.0001271334 tBNB`. BNB peer/options transactions are
+`0x88de74673c9762180abb860fa023acdc1db4fbfb605ae789555cfb816dffc359` and
+`0xb802520de1bdff9b7521618d0617e2e60820520624391f785e250cd8adf1be97`, with
+actual fees `0.0000047843` and `0.0000052659 tBNB`. Stellar source
+peer/options charged `0.0222544 XLM` total.
+
+The fresh live quote paid `1.3666074 XLM` messaging fee and bounded the source
+send at `1.5173022 XLM`; the submitted source transaction
+`8de9896d053809a48a3c8ca818f0160eb5738961fc3102ef9bf65eb77f5e41e0` charged
+`0.1310378 XLM`. Total actual XLM spend was `1.5198996 XLM`, within 50 XLM.
+
+Fresh recipient `0xF2dfdF1EaFa5926860a42B0C16C79341D9c73194` moved from zero to
+exactly `0.000005 BNB`. GUID
+`0x32a34d55f35fd0c683dd95a18bbfd90344e9882ed0ade7a82b72861017c835a2` has
+exactly one receiver event, `consumedGuid == true`, and destination transaction
+`0xaffdb920131ae311df351a82f7881a7235906ac0a66f3fed81173c51ce9ed1fd`.
+The receiver retains zero BNB. The existing Arbitrum peer/options read back
+unchanged before and after.
+
+The shared Gas Station registry/panel now enables only the proven Arbitrum and
+BNB native routes, with route-specific assets, presets, quotes, destination RPC
+reconciliation and persistent route receipts. BNB stablecoin Pay/Receive is not
+enabled. Ordinary Freighter customer authorization and rendered browser
+acceptance remain outstanding; do not call the route fully customer-verified
+until those are tested.
+
+## Historical BNB route preparation checkpoint — 2026-12-30
 
 Status: **PARTIAL — BNB protocol feasibility and local deployment preparation
 pass; route execution is funding-blocked before broadcast**.

@@ -94,14 +94,18 @@ export function parseDecimalUnits(value, decimals, name = 'amount') {
 export function assertTestnetRoute(route = ROUTE) {
   const source = String(route.sourceNetwork ?? '').toLowerCase();
   const destination = String(route.destinationNetwork ?? '').toLowerCase();
-  if (source !== 'stellar-testnet' || destination !== 'arbitrum-sepolia') {
-    fail('Only Stellar Testnet → Arbitrum Sepolia is supported by this PoC', {
+  const destinationEids = {
+    'arbitrum-sepolia': 40231,
+    'bnb-testnet': 40102,
+  };
+  if (source !== 'stellar-testnet' || !Object.hasOwn(destinationEids, destination)) {
+    fail('Only Stellar Testnet → Arbitrum Sepolia or BNB Testnet is supported by this PoC', {
       code: 'UNSUPPORTED_ROUTE',
       source,
       destination,
     });
   }
-  if (route.sourceEid !== ROUTE.sourceEid || route.destinationEid !== ROUTE.destinationEid) {
+  if (route.sourceEid !== ROUTE.sourceEid || route.destinationEid !== destinationEids[destination]) {
     fail('LayerZero EID does not match the approved Testnet route', { code: 'ROUTE_EID_MISMATCH' });
   }
   const rpcUrls = [route.stellarRpcUrl, route.destinationRpcUrl].filter(Boolean).map((url) => String(url).toLowerCase());

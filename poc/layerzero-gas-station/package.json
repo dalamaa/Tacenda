@@ -5,7 +5,10 @@
   "license": "MIT",
   "scripts": {
     "compile:evm": "node scripts/compile-evm.mjs",
+    "deploy:bnb": "node scripts/deploy-bnb-route.mjs",
     "readiness:bnb": "node scripts/bnb-route-readiness.mjs",
+    "config:bnb-source": "node scripts/configure-bnb-source.mjs",
+    "send:bnb": "node scripts/send-bnb-value-forward.mjs",
     "test:preflight": "node --test scripts/state-aware-preflight.test.mjs",
     "preflight": "node scripts/state-aware-preflight.mjs"
   },

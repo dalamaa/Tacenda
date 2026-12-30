@@ -1,38 +1,63 @@
 # Gas Station BNB Chain Testnet route proof
 
 Date: 2026-12-30  
-Scope: authorized Testnet deployment preparation; execution stopped before
-the first broadcast because the permitted faucet path requires disallowed
-mainnet funding or external social authentication.
+Scope: authorized BNB Testnet deployment, configuration and one live native
+refill; no mainnet activity or real-money expenditure.
 
 ## Verdict
 
 | Route | Classification | Meaning |
 | --- | --- | --- |
 | Stellar Testnet → Arbitrum Sepolia | **PASS** | Existing exact-once native-value evidence is preserved. No Arbitrum peer or receiver was changed. |
-| Stellar Testnet → BNB Smart Chain Testnet | **PARTIAL** | Protocol feasibility and the smallest local implementation are ready. The Tacenda route is not executable until a BNB receiver is deployed, both peers/options are configured, a fresh Soroban quote succeeds, and an explicitly authorized Testnet delivery is reconciled. |
+| Stellar Testnet → BNB Smart Chain Testnet | **PASS / NOT CUSTOMER-VERIFIED** | Receiver deployment, both peers/options, fresh quote/simulation and one exact native delivery are verified. Ordinary Freighter customer authorization remains a separate acceptance requirement. |
 | Stellar Testnet → Base Sepolia | **BLOCKED** | Base’s Endpoint V2 does not support Stellar EID `40600` on the queried Testnet endpoint, and its registered Base libraries do not support that EID. |
 | Stellar Testnet → Solana Devnet native SOL | **PARTIAL / native route blocked** | LayerZero Solana transport metadata exists, but no upstream direct-native-SOL recipient program/account route has been proven for Tacenda. A separate program is required; no large subsystem was added. |
 
-This does not claim a BNB delivery. The success criterion—an ordinary customer spending Stellar XLM and receiving exact native BNB in a previously unfunded wallet—remains pending funded deployment, peer readback, a fresh quote/simulation and live Testnet reconciliation.
+The contract-level success criterion is met: a fresh zero-balance BNB wallet received
+exactly `0.000005 BNB` from a single Stellar source transaction, the receiver
+retained no native balance, one event exists and its GUID is consumed. The route
+is not called fully customer-verified until the browser/Freighter workflow is
+tested with an ordinary customer account.
 
-## Deployment gate result
+## Deployment and verification result
 
-The user authorized the bounded Testnet deployment and one live refill, but the
-BNB deployer had exactly `0 wei` and the fresh recipient had exactly `0 wei`.
-The official BNB Chain online faucet currently requires `0.002 BNB` on BSC
-Mainnet before it will issue `0.3 tBNB`. The alternative official Discord or
-Telegram path requires an external social account. Under the milestone rules,
-neither path was attempted or bypassed. No faucet claim, wallet authorization,
-contract deployment, peer write or live refill was broadcast.
+The existing deployer `0x2d9a5e22BEE64e74881da7772282Da569639eF72` was verified
+on chain ID `97` at `0.001000000000000000 tBNB` before deployment. It ended at
+`0.0008628164 tBNB`. The fresh recipient was
+`0xF2dfdF1EaFa5926860a42B0C16C79341D9c73194`, zero before delivery and
+`0.000005 BNB` afterward.
 
-The current BNB funding blocker is therefore operational, not a protocol
-compatibility failure. The existing Arbitrum configuration was preserved.
-Read-only source-OApp verification returned the unchanged Arbitrum peer
-`peer(40231) = 0x000000000000000000000000ac83db8225735b98fbaaefe8a4d69c66cab55bbe`
-and unchanged enforced option
-`0x0003010011010000000000000000000000000007a120`; `peer(40102)` and its
-enforced option were both unset.
+Deployment: receiver `0x370915a84465069bdC3F9E506dFE3BA95353f407`, transaction
+`0x7da3ecb2a77a59517b1987034a6ef6cb4e6410adac62d2a24fc6ade91cbb3b36`, actual
+fee `0.0001271334 BNB`. BNB `setPeer` transaction
+`0x88de74673c9762180abb860fa023acdc1db4fbfb605ae789555cfb816dffc359` cost
+`0.0000047843 BNB`; enforced options transaction
+`0xb802520de1bdff9b7521618d0617e2e60820520624391f785e250cd8adf1be97` cost
+`0.0000052659 BNB`. BNB deployer/configuration spend was `0.0001371836 BNB`;
+including the separate delivered amount, the bounded Testnet total was
+`0.0001421836 BNB`.
+
+The Stellar BNB peer transaction is
+`c1b0fba9579caf2980abdd56ddefc6dde44eba81418d38d64b9a5468f38821d0` and
+charged `0.010624 XLM`; enforced options is
+`a0e35a41fe56f851288148a4f2aea37acb4989bfada0a344ab693d2d4be9eeef` and
+charged `0.0116304 XLM`. The existing Arbitrum peer and EID `40231` option
+read back unchanged.
+
+The single live source transaction is
+`8de9896d053809a48a3c8ca818f0160eb5738961fc3102ef9bf65eb77f5e41e0`, charged
+`0.1310378 XLM`. Its fresh quote paid a LayerZero native messaging fee of
+`1.3666074 XLM`; the maximum source bound was `1.5173022 XLM` and no
+restoration was required. Total actual XLM spend for the two source config
+writes and refill was `1.5198996 XLM`, below the 50-XLM limit.
+
+Destination execution transaction:
+`0xaffdb920131ae311df351a82f7881a7235906ac0a66f3fed81173c51ce9ed1fd`.
+It used `172,171` gas at `0.15 gwei` (`0.00002582565 BNB` executor-side gas
+cost, paid by the messaging execution path). GUID
+`0x32a34d55f35fd0c683dd95a18bbfd90344e9882ed0ade7a82b72861017c835a2` has
+exactly one receiver event and `consumedGuid == true`; receiver `received()` and
+native balance are both zero.
 
 ## BNB feasibility
 
@@ -58,9 +83,9 @@ The public read-only estimates for the compiled `GasStationReceiver` and
 representative BNB Testnet operations were:
 
 - creation data: `5,898` bytes;
-- estimated deployment gas: `1,282,361`;
+- estimated deployment gas: `1,282,591`;
 - observed BNB Testnet gas price: `100,000,000 wei` (`0.1 gwei`);
-- estimated receiver deployment fee: `128,236,100,000,000 wei` (`0.0001282361 BNB`).
+- estimated receiver deployment fee: `128,259,100,000,000 wei` (`0.0001282591 BNB`).
 - native EOA transfer: `21,225` gas / `0.0000021225 BNB` at the observed gas price;
 - representative WBNB transfer: `34,565` gas / `0.0000034565 BNB`;
 - representative WBNB approval: `46,145` gas / `0.0000046145 BNB`.
@@ -88,7 +113,11 @@ The receiver’s payable path is compatible with native BNB delivery because Lay
 
 ## BNB economics and quote mechanism
 
-No BNB quote was presented because the BNB peer and receiver do not exist yet. The executable mechanism is already available in the generic source OApp and local adapter shape: construct the amount-specific ABI payload and value-bearing Type-3 option, call the source `quote_gas_drop` for EID `40102`, simulate the exact Soroban transaction, then present separate values for:
+The executable mechanism is now verified: construct the amount-specific ABI
+payload and value-bearing Type-3 option, call `quote_gas_drop` for EID `40102`,
+simulate the exact Soroban transaction, and bind the quote to the recipient,
+amount, options, resource fee and ledger state. For the live `0.000005 BNB`
+run, the separate values were:
 
 1. native BNB delivered to the customer;
 2. LayerZero native messaging fee in XLM;
@@ -96,7 +125,9 @@ No BNB quote was presented because the BNB peer and receiver do not exist yet. T
 4. Stellar inclusion fee in XLM;
 5. any separately required restoration fee.
 
-For BNB-specific refill labels, do not hard-code the current Arbitrum values as economics. The local preparation now uses these Testnet-only amount presets from the observed gas estimates:
+For BNB-specific refill labels, do not hard-code the current Arbitrum values as
+mainnet economics. The local implementation uses these Testnet-only amount
+presets from the observed gas estimates:
 
 | Label | Delivered BNB | Rationale |
 | --- | ---: | --- |
@@ -105,6 +136,14 @@ For BNB-specific refill labels, do not hard-code the current Arbitrum values as 
 | Larger refill | `0.00002 BNB` | Provides several low-cost destination operations while remaining far below the Executor cap. |
 
 These are quote inputs, not guaranteed prices or recommendations. The final quote must use the live gas price/operation estimate, stay below the `0.01 BNB` Executor native cap, and show the BNB delivery separately from all XLM costs. Mainnet economics are unknown and are not inferred from these Testnet values.
+
+The live quote was `13,666,074` stroops (`1.3666074 XLM`) LayerZero native
+messaging fee, `1,506,848` stroops Soroban resource fee and `100` stroops
+inclusion fee. Its maximum source expenditure bound was `15,173,022` stroops
+(`1.5173022 XLM`), with no restoration preamble. The source transaction
+actually charged `1,310,378` stroops (`0.1310378 XLM`) in Stellar fees. The
+destination executor transaction used `172,171` gas and cost `0.00002582565`
+BNB in execution gas; that is not a customer-facing guaranteed mainnet price.
 
 ## Base diagnosis
 
@@ -138,7 +177,24 @@ Devnet RPC airdrop is closed and the faucet is rate-limited. That makes funding
 available for a later approved investigation, not evidence that the required
 program deployment and recipient-account route is inexpensive or executable.
 
-## Exact deployment and verification plan (prepared, not executed)
+## Current live evidence
+
+The authorized sequence completed with the existing receiver contract and no
+Solidity changes: chain ID `97`, EID `40102`, Endpoint support for Stellar EID
+`40600`, current DVN/Executor defaults and the `0.01 BNB` native cap were
+verified; the BNB receiver and both BNB/Stellar EID `40102` configurations were
+written and read back; and one fresh zero-balance recipient received exactly
+`5,000,000,000,000 wei`. No `nativeDrop`, restoration transaction or prefunded
+application liquidity was used. The Arbitrum EID `40231` peer/options read back
+unchanged before and after.
+
+The EVM peer is the raw 32-byte Stellar contract identifier, not a truncated or
+substituted address. The Stellar peer is the BNB receiver’s 20-byte EVM address
+left-padded to 32 bytes. The recipient remained nonce `0`; exactly one receiver
+event exists for the GUID, `consumedGuid == true`, and the receiver retained no
+native BNB. No duplicate submission or automatic resend was attempted.
+
+## Historical deployment plan (superseded by evidence above)
 
 Required accounts and operations:
 
@@ -192,7 +248,9 @@ claim that `0.000005 BNB` is sufficient for every future recipient operation.
 
 ## Local preparation and evidence
 
-The read-only probe is [bnb-route-readiness.mjs](../poc/layerzero-gas-station/scripts/bnb-route-readiness.mjs). Run it with:
+The read-only probe is [bnb-route-readiness.mjs](../poc/layerzero-gas-station/scripts/bnb-route-readiness.mjs). The deployment/configuration helpers are [deploy-bnb-route.mjs](../poc/layerzero-gas-station/scripts/deploy-bnb-route.mjs) and [configure-bnb-source.mjs](../poc/layerzero-gas-station/scripts/configure-bnb-source.mjs); the one-shot live sender is [send-bnb-value-forward.mjs](../poc/layerzero-gas-station/scripts/send-bnb-value-forward.mjs). The helpers require explicit broadcast flags where applicable, never print key material and never retry a refill.
+
+Run the read-only probe with:
 
 ```sh
 npm run readiness:bnb --prefix poc/layerzero-gas-station
@@ -200,11 +258,12 @@ npm run readiness:bnb --prefix poc/layerzero-gas-station
 
 It uses only public RPC reads and compiled bytecode, does not read wallet files, and has no signing/broadcast path. The existing exact-once receiver remains [GasStationReceiver.sol](../poc/layerzero-gas-station/contracts/evm/src/GasStationReceiver.sol); no BNB-specific receiver logic was added.
 
-Evidence labels in this document are deliberate: protocol metadata and gas
-estimates are **verified read-only**; receiver reuse is **implemented locally
-but BNB-unverified**; Arbitrum exact-once behavior is **historically Testnet
-verified**; BNB deployment, quote reconciliation, peer configuration, live
-delivery and Solana native delivery remain **unverified**.
+Evidence labels in this document are deliberate: protocol metadata, deployment,
+peer/options readback, quote/simulation and BNB exact-once delivery are
+**Testnet verified**; the shared frontend route is **implemented locally after
+contract-level verification**; ordinary customer Freighter authorization is
+**not yet verified**; Base remains **blocked** and Solana native delivery
+remains **partial/unsupported**.
 
 ## Official references
 

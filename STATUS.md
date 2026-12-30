@@ -6,7 +6,39 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
-## Multi-Network Gas Station — BNB route proof — 2026-12-30
+## Current milestone — BNB Gas Station deployment and exact-once proof — 2026-12-30
+
+Status: **PASS at contract level — frontend route integrated; ordinary customer
+Freighter acceptance remains outstanding**.
+
+BNB Testnet chain ID `97` / LayerZero EID `40102` was revalidated against the
+Stellar EID `40600` pathway, including Endpoint, default libraries, required DVN,
+Executor and the `0.01 BNB` native cap. The existing payable
+`GasStationReceiver` was reused unchanged at
+`0x370915a84465069bdC3F9E506dFE3BA95353f407`.
+
+Deployment cost `0.0001271334 tBNB`; BNB peer/options cost
+`0.0000100502 tBNB`; the deployer ended at `0.0008628164 tBNB`. Stellar source
+peer/options charged `0.0222544 XLM`. The fresh live quote paid a LayerZero
+messaging fee of `1.3666074 XLM`; the single source send charged `0.1310378 XLM`.
+Total actual XLM spend was `1.5198996 XLM`, below the 50-XLM cap.
+
+Fresh recipient `0xF2dfdF1EaFa5926860a42B0C16C79341D9c73194` moved from zero to
+exactly `0.000005 BNB`. Source transaction
+`8de9896d053809a48a3c8ca818f0160eb5738961fc3102ef9bf65eb77f5e41e0`, GUID
+`0x32a34d55f35fd0c683dd95a18bbfd90344e9882ed0ade7a82b72861017c835a2`, and
+destination transaction
+`0xaffdb920131ae311df351a82f7881a7235906ac0a66f3fed81173c51ce9ed1fd` are
+recorded. Exactly one receiver event exists, `consumedGuid` is true and the
+receiver balance is zero. Arbitrum peer/options remain unchanged.
+
+The shared Gas Station now enables Arbitrum and BNB native routes with
+route-specific assets, presets, fresh quotes, RPC reconciliation and persistent
+receipts. BNB stablecoin Pay/Receive support remains untouched and unsupported.
+Contract-level verification is complete; ordinary Freighter authorization and
+rendered browser acceptance remain outstanding.
+
+## Historical BNB route preparation checkpoint — 2026-12-30
 
 Status: **PARTIAL — BNB protocol feasibility and local deployment preparation
 verified; deployment was blocked before broadcast by the permitted funding

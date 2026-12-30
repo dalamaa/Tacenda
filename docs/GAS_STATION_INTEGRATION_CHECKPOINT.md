@@ -2,7 +2,19 @@
 
 Date: 2026-12-29
 
-Status: implemented locally; browser acceptance and customer execution remain pending.
+Status: Arbitrum baseline plus BNB native route implemented locally after
+contract-level Testnet verification; ordinary Freighter/browser acceptance
+remains pending.
+
+## BNB native route extension — 2026-12-30
+
+The shared registry and adapter now support the verified Stellar Testnet → BNB
+Testnet native route alongside Arbitrum. BNB uses its own EID, receiver,
+destination RPC/explorer, native asset label and Testnet presets; quotes and
+delivery reconciliation bind the selected route and use its receiver. The BNB
+receiver has trusted-peer, exact-value, GUID-consumption and atomic-forwarding
+evidence from a fresh zero-balance recipient. BNB stablecoin Pay/Receive was
+not enabled.
 
 This checkpoint records the application boundary for the Gas Station integration before the customer-workflow UI correction:
 

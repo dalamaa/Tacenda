@@ -61,6 +61,7 @@ function accounting(simulation = warmSimulation, allocation = undefined) {
 
 test('rejects mainnet and non-approved routes', () => {
   assert.equal(assertTestnetRoute(ROUTE), true);
+  assert.equal(assertTestnetRoute({ ...ROUTE, destinationNetwork: 'bnb-testnet', destinationEid: 40102 }), true);
   assert.throws(() => assertTestnetRoute({ ...ROUTE, destinationNetwork: 'arbitrum-one' }), /Only Stellar Testnet/);
   assert.throws(() => assertTestnetRoute({ ...ROUTE, destinationRpcUrl: 'https://arb1.arbitrum.io/rpc' }), /Mainnet RPC/);
 });
