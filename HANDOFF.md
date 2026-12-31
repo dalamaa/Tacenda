@@ -29,6 +29,21 @@ statuses remain in expandable technical details. Gasless USDC funding is the
 next investigation only; do not implement it until the feasibility report is
 approved.
 
+## Gasless USDC feasibility — revised prefunded Stellar treasury — 2026-12-30
+
+Read [`docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md`](docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md)
+for the deployed Testnet probes and revised architecture. The recommendation
+is **CONDITIONAL GO for implementation review**: an EIP-3009 escrow/router on
+Arbitrum, a server-side relayer and durable recovery state can collect USDC,
+then a dedicated Stellar XLM treasury can fund the existing Gas Station before
+escrow settlement. This preserves Stellar as the gas-funding core but is not
+cross-chain atomic.
+
+No router, relayer, treasury executor or live proof exists yet. Dedicated
+treasury working capital and a genuine zero-ETH customer USDC fixture remain
+unverified. Do not implement or execute until the revised architecture is
+explicitly approved.
+
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
 Status: **PARTIAL — contract proofs, local customer workflow and build checks

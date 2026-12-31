@@ -27,6 +27,22 @@ automatic recovery, no local receipt/status was manually edited, and no
 automatic resend was demonstrated. Gasless USDC funding is now the next
 read-only feasibility investigation; no implementation is authorized.
 
+## Gasless USDC funding feasibility — revised prefunded Stellar treasury — 2026-12-30
+
+The time-boxed reassessment is in
+[`docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md`](docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md).
+The revised architecture is **CONDITIONAL GO for implementation review**:
+EIP-3009 USDC is escrowed by a server-side Arbitrum relayer, a dedicated
+Stellar XLM treasury funds the existing Gas Station OApp, and delivery is
+reconciled before escrow settlement. This removes per-customer XLM conversion
+but remains a non-atomic cross-chain saga.
+
+The current repository has no escrow router, gasless relayer, durable
+cross-component state store or verified dedicated treasury working capital.
+The reviewed Arbitrum customer still had `0 USDC` and `0 ETH`; no live proof is
+available. No implementation, deployment, wallet authorization or transaction
+was started, and explicit approval remains required.
+
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
 Status: **PARTIAL — contract proofs, local customer workflow and build checks
