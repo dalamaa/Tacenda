@@ -1244,6 +1244,7 @@ export function SpendPrivatelyTab({
       identity: fundingIdentity,
       payoutIdentity,
       passphrase: privateVaultPassphrase,
+      storageMode: "setup",
       poolContract: SPP_USDC_POOL_CONTRACT_ID,
     });
     if (runtime.registrationRequired) {

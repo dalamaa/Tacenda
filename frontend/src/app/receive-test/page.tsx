@@ -211,7 +211,7 @@ export default function ReceiveTestPage() {
       setStatus(resumeSourceTxHash
         ? `${chain === "base" ? "Base" : "Arbitrum"} payer verified. Resuming confirmed burn ${resumeSourceTxHash.slice(0, 10)}…; no approval or burn will be submitted.`
         : `${chain === "base" ? "Base" : "Arbitrum"} payer verified. Using bound reviewed raw balance ${sourceReview.balanceUnits6} units; starting exact ${gross} USDC approval/burn when MetaMask is requested…`);
-      const runtime: SppReceivingRuntime = await openSppReceivingRuntime({ primaryIdentity: owner, receivingIdentity: receiving, passphrase });
+      const runtime: SppReceivingRuntime = await openSppReceivingRuntime({ primaryIdentity: owner, receivingIdentity: receiving, passphrase, storageMode: "setup" });
       try {
         const receipt = await executeEvmToSppReceiving({
           sourceChain: chain,

@@ -254,7 +254,7 @@ export function ReceivePrivatelyTab({ networkMode, sppVaultAccess, onVaultAccess
       const fresh = binding && binding.status !== "completed" ? binding : null;
       const payoutIdentity = fresh ? await unlockFreshPayoutIdentity(vaultPassphrase, fresh) : hasPayoutIdentity() ? await unlockPayoutIdentity(vaultPassphrase) : (() => { throw new Error("No saved Private Vault withdrawal signer is available; no replacement was created."); })();
       if (payoutIdentity.address === fundingIdentity.address) throw new Error("The Private Vault owner and withdrawal signer must remain independent.");
-      const runtime = await openSppRuntime({ identity: fundingIdentity, payoutIdentity, passphrase: vaultPassphrase });
+      const runtime = await openSppRuntime({ identity: fundingIdentity, payoutIdentity, passphrase: vaultPassphrase, storageMode: "existing" });
       if (runtime.registrationRequired) { await runtime.stop(); throw new Error("The existing Private Vault identity is not registered on Testnet; no registration transaction was submitted."); }
       const next = await readVault({ passphrase: vaultPassphrase, fundingIdentity, payoutIdentity, payoutIdentityIsFresh: Boolean(fresh), runtime, balanceUnits7: 0n, noteCount: 0, notes: [], synchronizedAt: 0 });
       onVaultAccessChange(next); onVaultBalanceChange(Number(next.balanceUnits7) / 10_000_000); setVaultPassphrase("");
@@ -316,7 +316,7 @@ export function ReceivePrivatelyTab({ networkMode, sppVaultAccess, onVaultAccess
     setBusy("shield"); setError(null); let runtime: SppReceivingRuntime | null = null;
     try {
       const receivingIdentity = await loadOrCreateReceivingIdentity({ requestId: currentRequest.requestId, passphrase: sppVaultAccess.passphrase, mode: "unlock" });
-      runtime = await openSppReceivingRuntime({ primaryIdentity: sppVaultAccess.fundingIdentity, receivingIdentity, passphrase: sppVaultAccess.passphrase });
+      runtime = await openSppReceivingRuntime({ primaryIdentity: sppVaultAccess.fundingIdentity, receivingIdentity, passphrase: sppVaultAccess.passphrase, storageMode: "existing" });
       const updateProgress = (progress: CctpExecutionProgress): void => { persist({ ...currentRequest, status: progressStatus(progress.stage), lastProgress: progress.label, sourceTxHash: progress.transactionHash || currentRequest.sourceTxHash, updatedAt: new Date().toISOString() }); setStatus(progress.label); };
       const receipt = await executeEvmToSppReceiving({ sourceChain: currentRequest.sourceChain, sourceId: currentRequest.requestId, amountUsdc: currentRequest.amountUsdc, approvedGrossAmountUsdc: currentRequest.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: currentRequest.maximumGrossUsdc, approvedFeeBps: currentRequest.cctpFeeBps, receivingStellarAddress: receivingIdentity.address, sppRuntime: runtime, walletProvider: "metamask", resumeSourceTxHash: currentRequest.sourceTxHash, onProgress: updateProgress });
       const completed: PersistedSppReceivingRequest = { ...currentRequest, status: "complete", sourceTxHash: receipt.sourceTxHash, stellarTxHash: receipt.destinationTxHash, sppDepositTxHash: receipt.privateSettlementTxHash || receipt.confidentialDepositTxHash, updatedAt: new Date().toISOString(), lastProgress: "Payment shielded into the Private Vault." };

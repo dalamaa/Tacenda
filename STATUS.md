@@ -6,6 +6,36 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Existing Vault unlock blocker — 2026-12-31
+
+Status: **ROOT CAUSE CONFIRMED; FIX IMPLEMENTED LOCALLY; original-profile
+unlock/synchronization still requires manual acceptance**. The pinned
+`stellar-private-payments@0.5.0` SDK maps `Storage.open({ createNew: true })` to
+the encrypted database provider purpose `create`, and `createNew: false` to
+`open`. Its compiled storage worker emits
+`Failed to open local database: database create/open purpose does not match
+existing file` when the create purpose is sent for an existing
+`spp.encrypted.db`.
+
+Tacenda previously derived `createNew` from the localStorage marker
+`tacenda:spp:encrypted-storage:v1`. The funded profile had an existing OPFS
+database but no matching marker, so normal Vault unlock incorrectly requested
+`createNew: true`. The marker-based logic was already present in the
+pre-recovery baseline `5dec1f6` (introduced before it in `55e4f30`); Path A's
+`208900e` recovery code did not change SPP storage opening, and the remaining
+uncommitted SPP changes were test/UI assertions rather than storage logic.
+
+The fix makes storage purpose explicit: normal Vault and receiving routes use
+`existing` (`createNew: false`), Path A reconstruction uses `fresh`
+(`createNew: true`) only after its clean-profile guard, and first-time setup
+tries `existing` before falling back to `fresh` only for the SDK's file-missing
+error. No database is deleted, migrated, recreated or overwritten by this
+change. Regression coverage now includes existing and fresh/setup paths:
+`npm run test:spp-recovery` **4/4**, `npm run test:spp` **6/6**; `npx tsc
+--noEmit` and `npm run build` pass. No browser storage was cleared and no
+transaction was submitted. The original Vault must unlock and synchronize
+successfully before any clean-profile reconstruction attempt.
+
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
 Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance

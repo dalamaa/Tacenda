@@ -19,7 +19,7 @@ test("regular and receiving SPP openers share one long-lived client and OPFS ses
   assert.match(spp, /controlled-synchronization-enabled/);
   assert.match(spp, /const session = await openSppSession\(params\);/g);
   assert.match(spp, /function coordinateSppRuntimeOpen/);
-  assert.match(spp, /return coordinateSppRuntimeOpen\(openingKey, \(\) => openSppReceivingRuntimeInternal\(params\)\)/);
+  assert.match(spp, /return coordinateSppRuntimeOpen\(openingKey, \(\) => openSppReceivingRuntimeInternal\(\{ \.\.\.params, storageMode \}\)\)/);
   assert.match(spp, /freeSppHandles\(cleanupPool, cleanupWithdrawalPool, cleanupFundingAccount, cleanupWithdrawalAccount\)/);
   assert.match(spp, /freeSppHandles\(cleanupPool, null, cleanupOwnerAccount, cleanupAccount\)/);
   assert.match(spp, /SPP_GLOBAL_LIFECYCLE_KEY/);

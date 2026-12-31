@@ -4,6 +4,35 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Existing Vault unlock blocker — 2026-12-31
+
+The reported `Failed to open local database: database create/open purpose does
+not match existing file` error is now traced to the pinned
+`stellar-private-payments@0.5.0` storage worker. `Storage.open({ createNew:
+true })` sends the encrypted database provider purpose `create`; `false` sends
+`open`. The existing funded browser profile contained the OPFS
+`spp.encrypted.db`, but Tacenda's localStorage readiness marker was absent or
+stale, so the normal Vault path requested `createNew: true` and the SDK
+fail-closed with its purpose-mismatch error.
+
+This marker-based decision is unchanged at the pre-recovery baseline
+`5dec1f6` and was introduced before it in `55e4f30`; Path A commit `208900e`
+did not alter storage opening. The remaining uncommitted SPP changes inspected
+for this blocker are test/UI changes, not SPP storage implementation changes.
+
+The local fix separates storage initialization: normal Vault and receiving
+routes explicitly open `existing` (`createNew: false`); clean-profile Path A
+explicitly opens `fresh` (`createNew: true`) after refusing any active or
+marked SPP state; first-time setup tries existing first and creates only after
+the SDK reports a missing file. The original OPFS database, encrypted
+identities, notes and browser storage were not touched. Regression tests cover
+existing and fresh/setup paths (`test:spp-recovery` **4/4**, `test:spp`
+**6/6**); TypeScript and production build pass. No transaction was submitted.
+
+Next action is the user's manual acceptance of the original profile: unlock
+the existing Vault and confirm synchronization and note/balance continuity.
+Do not begin clean-profile reconstruction until that acceptance succeeds.
+
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
 Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance

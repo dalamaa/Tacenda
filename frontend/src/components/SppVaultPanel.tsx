@@ -138,6 +138,7 @@ export function SppVaultPanel({
         identity: fundingIdentity,
         payoutIdentity,
         passphrase,
+        storageMode: "existing",
         poolContract: SPP_USDC_POOL_CONTRACT_ID,
       });
       if (runtime.registrationRequired) {

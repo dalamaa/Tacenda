@@ -55,6 +55,7 @@ const SPP_CIRCUITS_URL = `${SPP_PUBLIC_ROOT}/circuits/circuits.json`;
 const SPP_STORAGE_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/storage-worker.js`;
 const SPP_PROVER_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/prover-worker.js`;
 const SPP_STORAGE_READY_KEY = "tacenda:spp:encrypted-storage:v1";
+type SppStorageMode = "existing" | "fresh" | "setup";
 
 export interface SppWalletSigner extends WalletSigner { readonly address: string; }
 
@@ -522,14 +523,35 @@ async function databaseKey(passphrase: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
 }
 
-async function openSppStorage(passphrase: string): Promise<SppStorage> {
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "string") return error;
+  return String((error as { message?: unknown } | null)?.message || error);
+}
+
+function isMissingSppStorageError(error: unknown): boolean {
+  return /file not found|no such file|not found.*spp\.encrypted\.db/i.test(errorMessage(error));
+}
+
+async function openSppStorage(passphrase: string, mode: Exclude<SppStorageMode, "setup">): Promise<SppStorage> {
   const storage = await SdkStorage.open({
     workerUrl: SPP_STORAGE_WORKER_URL,
-    createNew: !localStorage.getItem(SPP_STORAGE_READY_KEY),
+    createNew: mode === "fresh",
     keyProvider: () => databaseKey(passphrase),
   });
   localStorage.setItem(SPP_STORAGE_READY_KEY, "ready");
   return storage;
+}
+
+async function openSppStorageForSetup(passphrase: string): Promise<SppStorage> {
+  try {
+    // A stale or missing app marker must never make an existing OPFS database
+    // take the SDK's create path. The SDK is the authority on file existence.
+    return await openSppStorage(passphrase, "existing");
+  } catch (error) {
+    if (!isMissingSppStorageError(error)) throw error;
+    return openSppStorage(passphrase, "fresh");
+  }
 }
 
 /**
@@ -566,6 +588,7 @@ function freeSppHandles(
  */
 async function openSppSession(params: {
   passphrase: string;
+  storageMode: SppStorageMode;
   bootnodeUrl?: string;
 }): Promise<SppSession> {
   const lifecycle = globalSppLifecycleState();
@@ -574,6 +597,9 @@ async function openSppSession(params: {
   lifecycle.synchronizationMode = "controlled-inline";
   publishSppDiagnostics(lifecycle);
   installSppDiagnostics(lifecycle);
+  if (params.storageMode === "fresh" && (lifecycle.session || lifecycle.opening || activeSession || sessionOpening)) {
+    throw new Error("Fresh SPP storage initialization requires a clean browser profile; an existing SPP session is active.");
+  }
   if (lifecycle.session) {
     activeSession = lifecycle.session;
     console.info("[Tacenda][SPP] session:reuse", { sessionId: activeSession.id, reason: "module or route lifecycle reuse" });
@@ -600,7 +626,9 @@ async function openSppSession(params: {
           workerUrl: SPP_STORAGE_WORKER_URL,
           encrypted: true,
         }, undefined, "OPFS encrypted storage open");
-        const opened = await openSppStorage(params.passphrase);
+        const opened = params.storageMode === "setup"
+          ? await openSppStorageForSetup(params.passphrase)
+          : await openSppStorage(params.passphrase, params.storageMode);
         recordSppDiagnostic(lifecycle, "storage-open-complete", {
           workerUrl: SPP_STORAGE_WORKER_URL,
           encrypted: true,
@@ -700,6 +728,7 @@ async function openSppRuntimeInternal(params: {
   identity: PayoutIdentity;
   payoutIdentity: PayoutIdentity;
   passphrase: string;
+  storageMode: SppStorageMode;
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<SppRuntime> {
@@ -813,6 +842,7 @@ async function openSppReceivingRuntimeInternal(params: {
   primaryIdentity: FundingIdentity;
   receivingIdentity: ReceivingIdentity;
   passphrase: string;
+  storageMode: SppStorageMode;
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<SppReceivingRuntime> {
@@ -928,12 +958,14 @@ export function openSppRuntime(params: {
   identity: PayoutIdentity;
   payoutIdentity: PayoutIdentity;
   passphrase: string;
+  storageMode?: SppStorageMode;
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<SppRuntime> {
+  const storageMode = params.storageMode || "existing";
   const poolContract = configuredPool(params.poolContract);
-  const openingKey = `regular:${params.identity.address}:${params.payoutIdentity.address}:${poolContract}`;
-  return coordinateSppRuntimeOpen(openingKey, () => openSppRuntimeInternal(params));
+  const openingKey = `regular:${storageMode}:${params.identity.address}:${params.payoutIdentity.address}:${poolContract}`;
+  return coordinateSppRuntimeOpen(openingKey, () => openSppRuntimeInternal({ ...params, storageMode }));
 }
 
 /**
@@ -949,10 +981,20 @@ export async function reconstructSppVaultFromIdentity(params: {
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<{ runtime: SppRuntime; snapshot: SppVaultSnapshot }> {
-  if (hasSppEncryptedStorage() || activeSession || activeRuntime) {
+  const lifecycle = globalSppLifecycleState();
+  if (
+    hasSppEncryptedStorage() ||
+    activeSession ||
+    lifecycle.session ||
+    sessionOpening ||
+    lifecycle.opening ||
+    activeRuntime ||
+    activeReceivingRuntime ||
+    runtimeOpening
+  ) {
     throw new Error("Path A recovery requires a clean browser profile; the existing SPP storage was left untouched.");
   }
-  const runtime = await openSppRuntime(params);
+  const runtime = await openSppRuntime({ ...params, storageMode: "fresh" });
   try {
     if (runtime.registrationRequired) {
       throw new Error("The recovered SPP identity is not registered on Testnet; recovery stopped without submitting registration.");
@@ -970,12 +1012,14 @@ export function openSppReceivingRuntime(params: {
   primaryIdentity: FundingIdentity;
   receivingIdentity: ReceivingIdentity;
   passphrase: string;
+  storageMode?: SppStorageMode;
   poolContract?: string;
   bootnodeUrl?: string;
 }): Promise<SppReceivingRuntime> {
+  const storageMode = params.storageMode || "existing";
   const poolContract = configuredPool(params.poolContract);
-  const openingKey = `receiving:${params.primaryIdentity.address}:${params.receivingIdentity.address}:${poolContract}`;
-  return coordinateSppRuntimeOpen(openingKey, () => openSppReceivingRuntimeInternal(params));
+  const openingKey = `receiving:${storageMode}:${params.primaryIdentity.address}:${params.receivingIdentity.address}:${poolContract}`;
+  return coordinateSppRuntimeOpen(openingKey, () => openSppReceivingRuntimeInternal({ ...params, storageMode }));
 }
 
 /** Explicit synchronization is a financial prerequisite for inbound deposit. */

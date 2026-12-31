@@ -4,6 +4,24 @@ import test from "node:test";
 
 const spp = await readFile(new URL("../src/lib/spp.ts", import.meta.url), "utf8");
 const vault = await readFile(new URL("../src/components/SppVaultPanel.tsx", import.meta.url), "utf8");
+const spend = await readFile(new URL("../src/components/SpendPrivatelyTab.tsx", import.meta.url), "utf8");
+const receiveTest = await readFile(new URL("../src/app/receive-test/page.tsx", import.meta.url), "utf8");
+
+test("existing Vault unlock opens the SDK database instead of recreating it", () => {
+  assert.match(spp, /type SppStorageMode = "existing" \| "fresh" \| "setup"/);
+  assert.match(spp, /createNew: mode === "fresh"/);
+  assert.doesNotMatch(spp, /createNew: !localStorage\.getItem\(SPP_STORAGE_READY_KEY\)/);
+  assert.match(vault, /storageMode: "existing"/);
+  assert.match(spp, /openSppStorage\(passphrase, "existing"\)/);
+});
+
+test("fresh reconstruction and clean setup retain an explicit create path", () => {
+  assert.match(spp, /openSppRuntime\(\{ \.\.\.params, storageMode: "fresh" \}\)/);
+  assert.match(spp, /openSppStorage\(passphrase, "fresh"\)/);
+  assert.match(spp, /params\.storageMode === "setup"\s*\n\s*\? await openSppStorageForSetup\(params\.passphrase\)/);
+  assert.match(spend, /storageMode: "setup"/);
+  assert.match(receiveTest, /storageMode: "setup"/);
+});
 
 test("Path A recovery refuses populated SPP storage and does not register keys", () => {
   assert.match(spp, /hasSppEncryptedStorage\(\)/);
