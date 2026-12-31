@@ -1,7 +1,7 @@
 # Portable Vault reconstruction evidence — 2026-12-31
 
-Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — NO NEW
-TRANSACTION**.
+Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — PERSISTENCE
+VERIFIED — NO NEW TRANSACTION**.
 
 This milestone was completed in Brave on `http://localhost:3001`, separate from
 the preserved original Chrome profile. The original Chrome OPFS database was
@@ -148,9 +148,41 @@ The recovered Brave Vault was then locked through the visible application Lock
 control without changing browser storage or credentials. The locked-state
 screenshot is preserved at
 [`portable-vault-brave-locked-2026-12-31.png`](screenshots/portable-vault-brave-locked-2026-12-31.png).
-Reopen and synchronization were not claimed: they require the customer-controlled
-recovery passphrase, which was not requested, captured or exposed during this
-investigation.
+The customer subsequently unlocked the same Brave origin with the existing
+recovery passphrase. The reopened UI again displayed `0.0097040 USDC`, `10`
+synchronized notes, the same owner/signer suffixes and the same successful
+preflight. The post-reopen screenshot is preserved at
+[`portable-vault-brave-unlocked-reopened-2026-12-31.png`](screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png).
+The original Chrome profile was not involved.
+
+## Final pre-authorization balance snapshot
+
+Read-only Horizon Testnet checks immediately before authorization preparation
+returned:
+
+| Account | XLM | public USDC | USDC trustline |
+| --- | ---: | ---: | --- |
+| Protected owner `GBWR…XAFX` | `9,997.7455151` | `0.0000000` | present |
+| Withdrawal signer `GDJG…N6V` | `9,999.5771998` | `0.0000000` | present |
+
+These are public-account balances only; the recovered private balance remains
+`0.0097040 USDC` in the synchronized SPP notes. No external funding wallet is
+required for the direct withdrawal candidate.
+
+## Standard SDK execution safety
+
+The pinned `stellar-private-payments@0.5.0` withdrawal path is the supported
+execution boundary. Its normal `withdraw` flow proves the next step, simulates
+the prepared Soroban transaction, applies the RPC-reported resource fee, checks
+the simulated authorization, signs only after simulation succeeds, submits, and
+waits for confirmation. The raw transaction source and signer are the saved
+withdrawal signer, so that G account pays the exact Testnet XLM network fee.
+Tacenda calls this path through `sppWithdrawToPayout`; it does not construct a
+custom transaction or add a second fee estimator. The no-submit `estimate`
+display remains intentionally limited: it does not predict the exact XLM fee,
+which is determined inside the standard SDK execution path.
+
+Official pinned SDK references: [`PrivatePool::withdraw`](https://nethermindeth.github.io/stellar-private-payments/docs/api/src/stellar_private_payments/pool.rs.html), [`Soroban transaction preparation`](https://nethermindeth.github.io/stellar-private-payments/docs/api/src/stellar_private_payments/chain/tx_prepare.rs.html), and [`SDK architecture`](https://nethermindeth.github.io/stellar-private-payments/docs/architecture.html).
 
 ## Verification performed
 
@@ -161,6 +193,6 @@ investigation.
   contents.
 - Brave expanded-note and runtime preflight screenshots captured without
   passphrase, keys, ciphertext or note contents.
-- Brave Lock completed; reopen/synchronize remains pending without requesting
-  or exposing the recovery passphrase.
+- Brave Lock completed, followed by customer-controlled unlock and persistence
+  verification on the same isolated Brave origin.
 - Original Chrome storage remained preserved and untouched.

@@ -4,7 +4,7 @@ Checkpoint: 2026-12-31
 Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Network and budget: Stellar/Circle Testnets only, $0
 
-## Portable Vault reconstruction success — 2026-12-31
+## Portable Vault reconstruction and persistence success — 2026-12-31
 
 Isolated Path A reconstruction succeeded in Brave at `http://localhost:3001`
 using `~/Downloads/tacenda-spp-identities.encrypted (1).json` and the existing
@@ -34,6 +34,8 @@ Screenshot evidence is preserved at
 [`docs/screenshots/portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png),
 [`docs/screenshots/portable-vault-brave-notes-2026-12-31.png`](docs/screenshots/portable-vault-brave-notes-2026-12-31.png)
 and [`docs/screenshots/portable-vault-brave-preflight-2026-12-31.png`](docs/screenshots/portable-vault-brave-preflight-2026-12-31.png).
+The post-reopen capture is also preserved at
+[`docs/screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png`](docs/screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png).
 The expanded capture establishes all ten rendered amount, ledger, leaf and
 spent/pending rows without exposing credentials or note contents.
 
@@ -42,14 +44,19 @@ USDC`, so the recovered balance must not be deposited. Read-only Horizon checks
 show `9,997.7455151 XLM` for the owner and `9,999.5771998 XLM` for the signer;
 no additional Testnet funding is indicated. The smallest UI candidate,
 `0.000001 USDC`, passed the non-broadcast SDK `checkTransact`/`estimate`
-preflight for the existing controlled recipient. The exact Soroban XLM fee
-still requires an unsigned-envelope simulation before authorization. No
-transaction may be built, signed or submitted without authorization.
+preflight for the existing controlled recipient. The estimate does not expose
+the exact XLM amount, but the supported SDK withdrawal path performs the
+required Soroban simulation, resource-fee application, authorization check,
+signing, submission and confirmation internally; the withdrawal signer pays
+the Testnet XLM fee. No transaction may be submitted without authorization.
 
 Focused verification after recovery: `test:spp-recovery` **4/4**,
 `test:spp-storage` **6/6**, `test:spp` **7/7**, and TypeScript compilation.
 The original Chrome profile
-and Brave recovery storage remain preserved.
+and Brave recovery storage remain preserved. After the Lock step, the
+customer unlocked the same Brave origin and the balance, note count, identities
+and preflight remained unchanged. The post-reopen screenshot is preserved at
+[`docs/screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png`](docs/screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png).
 
 ## Spending-authority preflight — 2026-12-31
 
@@ -67,17 +74,25 @@ Preflight passed: one SDK pool transaction, `0.0001000 USDC` pool fee,
 expected remaining balance. The protocol deposit minimum is `0.0100000 USDC`
 and deposits are open; it does not constrain withdrawal.
 
-No proof, signature or transaction was created. Authorization is still
-blocked because the pinned SDK's public `estimate` does not expose the exact
-Soroban XLM resource fee and no unsigned-envelope simulation has yet produced
-that value. Do not request customer authorization until the exact XLM fee
-boundary is independently available.
+No proof, signature or transaction was created. The pinned SDK's public
+`estimate` does not expose the exact Soroban XLM resource-fee amount, but the
+supported `withdraw` path performs simulation, resource-fee application,
+authorization checking, signing, submission and confirmation internally. The
+withdrawal signer pays the Testnet XLM fee. Customer authorization is now the
+remaining gate.
 
 The recovered Brave Vault was safely locked through the visible Lock control;
 the lock-state screenshot is preserved at
 [`portable-vault-brave-locked-2026-12-31.png`](docs/screenshots/portable-vault-brave-locked-2026-12-31.png).
-Reopen and synchronization remain pending because they require the
-customer-controlled recovery passphrase, which was not requested or exposed.
+The customer then unlocked the same Brave origin with the existing recovery
+passphrase, and the balance, note count, identities and preflight remained
+unchanged. No original Chrome data was touched.
+
+Immediate read-only Horizon balances before authorization preparation were
+`9,997.7455151 XLM` for the protected owner and `9,999.5771998 XLM` for the
+withdrawal signer. Both accounts had `0.0000000` public USDC and the official
+USDC trustline. No external funding wallet is required for the direct SPP
+candidate.
 
 ## Earlier isolated Path A probe — superseded 2026-12-31
 

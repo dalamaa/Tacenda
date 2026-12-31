@@ -382,7 +382,7 @@ export function SppVaultPanel({
               <div><dt>Expected remaining balance</dt><dd className="font-mono text-slate-200">{formatUnits7(preflight.availableUnits7 - preflight.amountUnits7 - preflight.estimatePoolFeeUnits7)} USDC</dd></div>
               <div><dt>Protocol minimum deposit</dt><dd className="font-mono text-slate-200">{formatUnits7(preflight.minimumDepositUnits7)} USDC</dd></div>
               <div><dt>Deposit state</dt><dd className="text-slate-200">{preflight.depositsPaused ? "paused" : "open"}</dd></div>
-              <div className="sm:col-span-2"><dt>Stellar network fee</dt><dd className="text-amber-200">Not exposed by the pinned SDK&apos;s estimate; exact XLM resource fee still requires an unsigned-envelope simulation.</dd></div>
+              <div className="sm:col-span-2"><dt>Stellar network fee</dt><dd className="text-sky-200">The estimate does not expose an XLM amount. The standard SDK withdrawal simulates internally, applies the Soroban resource fee, and charges the withdrawal signer in Testnet XLM before signing and submitting.</dd></div>
             </dl>}
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3">

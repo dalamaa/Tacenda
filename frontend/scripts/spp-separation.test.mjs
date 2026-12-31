@@ -76,6 +76,7 @@ test("SPP withdrawal acceptance preflight uses the pinned SDK without submission
   assert.match(spp, /networkFee: "not-exposed-by-pinned-sdk-estimate"/);
   assert.match(vault, /sppWithdrawalPreflight\(access\.runtime, 10n, access\.payoutIdentity\.address\)/);
   assert.match(vault, /No proof, signature or transaction is created/);
+  assert.match(vault, /standard SDK withdrawal simulates internally/);
 });
 
 test("destination mint recovery checks consumed CCTP nonces before relaying", async () => {

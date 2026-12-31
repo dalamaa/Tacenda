@@ -6,7 +6,7 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
-## Portable Vault reconstruction success — 2026-12-31
+## Portable Vault reconstruction and persistence success — 2026-12-31
 
 Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — ORIGINAL
 CHROME PRESERVED — NO NEW TRANSACTION**. The exact encrypted backup at
@@ -40,6 +40,10 @@ The browser screenshots verify the aggregate and row-level evidence:
 [`portable-vault-brave-notes-2026-12-31.png`](docs/screenshots/portable-vault-brave-notes-2026-12-31.png),
 and the no-submit preflight at
 [`portable-vault-brave-preflight-2026-12-31.png`](docs/screenshots/portable-vault-brave-preflight-2026-12-31.png).
+After the documented Lock step, the same Brave Vault was unlocked again with
+the existing recovery passphrase; the UI again showed the same balance, note
+count, identity suffixes and preflight result. The post-reopen capture is
+[`portable-vault-brave-unlocked-reopened-2026-12-31.png`](docs/screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png).
 
 ### Spending-authority SDK preflight — 2026-12-31
 
@@ -60,17 +64,17 @@ The pool's protocol deposit minimum is `0.0100000 USDC`, deposits are open, and
 that minimum does not constrain this withdrawal.
 
 No proof, signature, transaction envelope or network submission was created.
-The exact Soroban XLM resource fee is a remaining acceptance blocker: the
-pinned SDK's public `estimate` returns pool transaction count and USDC pool
-fees, but not an unsigned-envelope XLM resource-fee quote. Authorization and
-submission remain stopped until that fee is independently simulated or the SDK
-exposes it. This is not a USDC-balance or recipient-trustline failure.
+The no-submit estimate does not expose an exact XLM amount, but the pinned
+SDK's supported `withdraw` path internally simulates the prepared Soroban
+transaction, applies the resource fee, verifies authorization, then signs,
+submits and confirms. The saved withdrawal signer is the source and pays that
+Testnet XLM fee. This is not a USDC-balance or recipient-trustline failure.
 
 The recovered Brave Vault was safely locked through the visible Lock control;
 the lock-state screenshot is preserved at
 [`portable-vault-brave-locked-2026-12-31.png`](docs/screenshots/portable-vault-brave-locked-2026-12-31.png).
-Reopen and synchronization remain unverified because they require the
-customer-controlled recovery passphrase, which was not requested or exposed.
+The customer-controlled unlock after Lock verified persistence on the same
+isolated Brave origin; no original Chrome data was touched.
 
 The deployed pool fee is `1,000` base units (`0.0001000 USDC`) and its deposit
 minimum is `100,000` base units (`0.0100000 USDC`); the recovered balance is
@@ -85,6 +89,11 @@ transaction may be built, signed or submitted without customer authorization.
 Focused checks after the recovery milestone: `npm run test:spp-recovery`
 **4/4**, `npm run test:spp-storage` **6/6**, `npm run test:spp` **7/7**, and
 TypeScript compilation pass. No transaction was submitted.
+
+The final pre-authorization Horizon snapshot was owner `9,997.7455151 XLM`,
+withdrawal signer `9,999.5771998 XLM`, and `0.0000000` public USDC on both
+accounts; both official USDC trustlines were present. No external funding
+wallet is required for the direct SPP withdrawal candidate.
 
 ## Earlier isolated Path A probe — superseded 2026-12-31
 

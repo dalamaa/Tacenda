@@ -11,6 +11,7 @@ passphrase, seed, ciphertext or note contents:
 | [`portable-vault-brave-notes-2026-12-31.png`](portable-vault-brave-notes-2026-12-31.png) | Expanded note evidence | All 10 rendered note rows with amount, status, creation ledger and leaf; no passphrase, ciphertext or note contents |
 | [`portable-vault-brave-preflight-2026-12-31.png`](portable-vault-brave-preflight-2026-12-31.png) | SDK withdrawal preflight | Runtime `checkTransact` pass, estimate, pool fee, note availability, max spend, change and remaining balance; exact XLM resource fee remains unavailable from the pinned SDK |
 | [`portable-vault-brave-locked-2026-12-31.png`](portable-vault-brave-locked-2026-12-31.png) | Locked recovered Vault | Brave Lock completed; no passphrase or storage contents visible. Reopen/sync remains pending because the recovery passphrase is customer-controlled |
+| [`portable-vault-brave-unlocked-reopened-2026-12-31.png`](portable-vault-brave-unlocked-reopened-2026-12-31.png) | Reopened recovered Vault | Customer-unlocked Brave Vault after the preserved Lock step; aggregate balance, note count, identities and preflight remain visible |
 
 The remaining submission screenshots are still pending and must be captured
 only from preserved browser state.
@@ -46,7 +47,8 @@ Never include seed phrases, private keys, passphrases, encrypted identity blobs,
 
 ## Status at packaging
 
-The recovered Vault, expanded-note, SDK-preflight and locked-state screenshots are
-**preserved browser evidence**. They were captured from the recovered Brave
-origin without exposing credentials or altering the original Chrome profile.
-Transaction submission and persistence-after-reopen evidence remain pending.
+The recovered Vault, expanded-note, SDK-preflight, locked-state and
+post-reopen screenshots are **preserved browser evidence**. They were captured
+from the recovered Brave origin without exposing credentials or altering the
+original Chrome profile. Transaction submission remains pending explicit
+customer authorization.
