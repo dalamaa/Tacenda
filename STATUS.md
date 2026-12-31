@@ -6,6 +6,59 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Final acceptance responsive/mobile audit — 2026-12-31
+
+Status: **RESPONSIVE LAYOUT VERIFIED; PHYSICAL MOBILE WALLET AND MOBILE
+TRANSACTION EXECUTION NOT TESTED**. An isolated temporary Chrome profile rendered
+the local app at 360px, 390px and 430px widths. Pay, Receive, Private Vault and
+Activity stayed within the viewport after the targeted polish fixes. The
+wallet picker was rendered at 360px and is contained/scrollable. A connected
+Demo Simulator state exposed a 20px overflow in the signer summary rows; those
+rows were corrected with `min-w-0`, and the isolated 360px Gas Station render
+then measured no horizontal overflow.
+
+The limited source changes are in `VaultHeader.tsx`, `SpendPrivatelyTab.tsx`
+and `ConnectedWalletAssets.tsx`: the header wraps controls on small screens,
+Pay's grid/form items can shrink, connected signer rows truncate safely, and
+the wallet picker scrolls inside the viewport. No wallet, storage, identity,
+receipt or financial state was changed. No transaction was submitted.
+
+Evidence and screenshots are in
+[`docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md)
+and [`docs/screenshots/README.md`](docs/screenshots/README.md). The pinned SPP
+WebAssembly/worker/encrypted-OPFS path and the existing EIP-6963/EIP-1193,
+`eth_sendTransaction` and `eth_signTypedData_v4` boundaries are implemented but
+unverified on MetaMask Mobile or a physical device. The accepted isolated
+Brave recovery proves compatible desktop-browser recovery, not mobile,
+universal cross-device or Mainnet readiness. Financial portability is recorded
+as a customer/ecosystem benefit without making those claims.
+
+The final Gas Station regression check was also resolved: the failing assertion
+expected the older `new Address(sourceAccount)` source spelling, while the
+current SDK 14 path explicitly builds a validated account `ScAddress` from the
+reviewed G-address bytes. The test now protects that semantic boundary and
+`npm run test:gas-station` passes **12/12**; no execution path was weakened.
+
+Final deterministic verification is green across **21 frontend regression
+scripts / 117 assertions**, including Pay, Receive, wallet connection, SPP
+storage/recovery, confidential flow, CCTP, Gas Station, receipt and UI
+feedback checks. The live Gas Station envelope test was rerun with Stellar
+Testnet network access and reached the signing boundary with `broadcast:false`;
+the browser-storage test was rerun with local-bind permission. Neither test
+submitted a transaction or changed wallet/storage state. `npm run build`,
+TypeScript checking and `git diff --check` also pass; the build retains only
+the existing Freighter deprecation warning.
+
+The mobile milestone is closed. The consolidated final acceptance queue is now
+documented in [`HANDOFF.md`](HANDOFF.md): one historical P1 private payment,
+one Standard payment and one private-only spend qualify toward the three-run
+target; the historical P2 chain graph does not qualify because its exact
+fragmented spending cap failed; Ethereum Sepolia and complete independent
+Receive checkout have zero qualifying executions. No new transaction has been
+started for this queue. The next action is explicit per-transaction
+authorization after read-only preflight, followed by immediate on-chain
+reconciliation and submission editorial review.
+
 ## Portable Vault withdrawal acceptance verified — 2026-12-31
 
 Status: **LIVE TESTNET WITHDRAWAL VERIFIED IN ISOLATED BRAVE VAULT — ORIGINAL

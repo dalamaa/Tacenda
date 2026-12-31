@@ -1,8 +1,8 @@
-# Tacenda — Everyday Crypto Payments, Powered by Stellar
+# Tacenda — Cross-chain payments with Stellar private settlement
 
-> Your money. Wherever it is. Your privacy. Whoever you pay.
+> Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.
 
-**Testnet-only hackathon prototype.** [Open the live application](https://tacenda-theta.vercel.app/). **Demo video:** not yet available; use the [2–3 minute demo script](docs/SUBMISSION_DEMO.md) instead. The main product screenshot has not yet been captured from the preserved browser profile; follow the [safe screenshot capture manifest](docs/screenshots/README.md).
+**Public Testnet hackathon application.** [Open the live application](https://tacenda-theta.vercel.app/). The [2–3 minute demo script](docs/SUBMISSION_DEMO.md), [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) and [screenshot manifest](docs/screenshots/README.md) identify the verified journeys and their evidence boundaries.
 
 Tacenda is an everyday crypto payment application for consumers, freelancers, remote workers and independent businesses. It addresses two familiar problems:
 
@@ -16,14 +16,14 @@ These examples illustrate the problem; they are not claims of measured market de
 Tacenda presents three current customer actions:
 
 - **Pay:** choose a public Standard payment or a Stellar-centered Private payment. Tacenda discovers supported balances from one connected EVM wallet, plans exact source fragments and displays fees, debits, destination and authorization stages.
-- **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, copy an unsigned public `/receive-checkout` link for a separate payer device, import verified payment evidence and complete the delegated SPP deposit. `/receive-test` remains a controlled evidence harness.
-- **Vault:** inspect, withdraw and spend existing private holdings from browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. An isolated Brave reconstruction now live-verifies the protected identity, `0.0097040 USDC` balance and `10` synchronized notes from the encrypted backup; the original Chrome profile remains preserved, and the ten individual note rows still need a safe expanded evidence capture.
+- **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, share an unsigned public `/receive-checkout` link with a payer, verify the payer’s source burn and complete the delegated SPP deposit. The current evidence covers two independent deposit graphs; end-to-end checkout acceptance remains an open final gate. `/receive-test` remains a controlled evidence harness.
+- **Vault:** inspect, withdraw and spend existing private holdings from browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. A separate Brave reconstruction verified the protected identity, `0.0097040 USDC` balance and `10` synchronized notes from the encrypted backup; the original Chrome profile remains preserved, with aggregate, expanded-note, preflight and withdrawal screenshots linked in the [screenshot manifest](docs/screenshots/README.md).
 
-The current executable external route set is Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Ethereum Sepolia is implemented locally and remains live-unverified in this checkpoint. The separate Standard route is intentionally public and does not use SPP or the Vault.
+The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live evidence currently covers Base and Arbitrum; Ethereum Sepolia is implemented locally but remains live-unverified. The separate Standard route is intentionally public and does not use SPP or the Vault.
 
 ## Why Stellar?
 
-Stellar is the indispensable settlement and privacy core of Tacenda’s distinctive Private route.
+Stellar is the indispensable settlement and private-state core of Tacenda’s distinctive Private route.
 
 ```mermaid
 flowchart LR
@@ -108,7 +108,7 @@ Current limitations:
 - The SPP browser SDK and confidential-token SDK are experimental and require clean-console browser verification.
 - The old invoice preview has been removed from the primary Receive surface; the new shareable request is unsigned and requires trusted-channel verification. `/receive-test` is a controlled Testnet harness and live customer receiving remains pending browser acceptance.
 - Current Vercel browser, wallet-extension, OPFS and private Vault synchronization remain unverified.
-- Browser-local encrypted identity recovery is not demonstrated as portable, cross-device or seed-phrase-only recovery.
+- Browser-local encrypted identity recovery is verified in an isolated desktop Brave profile, but physical-device, mobile-browser and seed-phrase-only recovery remain untested; see the [mobile compatibility audit](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
 - The historical strict allocation cap failed; adaptive live execution was not used.
 - Public wallet relationships, addresses, amounts, timing, CCTP records, pool activity and merchant history remain correlation risks.
 - EVM gas awareness is implemented locally for the supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid approval, burn and Standard merchant-transfer legs, including Base L1 data fees and fail-closed planner integration. Portfolio discovery also reports classic Stellar XLM above the account reserve, but Soroban resource fees, USDC trustline/future-trustline requirements, SPP fees, generic sponsorship and browser payment verification remain partial or pending.

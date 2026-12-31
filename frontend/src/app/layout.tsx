@@ -2,9 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Tacenda — Two-Way Personal Financial Privacy on Stellar",
+  title: "Tacenda — Cross-chain payments with Stellar private settlement",
   description:
-    "Receive privately via Muxed Invoices & Confidential Vaults. Spend privately via Passkey Ephemeral Burner Smart Accounts.",
+    "Pay, receive and spend supported Testnet USDC with a public Standard route or a Stellar-centered Private route.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

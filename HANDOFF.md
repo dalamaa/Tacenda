@@ -4,6 +4,90 @@ Checkpoint: 2026-12-31
 Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Final responsive/mobile polish checkpoint — 2026-12-31
+
+The final mobile compatibility audit is complete for rendered responsive
+layout. Isolated Chrome renders at 360px, 390px and 430px verified Pay,
+Receive, Vault and Activity without horizontal overflow. The 360px wallet
+picker and connected Demo Simulator Gas Station overlay also fit and scroll
+within the viewport. The first connected-state pass found and corrected a
+20px signer-row overflow; the final connected-state scroll width stayed within
+the 360px viewport.
+
+Responsive screenshots and the evidence boundary are in
+[`docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
+This is not physical-device evidence. MetaMask Mobile detection, transaction
+signing, EIP-712 typed-data authorization, mobile SPP WebAssembly/OPFS behavior,
+physical-device recovery and mobile Testnet execution remain **NOT TESTED**.
+The existing source boundaries are retained: EIP-6963/EIP-1193 provider
+selection, account/chain binding, `eth_sendTransaction` and
+`eth_signTypedData_v4` signer recovery. The accepted Brave backup recovery is
+desktop-browser portability evidence only.
+
+No wallet prompt, signature, transaction, browser-storage reset or identity
+mutation was performed during this audit. The next submission action is
+documentation/evidence packaging; do not add a mobile app, wallet adapter or
+storage migration without fresh approval.
+
+The final deterministic frontend bundle is green: **21 scripts / 117
+assertions**. The live Gas Station pre-signing envelope and SPP browser-storage
+reopen checks required their documented network/local-bind environments and
+passed without broadcasting or mutating wallet state. Production build,
+TypeScript and diff checks also pass.
+
+## Consolidated final acceptance plan — transaction authorization pending
+
+The mobile compatibility milestone is closed within its documented scope. The
+next milestone is final Testnet acceptance and submission packaging. Counts
+below are customer journeys, not individual burns, mints, approvals or
+attestations. A journey counts only after its complete graph and customer
+receipt reconcile.
+
+| Major workflow | Existing qualifying executions | Remaining to reach 3 | Evidence boundary |
+| --- | ---: | ---: | --- |
+| Private single-source payment, Arbitrum/Base historical route | 1 | 2 | P1 is complete and linked in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md). |
+| Private single-source payment, Ethereum Sepolia | 0 | 3 | Route is implemented and read-only compatible; no live customer execution is recorded. |
+| Corrected fragmented Private payment | 0 | 3 | P2 completed on-chain but exceeded its exact Base five-percent ceiling by two raw units, so it is not a qualifying corrected-cap run. |
+| Standard public payment | 1 | 2 | One Arbitrum-to-Base execution is reconciled; it remains separate from Stellar Private settlement. |
+| Private-only Vault spending | 1 | 2 | The `.490000` withdrawal is complete; later runs need verified available private balance and fresh payout identities. |
+| Independent Receive checkout | 0 | 3 | Client A/Base and Client B/Arbitrum are deposit graphs, not complete public-checkout-to-shielding acceptances. |
+| Limited USDC-funded gas refill | 1 accepted proof | 2 if the same three-run target is applied | The approved custodial Testnet proof is complete; it is a supporting flow, not a private payment claim. |
+
+### Proposed authorized transaction sequence
+
+1. Run a read-only preflight for current balances, native gas/reserves,
+   allowances, route quotes, destination trustlines, Vault state and fresh
+   receiving identities. Freeze the exact amount, recipient, source plan and
+   fee bounds before each wallet prompt.
+2. Complete three Ethereum Sepolia private single-source executions to a
+   supported destination, starting with the smallest safe amount. Reconcile
+   Ethereum approval/burn, Circle attestation, Stellar arrival, SPP deposit,
+   private withdrawal, payout authorization, outbound burn, destination mint
+   and final recipient delta after each run.
+3. Complete three independent Receive checkouts using fresh request IDs and
+   separate payer-browser context. Prefer Base, Arbitrum and Ethereum where the
+   exact route is live. For each, verify request-bound recipient, source burn,
+   Stellar arrival, delegated SPP shielding and receiver receipt. If a received
+   note is later spent, preserve the note-level lineage and count that as one
+   combined Receive-to-private-spend journey only after reconciliation.
+4. Complete three corrected fragmented Private payments with the existing
+   smallest-fragment-first allocator and strict spending caps. Use fresh
+   merchant recipients where practical. Stop on any cap, quote, fee, signer,
+   attestation or destination discrepancy; do not reinterpret P2 as a pass.
+5. Complete the two remaining Standard public payments and two remaining
+   private-only Vault spends if their read-only preflights remain safe. A
+   Receive-to-Vault-to-private-spend run is the preferred compatible combined
+   journey, but it must not replace the independent Receive acceptance count.
+6. Reconcile every accepted journey into the transaction ledger immediately,
+   attach explorer/Iris links and screenshots, then run the focused regression
+   suite and final editorial/rubric pre-screen. The gas-refill target remains
+   optional after the core payment and Receive gates because its one accepted
+   proof is already documented.
+
+No item above authorizes a transaction by itself. Each step requires explicit
+authorization immediately before the relevant wallet prompt, with Testnet
+funds only and no deployment or push.
+
 ## Portable Vault withdrawal acceptance verified — 2026-12-31
 
 The recovered Brave Vault completed the explicitly authorized Testnet

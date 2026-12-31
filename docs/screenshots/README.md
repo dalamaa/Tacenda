@@ -32,6 +32,23 @@ Capture into this directory only after opening the existing application origin a
 | `05-receiving-identities.png` | Receive walkthrough | Show Client A/B controlled Testnet harness records, independent receiving G identities and note-owner wording; redact secrets. |
 | `06-vault-private-spend.png` | Vault and private-only spending | Show balance/note count and the private-only route state without passphrases, seed material, ciphertext or raw openings. |
 
+## Responsive audit captures — 2026-12-31
+
+These captures are isolated headless-Chrome renders of the local app, not
+physical-device screenshots and not wallet or transaction evidence. The full
+assessment is in [`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](../MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
+
+| Filename | Screen | Evidence |
+| --- | --- | --- |
+| [`mobile-render-360-pay-2026-12-31.png`](mobile-render-360-pay-2026-12-31.png) | Pay at 360px | Responsive disconnected Pay workspace after the overflow fix |
+| [`mobile-render-390-pay-2026-12-31.png`](mobile-render-390-pay-2026-12-31.png) | Pay at 390px | Responsive Pay workspace |
+| [`mobile-render-430-pay-2026-12-31.png`](mobile-render-430-pay-2026-12-31.png) | Pay at 430px | Responsive Pay workspace |
+| [`mobile-render-360-receive-2026-12-31.png`](mobile-render-360-receive-2026-12-31.png) | Receive at 360px | Request form, Vault gate and mobile navigation |
+| [`mobile-render-360-vault-2026-12-31.png`](mobile-render-360-vault-2026-12-31.png) | Vault at 360px | Unlock and reconstruction controls |
+| [`mobile-render-360-activity-2026-12-31.png`](mobile-render-360-activity-2026-12-31.png) | Activity at 360px | Empty activity state and refresh control |
+| [`mobile-render-360-wallet-picker-2026-12-31.png`](mobile-render-360-wallet-picker-2026-12-31.png) | Wallet picker at 360px | Mobile wallet selection surface |
+| [`mobile-render-360-gas-station-simulator-2026-12-31.png`](mobile-render-360-gas-station-simulator-2026-12-31.png) | Gas Station at 360px | Isolated Demo Simulator overlay; no transaction was submitted |
+
 ## Exact capture procedure
 
 1. Open the preserved `http://localhost:3001` origin. If it is not already running, start only the repository's single approved Next.js server; do not reset browser storage.
@@ -40,7 +57,7 @@ Capture into this directory only after opening the existing application origin a
 4. Capture `03` and `04` only from an existing state or receipt. Link the visible hash to the ledger; otherwise record “not captured.”
 5. Open the receiving walkthrough and capture `05` with no recovery secrets visible.
 6. Unlock the existing Vault only with the owner present and capture `06`. Do not record or store the passphrase.
-7. Check 1440×900, 1280×800, 1024×768 and a natural-scroll mobile view. Check keyboard focus, action visibility, clipping, and the browser console. These checks remain pending until a real browser session is inspected.
+7. Check 1440×900, 1280×800, 1024×768 and a natural-scroll mobile view. The isolated responsive mobile render is recorded in [`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](../MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md); preserved-profile desktop zoom, keyboard focus, browser-console and physical-device wallet checks remain separate manual gates.
 
 ## Redaction rules
 

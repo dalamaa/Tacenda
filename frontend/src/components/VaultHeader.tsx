@@ -87,7 +87,7 @@ export function VaultHeader({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/90 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
+        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0">
           {/* Brand */}
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
@@ -103,13 +103,13 @@ export function VaultHeader({
                 </span>
               </div>
               <p className="hidden whitespace-nowrap text-[10px] text-slate-500 xl:block">
-                Two-Way Personal Financial Privacy on Stellar
+                Pay, receive and spend with Stellar private settlement
               </p>
             </div>
           </div>
 
           {/* Right Controls */}
-          <div className="flex flex-wrap items-center justify-end gap-2 lg:flex-nowrap">
+          <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-1 lg:flex-nowrap">
             {(connectionBusy || connectionError) && (
               <div
                 role={connectionBusy ? "status" : "alert"}
@@ -224,7 +224,7 @@ export function VaultHeader({
       {/* Unified Multi-Wallet Chooser Modal */}
       {modalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#111318] p-4 shadow-2xl">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-md overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#111318] p-4 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-semibold text-white">
