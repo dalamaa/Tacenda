@@ -8,6 +8,9 @@ passphrase, seed, ciphertext or note contents:
 | Filename | Screen | Evidence |
 | --- | --- | --- |
 | [`portable-vault-brave-recovered-2026-12-31.png`](portable-vault-brave-recovered-2026-12-31.png) | Recovered Vault | `0.0097040 USDC`, `10` synchronized notes, and redacted public identity suffixes visible in Brave at `localhost:3001` |
+| [`portable-vault-brave-notes-2026-12-31.png`](portable-vault-brave-notes-2026-12-31.png) | Expanded note evidence | All 10 rendered note rows with amount, status, creation ledger and leaf; no passphrase, ciphertext or note contents |
+| [`portable-vault-brave-preflight-2026-12-31.png`](portable-vault-brave-preflight-2026-12-31.png) | SDK withdrawal preflight | Runtime `checkTransact` pass, estimate, pool fee, note availability, max spend, change and remaining balance; exact XLM resource fee remains unavailable from the pinned SDK |
+| [`portable-vault-brave-locked-2026-12-31.png`](portable-vault-brave-locked-2026-12-31.png) | Locked recovered Vault | Brave Lock completed; no passphrase or storage contents visible. Reopen/sync remains pending because the recovery passphrase is customer-controlled |
 
 The remaining submission screenshots are still pending and must be captured
 only from preserved browser state.
@@ -43,8 +46,7 @@ Never include seed phrases, private keys, passphrases, encrypted identity blobs,
 
 ## Status at packaging
 
-The recovered Vault screenshot is **preserved browser evidence**. It does not
-show the expanded note table, so it does not establish the ten individual
-amount/ledger/leaf/spent/pending rows. The other required screenshots remain
-missing, not “verified.” The public deployment and historical explorer records
-remain separate evidence sources.
+The recovered Vault, expanded-note, SDK-preflight and locked-state screenshots are
+**preserved browser evidence**. They were captured from the recovered Brave
+origin without exposing credentials or altering the original Chrome profile.
+Transaction submission and persistence-after-reopen evidence remain pending.

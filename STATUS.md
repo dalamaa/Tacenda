@@ -35,24 +35,56 @@ database. Public RPC evidence returned pool events beginning at ledger
 verified private-only settlement. Historical transaction references are
 preserved in [`docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
 
-The browser screenshot verifies the aggregate balance, count and public
-addresses: [`portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png).
-The note-details disclosure was collapsed during capture, so the ten
-individual amount/ledger/leaf/spent/pending rows are not independently
-recorded yet. Do not claim row-level verification until a safe expanded-table
-capture or redacted runtime export is available.
+The browser screenshots verify the aggregate and row-level evidence:
+[`portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png),
+[`portable-vault-brave-notes-2026-12-31.png`](docs/screenshots/portable-vault-brave-notes-2026-12-31.png),
+and the no-submit preflight at
+[`portable-vault-brave-preflight-2026-12-31.png`](docs/screenshots/portable-vault-brave-preflight-2026-12-31.png).
+
+### Spending-authority SDK preflight — 2026-12-31
+
+The recovered Brave runtime ran the pinned SDK's actual `withdrawalPool.checkTransact`
+and `estimate` for `0.0000010 USDC` (`10` seven-decimal units) to the existing
+controlled payout signer
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. Read-only Horizon
+confirmed that account has the official USDC trustline for issuer
+`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5` and a current
+USDC balance of `0.0000000`.
+
+The SDK preflight passed with one pool transaction and one pool fee of `1,000`
+units (`0.0001000 USDC`). It saw `0.0097040 USDC` available, 3 spendable
+notes, 0 pending notes, and SDK `maxSpend()` of `0.0096020 USDC`. The selected
+input was the `0.0097000 USDC` note at ledger `6,499,985`, leaf `18`; expected
+change was `0.0095990 USDC`, leaving `0.0096030 USDC` across the inventory.
+The pool's protocol deposit minimum is `0.0100000 USDC`, deposits are open, and
+that minimum does not constrain this withdrawal.
+
+No proof, signature, transaction envelope or network submission was created.
+The exact Soroban XLM resource fee is a remaining acceptance blocker: the
+pinned SDK's public `estimate` returns pool transaction count and USDC pool
+fees, but not an unsigned-envelope XLM resource-fee quote. Authorization and
+submission remain stopped until that fee is independently simulated or the SDK
+exposes it. This is not a USDC-balance or recipient-trustline failure.
+
+The recovered Brave Vault was safely locked through the visible Lock control;
+the lock-state screenshot is preserved at
+[`portable-vault-brave-locked-2026-12-31.png`](docs/screenshots/portable-vault-brave-locked-2026-12-31.png).
+Reopen and synchronization remain unverified because they require the
+customer-controlled recovery passphrase, which was not requested or exposed.
 
 The deployed pool fee is `1,000` base units (`0.0001000 USDC`) and its deposit
 minimum is `100,000` base units (`0.0100000 USDC`); the recovered balance is
 below the deposit minimum, so no deposit is proposed. Both recovered accounts
 already have ample Testnet XLM (`9,997.7455151` and `9,999.5771998` read-only),
 so no extra native funding is indicated. The smallest customer-input proof
-candidate is `0.000001 USDC`, but it still requires non-broadcast SDK
-`checkTransact`/`estimate` preflight for an approved recipient. No transaction
-may be built, signed or submitted without customer authorization.
+candidate, `0.000001 USDC`, passed the non-broadcast SDK `checkTransact`/
+`estimate` preflight for the controlled recipient. The exact Soroban XLM fee
+still requires an unsigned-envelope simulation before authorization. No
+transaction may be built, signed or submitted without customer authorization.
 
 Focused checks after the recovery milestone: `npm run test:spp-recovery`
-**4/4**, `npm run test:spp-storage` **6/6**, and `npm run test:spp` **6/6**.
+**4/4**, `npm run test:spp-storage` **6/6**, `npm run test:spp` **7/7**, and
+TypeScript compilation pass. No transaction was submitted.
 
 ## Earlier isolated Path A probe — superseded 2026-12-31
 

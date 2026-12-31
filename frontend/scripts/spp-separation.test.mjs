@@ -51,7 +51,7 @@ test("main Vault unlocks the verified SPP primary and displays synchronized note
   const pay = await readFile(new URL("../src/components/SpendPrivatelyTab.tsx", import.meta.url), "utf8");
   const receive = await readFile(new URL("../src/components/ReceivePrivatelyTab.tsx", import.meta.url), "utf8");
   assert.match(page, /<SppVaultPanel/);
-  assert.match(page, /<details className="rounded-xl border[^>]*>\s*<summary[^>]*>\s*Legacy Confidential Token wallet \(separate\)/s);
+  assert.match(page, /<details className="rounded-xl border[^>]*>\s*<summary[^>]*>\s*Legacy recovery details/s);
   assert.match(vault, /unlockFundingIdentity\(passphrase\)/);
   assert.match(vault, /VERIFIED_SPP_PRIMARY_ADDRESS/);
   assert.match(vault, /await sppVaultSnapshot\(current\.runtime\)/);
@@ -61,8 +61,21 @@ test("main Vault unlocks the verified SPP primary and displays synchronized note
   assert.match(pay, /sppVaultAccess: SppVaultAccess \| null/);
   assert.match(pay, /const privateVaultReady = sppEnabled \? Boolean\(sppVaultAccess\)/);
   assert.match(pay, /open the SPP Vault and unlock the existing primary identity/i);
-  assert.match(receive, /href="\/receive-test"/);
-  assert.match(receive, /existing primary identity/);
+  assert.match(receive, /Create payment request/);
+  assert.match(receive, /Private Vault/);
+  assert.match(receive, /loadOrCreateReceivingIdentity/);
+});
+
+test("SPP withdrawal acceptance preflight uses the pinned SDK without submission", async () => {
+  const spp = await readFile(new URL("../src/lib/spp.ts", import.meta.url), "utf8");
+  const vault = await readFile(new URL("../src/components/SppVaultPanel.tsx", import.meta.url), "utf8");
+  assert.match(spp, /export async function sppWithdrawalPreflight/);
+  assert.match(spp, /runtime\.withdrawalPool\.checkTransact\(/);
+  assert.match(spp, /runtime\.withdrawalPool\.estimate\(amountUnits7\)/);
+  assert.match(spp, /runtime\.withdrawalPool\.maxSpend\(\)/);
+  assert.match(spp, /networkFee: "not-exposed-by-pinned-sdk-estimate"/);
+  assert.match(vault, /sppWithdrawalPreflight\(access\.runtime, 10n, access\.payoutIdentity\.address\)/);
+  assert.match(vault, /No proof, signature or transaction is created/);
 });
 
 test("destination mint recovery checks consumed CCTP nonces before relaying", async () => {

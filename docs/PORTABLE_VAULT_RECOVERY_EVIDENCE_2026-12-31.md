@@ -57,13 +57,27 @@ The Brave UI displayed:
 
 Screenshot evidence: [`portable-vault-brave-recovered-2026-12-31.png`](screenshots/portable-vault-brave-recovered-2026-12-31.png).
 
-The screenshot keeps the note-evidence disclosure collapsed. Therefore the
-aggregate count, balance and public addresses are browser-verified, but the
-ten individual rows (amount, creation ledger, leaf index, spent and pending)
-are not yet independently recorded in this repository. The UI's table is the
-correct source for those fields; a safe expanded-table capture or equivalent
-redacted runtime export is still required before claiming row-level
-verification. No note contents or ciphertext should be captured.
+The expanded disclosure is preserved at
+[`portable-vault-brave-notes-2026-12-31.png`](screenshots/portable-vault-brave-notes-2026-12-31.png).
+It shows all ten rendered rows; the SDK exposes status but no source
+transaction/change-note field, so historical rows remain labeled
+`historical / source not exposed`.
+
+| Row | Origin evidence | Amount | Status | Created ledger | Leaf |
+| ---: | --- | ---: | --- | ---: | ---: |
+| 1 | historical / source not exposed | `0.0097000` | unspent | `6499985` | `18` |
+| 2 | Client B | `0.2999000` | spent | `6493810` | `16` |
+| 3 | Client A | `0.1999000` | spent | `6492267` | `14` |
+| 4 | historical / source not exposed | `0.0000020` | unspent | `6476255` | `12` |
+| 5 | historical / source not exposed | `0.0602680` | spent | `6476253` | `10` |
+| 6 | historical / source not exposed | `0.4398340` | spent | `6476245` | `8` |
+| 7 | historical / source not exposed | `0.0000020` | unspent | `6472789` | `6` |
+| 8 | historical / source not exposed | `0.1301010` | spent | `6472787` | `4` |
+| 9 | historical / source not exposed | `0.0000010` | spent | `6468808` | `2` |
+| 10 | historical / source not exposed | `0.1301010` | spent | `6467318` | `0` |
+
+The three unspent rows total `0.0097040 USDC`; the seven spent rows total
+`1.2601050 USDC`; pending rows: `0`.
 
 ## Exact reconciliation
 
@@ -108,16 +122,45 @@ read-only Horizon checks:
 - Owner: `9,997.7455151 XLM`.
 - Withdrawal signer: `9,999.5771998 XLM`.
 
-No additional Testnet funding is indicated. The next proof should be a
-non-broadcast SDK preflight for a customer-approved recipient and amount,
-followed by a separate authorization decision. Do not build, sign or submit
-the transaction merely to test the recovered balance.
+No additional Testnet funding is indicated. The recovered Brave runtime
+completed a no-submit SDK preflight for the existing payout signer
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. Read-only Horizon
+confirmed its official USDC trustline (issuer
+`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`) and current
+public USDC balance `0.0000000`.
+
+The preflight requested `0.0000010 USDC` and passed the pinned SDK's
+`checkTransact`. `estimate` returned one pool transaction and `0.0001000 USDC`
+of pool fees. The runtime observed 3 spendable notes, 0 pending notes, SDK
+`maxSpend()` `0.0096020 USDC`, selected the `0.0097000` note at ledger `6499985`
+leaf `18`, expected `0.0095990` change and `0.0096030` remaining balance. The
+pool deposit minimum is `0.0100000 USDC` and deposits are open; that minimum
+does not apply to this withdrawal.
+
+Preflight evidence: [`portable-vault-brave-preflight-2026-12-31.png`](screenshots/portable-vault-brave-preflight-2026-12-31.png).
+No proof, signature, transaction envelope or submission was created. The
+exact Soroban XLM resource fee remains unknown because the pinned SDK's public
+`estimate` exposes only pool transaction count and USDC pool fees. Customer
+authorization is therefore still withheld until an unsigned-envelope
+simulation or equivalent exact XLM fee boundary is available.
+
+The recovered Brave Vault was then locked through the visible application Lock
+control without changing browser storage or credentials. The locked-state
+screenshot is preserved at
+[`portable-vault-brave-locked-2026-12-31.png`](screenshots/portable-vault-brave-locked-2026-12-31.png).
+Reopen and synchronization were not claimed: they require the customer-controlled
+recovery passphrase, which was not requested, captured or exposed during this
+investigation.
 
 ## Verification performed
 
 - `npm run test:spp-recovery` — **4/4**.
 - `npm run test:spp-storage` — **6/6**.
-- `npm run test:spp` — **6/6**.
+- `npm run test:spp` — **7/7** after adding the no-submit SDK preflight guard.
 - Brave rendered recovery screenshot captured without passphrase or note
   contents.
+- Brave expanded-note and runtime preflight screenshots captured without
+  passphrase, keys, ciphertext or note contents.
+- Brave Lock completed; reopen/synchronize remains pending without requesting
+  or exposing the recovery passphrase.
 - Original Chrome storage remained preserved and untouched.

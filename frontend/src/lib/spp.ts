@@ -128,6 +128,29 @@ export interface SppVaultSnapshot {
 }
 
 /**
+ * Read-only SDK preflight for a direct SPP withdrawal. The SDK's `estimate`
+ * reports pool transactions and pool fees; it deliberately does not expose a
+ * Soroban XLM resource-fee quote, so that boundary remains explicit here.
+ */
+export interface SppWithdrawalPreflight {
+  readonly amountUnits7: bigint;
+  readonly recipient: string;
+  readonly poolFeeUnits7: bigint;
+  readonly estimateTransactionCount: number;
+  readonly estimatePoolFeeUnits7: bigint;
+  readonly maxSpendUnits7: bigint;
+  readonly availableUnits7: bigint;
+  readonly availableNoteCount: number;
+  readonly selectedNoteCount: number;
+  readonly selectedInputUnits7: bigint;
+  readonly changeUnits7: bigint;
+  readonly minimumDepositUnits7: bigint;
+  readonly maximumDepositUnits7: bigint;
+  readonly depositsPaused: boolean;
+  readonly networkFee: "not-exposed-by-pinned-sdk-estimate";
+}
+
+/**
  * Receiving session: the independent G account signs the pool call, while the
  * existing primary identity remains the private-note owner. The receiving
  * signer is deliberately not asked to derive or register privacy keys.
@@ -1406,6 +1429,93 @@ export async function sppNotes(runtime: SppRuntime): Promise<readonly SppNoteSna
   return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note inventory read", async () =>
     copyAndFreeSppNotes(await runtime.pool.notes()));
 }
+
+/**
+ * Run the pinned SDK's actual withdrawal checks without preparing a proof or
+ * submitting a transaction. The withdrawal pool is used because it is bound
+ * to the independent payout signer used by the live path.
+ */
+export async function sppWithdrawalPreflight(
+  runtime: SppRuntime,
+  amountUnits7: bigint,
+  recipient: string,
+): Promise<SppWithdrawalPreflight> {
+  assertRegistered(runtime);
+  assertAmount(amountUnits7);
+  assertValidGAddress(recipient);
+  return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private withdrawal preflight", async () => {
+    const poolInfo = await runtime.withdrawalPool.poolInfo();
+    const poolFeeUnits7 = poolInfo.fee;
+    const minimumDepositUnits7 = poolInfo.minimumDepositAmount;
+    const maximumDepositUnits7 = poolInfo.maximumDepositAmount;
+    const depositsPaused = poolInfo.depositsPaused;
+    try {
+      const availableUnits7 = await runtime.withdrawalPool.balance();
+      const notes = copyAndFreeSppNotes(await runtime.withdrawalPool.notes());
+      const spendableNotes = notes.filter((note) => !note.pending && !note.spent && note.amount > 0n);
+      const selected = spendableNotes
+        .filter((note) => note.amount >= amountUnits7 + poolFeeUnits7)
+        .sort((left, right) => Number(right.amount - left.amount))[0];
+      if (!selected) {
+        const maxSpendUnits7 = await runtime.withdrawalPool.maxSpend();
+        throw new Error(
+          `The pinned SDK could not select one spendable note for ${amountUnits7} units plus the ${poolFeeUnits7}-unit pool fee; maxSpend=${maxSpendUnits7}.`,
+        );
+      }
+      const selectedInputUnits7 = selected.amount;
+      const changeUnits7 = selectedInputUnits7 - amountUnits7 - poolFeeUnits7;
+      const estimate = await runtime.withdrawalPool.estimate(amountUnits7);
+      try {
+        const maxSpendUnits7 = await runtime.withdrawalPool.maxSpend();
+        await runtime.withdrawalPool.checkTransact({
+          extRecipient: recipient,
+          extAmount: -amountUnits7,
+          inputNoteIds: [selected.id],
+          outputAmounts: [changeUnits7, 0n],
+          outRecipientNoteKeysHex: [null, null],
+          outRecipientEncKeysHex: [null, null],
+        });
+        const result = {
+          amountUnits7,
+          recipient,
+          poolFeeUnits7,
+          estimateTransactionCount: estimate.txCount,
+          estimatePoolFeeUnits7: estimate.fees,
+          maxSpendUnits7,
+          availableUnits7,
+          availableNoteCount: spendableNotes.length,
+          selectedNoteCount: 1,
+          selectedInputUnits7,
+          changeUnits7,
+          minimumDepositUnits7,
+          maximumDepositUnits7,
+          depositsPaused,
+          networkFee: "not-exposed-by-pinned-sdk-estimate" as const,
+        } satisfies SppWithdrawalPreflight;
+        recordSppDiagnostic(globalSppLifecycleState(), "withdrawal-preflight-success", {
+          amountUnits7,
+          recipient,
+          poolFeeUnits7,
+          estimateTransactionCount: estimate.txCount,
+          estimatePoolFeeUnits7: estimate.fees,
+          maxSpendUnits7,
+          availableUnits7,
+          availableNoteCount: spendableNotes.length,
+          selectedNoteCount: 1,
+          selectedInputUnits7,
+          changeUnits7,
+          networkFee: result.networkFee,
+        }, runtime.sessionId, "SPP withdrawal preflight");
+        return result;
+      } finally {
+        estimate.free();
+      }
+    } finally {
+      poolInfo.free();
+    }
+  });
+}
+
 export async function sppDeposit(runtime: SppRuntime, amountUnits7: bigint): Promise<unknown> {
   assertRegistered(runtime); assertAmount(amountUnits7);
   return enqueueSppClientOperation(runtime.client, runtime.sessionId, "private note deposit", () => runtime.pool.deposit(amountUnits7));

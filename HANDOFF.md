@@ -31,23 +31,53 @@ remain unchanged and are listed in
 [`docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
 
 Screenshot evidence is preserved at
-[`docs/screenshots/portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png).
-It verifies aggregate balance/count/addresses, but the note disclosure was
-collapsed, so the ten individual amount, ledger, leaf, spent and pending rows
-remain the one explicitly open evidence item. Do not claim row-level detail
-until a safe expanded-table capture or redacted runtime export exists.
+[`docs/screenshots/portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png),
+[`docs/screenshots/portable-vault-brave-notes-2026-12-31.png`](docs/screenshots/portable-vault-brave-notes-2026-12-31.png)
+and [`docs/screenshots/portable-vault-brave-preflight-2026-12-31.png`](docs/screenshots/portable-vault-brave-preflight-2026-12-31.png).
+The expanded capture establishes all ten rendered amount, ledger, leaf and
+spent/pending rows without exposing credentials or note contents.
 
 The deployed SPP fee is `0.0001000 USDC`; the deposit minimum is `0.0100000
 USDC`, so the recovered balance must not be deposited. Read-only Horizon checks
 show `9,997.7455151 XLM` for the owner and `9,999.5771998 XLM` for the signer;
-no additional Testnet funding is indicated. A customer-approved
-`0.000001 USDC` input is the smallest UI candidate, but the next action must be
-a non-broadcast SDK `checkTransact`/`estimate` preflight for a real recipient.
-No transaction may be built, signed or submitted without authorization.
+no additional Testnet funding is indicated. The smallest UI candidate,
+`0.000001 USDC`, passed the non-broadcast SDK `checkTransact`/`estimate`
+preflight for the existing controlled recipient. The exact Soroban XLM fee
+still requires an unsigned-envelope simulation before authorization. No
+transaction may be built, signed or submitted without authorization.
 
 Focused verification after recovery: `test:spp-recovery` **4/4**,
-`test:spp-storage` **6/6**, `test:spp` **6/6**. The original Chrome profile
+`test:spp-storage` **6/6**, `test:spp` **7/7**, and TypeScript compilation.
+The original Chrome profile
 and Brave recovery storage remain preserved.
+
+## Spending-authority preflight — 2026-12-31
+
+The recovered Brave runtime ran the pinned SDK's `checkTransact` and `estimate`
+for `0.0000010 USDC` to the existing payout signer
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. Horizon confirmed
+the official USDC trustline for issuer
+`GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`; current public
+USDC balance is `0.0000000`.
+
+Preflight passed: one SDK pool transaction, `0.0001000 USDC` pool fee,
+`0.0097040 USDC` available, 3 spendable notes, 0 pending notes, SDK
+`maxSpend()` `0.0096020 USDC`, selected `0.0097000 USDC` input at ledger
+`6,499,985` / leaf `18`, `0.0095990 USDC` change and `0.0096030 USDC`
+expected remaining balance. The protocol deposit minimum is `0.0100000 USDC`
+and deposits are open; it does not constrain withdrawal.
+
+No proof, signature or transaction was created. Authorization is still
+blocked because the pinned SDK's public `estimate` does not expose the exact
+Soroban XLM resource fee and no unsigned-envelope simulation has yet produced
+that value. Do not request customer authorization until the exact XLM fee
+boundary is independently available.
+
+The recovered Brave Vault was safely locked through the visible Lock control;
+the lock-state screenshot is preserved at
+[`portable-vault-brave-locked-2026-12-31.png`](docs/screenshots/portable-vault-brave-locked-2026-12-31.png).
+Reopen and synchronization remain pending because they require the
+customer-controlled recovery passphrase, which was not requested or exposed.
 
 ## Earlier isolated Path A probe — superseded 2026-12-31
 
