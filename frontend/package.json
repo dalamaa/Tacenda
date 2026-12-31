@@ -22,6 +22,7 @@
     "test:spp": "node --test scripts/spp-separation.test.mjs",
     "test:spp-recovery": "node --test scripts/spp-recovery-regression.test.mjs",
     "test:spp-storage": "node --test scripts/spp-storage-runtime-regression.test.mjs",
+    "test:spp-storage-browser": "node --test scripts/spp-storage-browser-regression.test.mjs",
     "test:receive": "node --test scripts/receive-private-regression.test.mjs",
     "test:receive-request": "node --test scripts/receive-request-regression.test.mjs",
     "test:external": "node --test scripts/external-wallet-regression.test.mjs",

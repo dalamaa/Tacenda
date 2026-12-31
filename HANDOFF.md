@@ -20,32 +20,30 @@ or cleared. Chromium's opaque payload files were reported only by path, size
 and timestamp; no encrypted contents were opened. Preserved recovery
 snapshots contain no Chrome File System tree.
 
-The local fix probes both directory conventions without creating them, selects
-`.opfs-sahpool` for the preserved existing Vault, uses
-`.opfs-sahpool-encrypted` exclusively for fresh Path A reconstruction, rejects
-ambiguous dual databases, and fails closed when a clean profile cannot be
-verified. Password-labeled diagnostic values are redacted and the passphrase
-input is cleared after each attempt. No storage mutation, passphrase change or
-transaction occurred.
+The actual pinned worker was exercised in a newly allocated disposable Chrome
+profile. Its default encrypted path completed `create`, `close`, and `open`.
+An empty arbitrary directory override failed for both create and open; an
+override to an already-valid SDK database worked. The app now leaves directory
+resolution to the pinned SDK and fails closed on a legacy-only profile rather
+than migrating or creating a replacement. No storage mutation, passphrase
+change or transaction occurred.
 
-Focused checks: `npm run test:spp-storage` **6/6**, `npm run test:spp`
-**6/6**, `npm run test:spp-recovery` **4/4**, `npx tsc --noEmit`, and
-`npm run build` pass. The next acceptance action is one original-profile
-unlock and synchronization attempt using this served bundle; do not start
-clean-profile reconstruction beforehand.
+Verified: `npm run test:spp-storage` **6/6**, `npm run test:spp` **6/6**,
+`npm run test:spp-recovery` **4/4**, `npm run test:spp-storage-browser`
+**1/1**, TypeScript, production build, and served-bundle checks. The original
+browser LevelDB contains the encrypted funding-identity marker, but no
+exported backup file is available in the workspace or preserved snapshots.
+Path A is blocked on that backup plus its existing passphrase and a complete
+event source.
 
 ## Existing Vault unlock blocker — 2026-12-31
 
-`b36ae6a` fixed the purpose selection but not the physical storage-directory
-convention. The preserved original profile contains the prior `.opfs-sahpool`
-pool, while the current pinned SDK defaults to `.opfs-sahpool-encrypted`. The
-new fix makes that existing-directory selection explicit and leaves fresh
-reconstruction isolated. The original Vault must still unlock and synchronize
-successfully before any clean-profile reconstruction attempt.
-
-Next action is the user's manual acceptance of the original profile: unlock
-the existing Vault and confirm synchronization and note/balance continuity.
-Do not begin clean-profile reconstruction until that acceptance succeeds.
+`b36ae6a` fixed purpose selection. `071c0c9` introduced a legacy-directory
+override without behavioral SDK evidence; the disposable worker lifecycle
+disproved it as a valid creation path and the override was removed. The
+original Vault is a core regression and remains unresolved. Do not request
+another manual unlock until a compatible database format or supported restore
+artifact is identified.
 
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 

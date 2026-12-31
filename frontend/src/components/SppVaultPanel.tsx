@@ -45,7 +45,10 @@ function publicAddress(address: string): string {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "The existing SPP Vault could not be opened.";
+  const message = error instanceof Error ? error.message : "The existing SPP Vault could not be opened.";
+  return message
+    .replace(/((?:passphrase|password|private[ _-]?key|secret|seed)\b[^:\n=]*[:=]\s*)[^\s,}]+/gi, "$1<redacted>")
+    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>");
 }
 
 // Read-only provenance anchors from the two completed receiving deposits.
@@ -345,7 +348,14 @@ export function SppVaultPanel({
         </div>
       ) : (
           <div className="mt-4 space-y-3">
-          <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
+          <form
+            className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3"
+            autoComplete="off"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void unlock();
+            }}
+          >
             <div className="text-xs font-medium text-white">Unlock the existing SPP Vault</div>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">
               This unlocks the saved primary note owner and saved withdrawal signer. It does not create a wallet, register an identity or submit a transaction.
@@ -353,17 +363,18 @@ export function SppVaultPanel({
             <label className="mt-3 block text-[11px] text-slate-400" htmlFor="spp-vault-passphrase">Existing Vault recovery passphrase</label>
             <input
               id="spp-vault-passphrase"
+              name="vault-passphrase"
               type="password"
               value={passphrase}
               onChange={(event) => setPassphrase(event.target.value)}
-              autoComplete="off"
+              autoComplete="current-password"
               spellCheck={false}
               className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 text-sm text-white outline-none focus:border-emerald-400/60"
             />
-            <button type="button" onClick={() => void unlock()} disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
+            <button type="submit" disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? "Unlocking and synchronizing…" : "Unlock SPP Vault"}
             </button>
-          </div>
+          </form>
           <div className="rounded-lg border border-sky-500/20 bg-sky-500/[0.04] p-3">
             <div className="text-xs font-medium text-white">Reconstruct Vault from Stellar history</div>
             <p className="mt-1 text-[11px] leading-5 text-slate-400">

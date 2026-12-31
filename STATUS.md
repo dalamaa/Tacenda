@@ -8,10 +8,10 @@ Network/budget: Testnet only / $0
 
 ## Live runtime and OPFS location follow-up — 2026-12-31
 
-Status: **root cause confirmed; local fix implemented and served; original
-Vault synchronization still requires acceptance**. The running single Next
-server on `localhost:3001` serves the rebuilt bundle containing both explicit
-storage directories, the read-only location probe, and credential redaction.
+Status: **core regression confirmed; safe local guard implemented; original
+Vault remains unavailable**. The running single Next server on `localhost:3001`
+serves the corrected bundle with the read-only location probe and credential
+redaction.
 The application still has one `SdkStorage.open` and one `SdkClient.new` call;
 the latter receives the already-open storage.
 
@@ -25,33 +25,36 @@ The on-disk Chromium payload names are opaque, so no encrypted file contents
 were opened. The preserved `/private/tmp` recovery snapshots contain no Chrome
 `File System` tree and cannot supply a second database location.
 
-This explains the live error with `createNew: false`: the worker checks the
-selected directory, sees no `spp.encrypted.db` there, and rejects the `open`
-purpose with the same purpose-mismatch message. The database was not deleted;
-the preserved data is in the earlier `.opfs-sahpool` convention. The prior
-marker-only diagnosis is superseded by this physical directory finding.
+The actual worker lifecycle was reproduced in a disposable Chrome profile:
+SDK-default `create` → `close` → `open` succeeds; an empty arbitrary directory
+override cannot create or open a usable database. An override to an already
+valid SDK database reopens successfully. The old compatibility worker identifies
+`.opfs-sahpool` as plaintext `spp.db`, while the pinned encrypted worker uses
+`.opfs-sahpool-encrypted/spp.encrypted.db`. Directory selection is not a format
+migration.
 
-The local fix probes both directories without creating handles, opens the
-preserved directory for normal existing-Vault unlock, keeps fresh Path A
-reconstruction on `.opfs-sahpool-encrypted`, refuses ambiguous dual databases,
-and fails closed if Path A cannot verify a clean profile. Diagnostics now
-redact credential-labeled values and the password input is not retained after
-an attempt. No storage was renamed, copied, deleted, migrated or overwritten;
-no passphrase was changed and no transaction was submitted.
+The app no longer passes an arbitrary legacy directory to the worker. Normal
+opens and clean Path A opens use the SDK default; a legacy-only profile fails
+closed with an explicit incompatibility message and never migrates or creates
+a replacement database. The original profile's LevelDB contains the encrypted
+identity marker, but no exported backup artifact is available in the workspace
+or preserved snapshots. Path A therefore still requires that backup, its
+existing passphrase, and a complete historical event source. No private key or
+passphrase was read or emitted.
 
-Focused behavioral coverage: `npm run test:spp-storage` **6/6**,
-`npm run test:spp` **6/6**, `npm run test:spp-recovery` **4/4**; TypeScript and
-the production build pass. Do not begin clean-profile reconstruction until
-the original profile unlocks and synchronizes successfully.
+Verified: `npm run test:spp-storage` **6/6**, `npm run test:spp` **6/6**,
+`npm run test:spp-recovery` **4/4**, `npm run test:spp-storage-browser`
+**1/1**, TypeScript, production build, and served-bundle checks pass. No
+original storage was renamed, copied, deleted, migrated or overwritten; no
+transaction was submitted.
 
 ## Existing Vault unlock blocker — 2026-12-31
 
-The earlier `b36ae6a` fix correctly separated `createNew` purposes but could
-not solve a directory-convention mismatch. The current runtime evidence and
-physical profile inspection show that the remaining blocker was the SDK
-looking in `.opfs-sahpool-encrypted` while the preserved origin data is under
-`.opfs-sahpool`. The new local fix addresses that location mismatch without
-altering the original data.
+`b36ae6a` fixed purpose selection. `071c0c9` introduced an unverified
+legacy-directory override; actual worker testing disproved it as a valid
+creation path, and the override was removed. The original Vault needs a
+verified compatible database or an upstream-supported migration/restore
+boundary; neither is being invented or performed here.
 
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 

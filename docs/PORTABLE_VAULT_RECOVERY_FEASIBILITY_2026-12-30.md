@@ -1,8 +1,10 @@
 # Tacenda Portable Vault recovery feasibility — 2026-12-30
 
-Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
-PENDING.** Identity-based reconstruction is supported by the pinned SDK;
-encrypted OPFS portability remains technically possible but unimplemented;
+Status: **PATH A implementation is present but not executed.** The pinned
+SDK's default encrypted storage lifecycle is browser-verified in a disposable
+profile. The original Vault has a legacy storage-convention blocker, and no
+exported encrypted identity backup artifact is available in the workspace or
+preserved snapshots. Encrypted OPFS portability remains unimplemented;
 note-only export/import remains NO-GO with the pinned public SDK.
 
 This is a read-only technical reassessment. No wallet state, browser storage,
@@ -13,9 +15,12 @@ on-chain state or funds were changed, and no transaction was submitted.
 The SPP note database is not proven to be irreplaceable state. The pinned SDK
 contains the primitives needed to create an empty encrypted database, derive
 the same privacy identity, synchronize deployment history and report notes
-with spent/unspent state. The real blocker is whether the configured RPC or a
-historical-sync bootnode still exposes every event required to rebuild the
-funded Vault.
+with spent/unspent state. The actual legacy investigation found a
+format/convention boundary: old `.opfs-sahpool` assets identify `spp.db`, while
+the pinned encrypted worker uses `.opfs-sahpool-encrypted/spp.encrypted.db`.
+A runtime directory override cannot create an empty usable pool, so directory
+selection is not a migration. The remaining safe Path A blockers are the
+missing exported identity backup/passphrase and complete history.
 
 Origin-scoped OPFS is a browser storage boundary, not by itself a cryptographic
 origin binding. Tacenda currently derives its SPP database key from the Vault
@@ -104,6 +109,30 @@ The focused repository checks remain:
 
 These are source/regression checks and do not substitute for the required
 clean-profile funded-note test.
+
+## Behavioral SDK evidence — 2026-12-31
+
+A disposable headless Chrome profile ran the actual pinned worker, not a mock:
+
+- no directory override: `create` → `close` → `open` passed, with key-provider
+  purposes `create`, then `open`;
+- override to the already-populated SDK default: `open` passed;
+- override to an empty directory: `open` failed with the SDK missing/invalid
+  database error and `create` also failed before a usable database existed.
+
+This explains why source-only tests passed while live acceptance failed: the
+previous app change assumed that a directory string alone selected and created
+a compatible pool. The worker requires a valid SAH-pool database in that
+directory, and the old `.opfs-sahpool` convention is not validated as the
+pinned encrypted `spp.encrypted.db` format. The app now leaves directory
+resolution to the pinned SDK and fails closed on a legacy-only profile.
+
+The original profile's LevelDB contains the public storage marker
+`tacenda:spp-funding-identity:v1`, but no backup file was found in the
+workspace or preserved snapshots. Path A cannot safely proceed without the
+encrypted identity backup and its existing passphrase. No private key,
+passphrase, note content, original OPFS payload or transaction was read or
+changed.
 
 ## Path A — identity-based reconstruction
 

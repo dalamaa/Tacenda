@@ -56,9 +56,12 @@ const SPP_STORAGE_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/storage-worker.js`;
 const SPP_PROVER_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/prover-worker.js`;
 const SPP_STORAGE_READY_KEY = "tacenda:spp:encrypted-storage:v1";
 const SPP_STORAGE_DIAGNOSTICS_KEY = "__tacendaSppStorageDiagnosticsV1";
-// The preserved browser profile was created by an earlier SPP storage
-// convention. Keep that existing path explicit; fresh recovery must remain in
-// the pinned SDK's encrypted directory and must never share this path.
+// The preserved browser profile contains an earlier storage convention. The
+// pinned 0.5.0 encrypted worker owns its default directory; passing an
+// arbitrary directory does not create a usable SAH pool, so do not pretend the
+// legacy directory is compatible. Fresh reconstruction uses the same SDK
+// default only in a clean origin/profile and never probes or mutates the
+// preserved profile.
 const SPP_EXISTING_STORAGE_DIRECTORY = ".opfs-sahpool";
 const SPP_FRESH_STORAGE_DIRECTORY = ".opfs-sahpool-encrypted";
 const SPP_STORAGE_DATABASE_ID = "spp.encrypted.db";
@@ -653,20 +656,17 @@ function storageProbeDiagnostics(probe: SppOpfsProbe): Record<string, unknown> {
   };
 }
 
-function selectExistingStorageDirectory(probe: SppOpfsProbe): string {
+function assertPinnedSdkStorageLocation(probe: SppOpfsProbe): void {
   const legacy = probe.locations[SPP_EXISTING_STORAGE_DIRECTORY];
   const current = probe.locations[SPP_FRESH_STORAGE_DIRECTORY];
   if (legacy?.databasePresent && current?.databasePresent) {
     throw new Error("Multiple SPP encrypted storage databases are present; refusing to choose or modify one.");
   }
-  if (legacy?.databasePresent) return SPP_EXISTING_STORAGE_DIRECTORY;
-  if (current?.databasePresent) return SPP_FRESH_STORAGE_DIRECTORY;
-  // A directory handle is still meaningful when the logical filename cannot
-  // be read from Chromium's opaque on-disk SAH-pool metadata. Let the pinned
-  // SDK perform the authoritative filename check in that directory.
-  if (legacy?.directoryPresent) return SPP_EXISTING_STORAGE_DIRECTORY;
-  if (current?.directoryPresent) return SPP_FRESH_STORAGE_DIRECTORY;
-  return SPP_FRESH_STORAGE_DIRECTORY;
+  if (legacy?.directoryPresent && !current?.directoryPresent) {
+    throw new Error(
+      `The preserved Vault is in legacy ${SPP_EXISTING_STORAGE_DIRECTORY} storage, but the pinned encrypted SDK expects ${SPP_FRESH_STORAGE_DIRECTORY}/${SPP_STORAGE_DATABASE_ID}. Refusing an unverified migration or replacement database.`,
+    );
+  }
 }
 
 function hasSppOpfsLocation(probe: SppOpfsProbe): boolean {
@@ -694,7 +694,12 @@ async function openSppStorage(
   const expectedPurpose = createNew ? "create" : "open";
   const callSite = storageDiagnosticStack();
   const opfsProbe = await inspectSppOpfsLocations();
-  const storageDirectory = createNew ? SPP_FRESH_STORAGE_DIRECTORY : selectExistingStorageDirectory(opfsProbe);
+  if (!createNew) assertPinnedSdkStorageLocation(opfsProbe);
+  // The pinned worker resolves its encrypted database in
+  // .opfs-sahpool-encrypted when no override is supplied. Runtime evidence
+  // shows that an override to an empty/legacy directory is not a valid create
+  // path, so leave directory unset and let the SDK own this resolution.
+  const storageDirectory = SPP_FRESH_STORAGE_DIRECTORY;
   recordSppStorageDiagnostic({
     event: "opfs-probe",
     entryPoint,
@@ -722,7 +727,6 @@ async function openSppStorage(
     const storage = await SdkStorage.open({
       workerUrl: SPP_STORAGE_WORKER_URL,
       createNew,
-      directory: storageDirectory,
       keyProvider: (databaseId, purpose) => {
         recordSppStorageDiagnostic({
           event: "key-provider",
