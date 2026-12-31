@@ -35,6 +35,7 @@ export interface GasStationExecutionRoute {
   readonly destinationRpcUrl: string;
   readonly stellarExplorerUrl: string;
   readonly destinationExplorerUrl: string;
+  readonly destinationLogLookbackBlocks: bigint;
   readonly inclusionFeeStroops: 100n;
 }
 
@@ -58,6 +59,7 @@ export const GAS_STATION_EXECUTION_ROUTES: Readonly<Record<GasStationExecutionRo
     destinationReceiver: "0xac83db8225735b98fbaaefe8a4d69c66cab55bbe",
     destinationRpcUrl: "https://sepolia-rollup.arbitrum.io/rpc",
     destinationExplorerUrl: "https://sepolia.arbiscan.io/tx",
+    destinationLogLookbackBlocks: 20_000n,
   }),
   "bnb-testnet": Object.freeze({
     ...COMMON_STELLAR_ROUTE,
@@ -66,8 +68,9 @@ export const GAS_STATION_EXECUTION_ROUTES: Readonly<Record<GasStationExecutionRo
     nativeAsset: "tBNB",
     destinationEid: 40102,
     destinationReceiver: "0x370915a84465069bdC3F9E506dFE3BA95353f407",
-    destinationRpcUrl: "https://bsc-testnet-dataseed.bnbchain.org",
+    destinationRpcUrl: "https://bsc-testnet-rpc.publicnode.com",
     destinationExplorerUrl: "https://testnet.bscscan.com/tx",
+    destinationLogLookbackBlocks: 9_000n,
   }),
 });
 
@@ -614,7 +617,9 @@ export async function inspectGasStationDelivery(receipt: GasStationReceipt): Pro
   const latestHex = await rpcCall(route, "eth_blockNumber", []);
   if (typeof latestHex !== "string") throw new Error(`${route.destinationLabel} returned no latest block.`);
   const latest = BigInt(latestHex);
-  const fromBlock = latest > 20_000n ? `0x${(latest - 20_000n).toString(16)}` : "0x0";
+  const fromBlock = latest > route.destinationLogLookbackBlocks
+    ? `0x${(latest - route.destinationLogLookbackBlocks).toString(16)}`
+    : "0x0";
   const logs = await rpcCall(route, "eth_getLogs", [{ address: route.destinationReceiver, fromBlock, toBlock: "latest", topics: [GAS_STATION_EVENT_TOPIC] }]);
   const decoded = Array.isArray(logs)
     ? logs.map((log) => decodeGasStationLog(log as { topics?: unknown; data?: unknown; transactionHash?: unknown })).find((item) => item?.guid === guid.toLowerCase())

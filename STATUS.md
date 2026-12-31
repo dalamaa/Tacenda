@@ -6,6 +6,27 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Authoritative current milestone — BNB customer acceptance — 2026-12-30
+
+Status: **PASS**. The ordinary customer-funded BNB refill and the subsequent
+customer-authorized native BNB transfer are independently reconciled. See
+[`docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md`](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md)
+for the source transaction, GUID, destination receipt, exact balances, fee
+breakdown, rate-limit recovery limitation, Activity PASS and preserved
+screenshots.
+
+The refill delivered exactly `0.00001 tBNB` once to
+`0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605`; actual XLM expenditure was
+`1.3961265 XLM` against a maximum of `1.3966862 XLM`. The later native transfer
+of `0.000001 BNB` to the existing merchant address succeeded with an actual
+fee of `0.00000252 BNB`; the customer retained `0.00000648 BNB`.
+
+The initial BNB RPC limit failure required a targeted endpoint/lookback code
+fix plus manual refresh and reopening of the persisted receipt. It was not
+automatic recovery, no local receipt/status was manually edited, and no
+automatic resend was demonstrated. Gasless USDC funding is now the next
+read-only feasibility investigation; no implementation is authorized.
+
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
 Status: **PARTIAL — contract proofs, local customer workflow and build checks

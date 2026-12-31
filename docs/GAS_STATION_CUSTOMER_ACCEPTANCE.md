@@ -2,7 +2,99 @@
 
 Checkpoint date: 2026-12-30
 Branch: `checkpoint/arbitrum-customer-acceptance-2026-12-30`
-Classification: **PARTIAL — contract and local workflow evidence pass; ordinary-customer browser acceptance remains pending**
+Classification: **PASS — BNB customer acceptance complete; gasless USDC remains investigation-only**
+
+## BNB customer acceptance — PASS — 2026-12-30
+
+The ordinary customer BNB acceptance is independently reconciled and complete.
+No second refill was initiated.
+
+### Customer-funded refill reconciliation
+
+- Stellar source transaction: [`df03f8f861cad31ff7d537f5c7318e9ac63b9ac8b98879df95569dd4ee7565f0`](https://stellar.expert/explorer/testnet/tx/df03f8f861cad31ff7d537f5c7318e9ac63b9ac8b98879df95569dd4ee7565f0), successful in ledger `6530127`, source `GBYKY6SZVDJGNTJ7P6UVY3JI3AE3S7QMH6L5PK36RDQ3RLXFY2HBLJWM`, sequence `28029081127747586`.
+- LayerZero GUID: `0xe46e725ced1056e32c1843c65e6450a43d9208ce9d4432af3b38557399d08125`.
+- BNB destination transaction: [`0xf3214937ece7ac874ddadcb94dd86a6425212508e8a94ad2f366c38db8ad97a4`](https://testnet.bscscan.com/tx/0xf3214937ece7ac874ddadcb94dd86a6425212508e8a94ad2f366c38db8ad97a4), successful in block `151583369`.
+- Recipient `0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605` increased from `0` to `10000000000000` wei: exact `0.00001 tBNB`.
+- Receiver `0x370915a84465069bdC3F9E506dFE3BA95353f407` retained `0` BNB after delivery.
+- Exactly one matching receiver event and destination transaction were found for the GUID in the bounded destination log scan; `consumedGuid(bytes32)` returned `true`. No duplicate destination delivery or duplicate source transaction was found. Stellar account history contains the source transaction once at the reviewed sequence, and Tacenda did not automatically resend it.
+
+### XLM expenditure reconciliation
+
+The source event carried a LayerZero native fee of `13,936,976` stroops
+(`1.3936976 XLM`), consisting of executor `4,638,390` stroops
+(`0.4638390 XLM`) and DVN `9,298,586` stroops (`0.9298586 XLM`). Stellar
+charged `24,289` stroops (`0.0024289 XLM`): `0.0019569` non-refundable,
+`0.000462` refundable and `0.0000100` minimum operation fee.
+
+Therefore actual customer expenditure was `1.3961265 XLM`. The reviewed
+maximum was `1.3966862 XLM`, leaving `0.0005597 XLM` unused. The maximum was
+not exceeded.
+
+### Rate-limit failure and recovery behavior
+
+The initial browser state was `submitted` and displayed `BNB Chain Testnet RPC
+failed: limit exceeded` because the configured BNB endpoint rejected the
+destination `eth_getLogs` request. The application did **not** self-heal.
+
+Codex made a targeted code fix before reconciliation: BNB destination reads now
+use `https://bsc-testnet-rpc.publicnode.com`, and BNB log inspection is bounded
+to a `9,000`-block lookback so the public endpoint accepts the query. The
+customer then manually refreshed the page and reopened the existing
+transaction. The persisted active receipt was loaded and normal read-only
+reconciliation produced the confirmation modal. No transaction status, local
+receipt, balance or success state was manually edited or inserted. The modal
+was produced from the successful Stellar source, matching BNB event, exact
+recipient balance delta and consumed GUID.
+
+This recovery mechanism can resume a persisted receipt when the configured
+reconciliation endpoint and bounded query are available. A future temporary
+RPC outage or rate limit still requires a reachable endpoint and a manual
+refresh/reopen; automatic endpoint failover, automatic retry and automatic
+resend are not demonstrated and must not be claimed.
+
+### Activity and presentation evidence
+
+Activity accessibility is **PASS**: all three completed records were visible in
+the Activity view after selecting `View receipt`. The existing evidence is
+preserved in the user-provided screenshot
+`/Users/michaeltemmy/Desktop/Screenshot 2026-12-30 at 18.22.02.png`.
+
+The final terminology cleanup is implemented in the Activity and Gas Station
+surfaces: completed refills display **Refill completed**, native amounts use
+human-readable `ETH`/`tBNB` units, and customer-facing storage wording no
+longer says “browser origin.” Expandable technical details retain the exact
+integer amount and internal status, including `exact-native-credit-received`.
+
+### Subsequent customer-authorized native transfer
+
+After the refill, the customer approved a single native transfer from
+`0x41ffcd1ec27bb20cdac68e0973720c8cb23d0605` to the existing merchant EOA
+`0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4` on **BNB Chain Testnet** (chain
+`97`). The reviewed amount was `0.000001 BNB`; the read-only estimate was
+`21,000` gas at `0.1` gwei, or `0.0000021 BNB`, for an estimated total debit of
+`0.0000031 BNB`. The customer authorized it in OKX; Tacenda did not sign on
+the customer’s behalf.
+
+The mined transaction is
+[`0xefc62ee831fc45ae983665204318579d03ae255ad5bd731465612a6028f8477e`](https://testnet.bscscan.com/tx/0xefc62ee831fc45ae983665204318579d03ae255ad5bd731465612a6028f8477e),
+successful in block `151590366`, with `21,000` gas used at an effective gas
+price of `0.12` gwei. Actual network fee was `2,520,000,000,000` wei
+(`0.00000252 BNB`); total customer debit was `0.00000352 BNB`. The merchant
+balance increased exactly `0.000001 BNB`, from zero to
+`1,000,000,000,000` wei. The customer balance reconciled from
+`0.00001 BNB` to `0.00000648 BNB`.
+
+### Preserved screenshots
+
+The customer-provided visual evidence remains outside the repository and was
+not moved or modified: `17.34.56`, `17.38.38`, `17.42.24`, `17.43.11`,
+`17.57.10`, `18.22.02`, `18.34.30`, `18.35.53` and `18.38.05` screenshots on
+the Desktop. They show wallet setup, the BNB refill review and authorization,
+the rate-limit state, the genuine confirmation modal, Activity, and the OKX
+native-transfer authorization.
+
+Acceptance result: **PASS**. No mainnet transaction, real-money expenditure,
+new refill, or unrelated change was made.
 
 ## Scope
 

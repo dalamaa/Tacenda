@@ -77,7 +77,7 @@ export const GAS_STATION_ROUTES: readonly GasStationRouteDescriptor[] = Object.f
     status: "verified-feasible",
     executable: true,
     reason: "Verified Stellar value-forwarding adapter with configured peer, exact native-value delivery and GUID replay proof on BNB Testnet.",
-    rpcUrl: "https://bsc-testnet-dataseed.bnbchain.org",
+    rpcUrl: "https://bsc-testnet-rpc.publicnode.com",
     explorerUrl: "https://testnet.bscscan.com/tx",
     evidence: ["source-peer-40102", "destination-receiver", "exact-native-credit", "guid-consumed"],
   },

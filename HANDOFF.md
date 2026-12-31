@@ -4,6 +4,31 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Authoritative current milestone — BNB customer acceptance — 2026-12-30
+
+Status: **PASS**. BNB customer acceptance is complete and checkpoint-ready.
+The ordinary customer refill delivered exactly `0.00001 tBNB` once, the
+existing merchant received the separately authorized `0.000001 BNB` native
+transfer, and both receipts were independently reconciled without a duplicate
+source submission or duplicate destination delivery.
+
+The durable evidence, exact hashes, GUID, balance deltas, XLM fee breakdown,
+Activity PASS, screenshots and the honest RPC recovery limitation are in
+[`docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md`](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md).
+The initial `limit exceeded` error was not self-healed: a targeted BNB RPC and
+bounded log-lookback fix was required, followed by the customer’s manual page
+refresh and reopening of the existing persisted receipt. No transaction status
+or local receipt was manually modified. Future temporary endpoint failures
+still require a reachable endpoint and manual refresh/reopen; automatic
+failover/retry/resend is not demonstrated.
+
+The requested customer-facing terminology cleanup is implemented locally:
+completed refills say `Refill completed`, native amounts are human-readable,
+technical storage wording is customer-friendly, and exact raw values/internal
+statuses remain in expandable technical details. Gasless USDC funding is the
+next investigation only; do not implement it until the feasibility report is
+approved.
+
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
 Status: **PARTIAL — contract proofs, local customer workflow and build checks

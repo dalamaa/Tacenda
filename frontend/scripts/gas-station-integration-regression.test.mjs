@@ -35,7 +35,7 @@ test("keeps BNB on its own verified EID, receiver, asset and customer-facing pat
   assert.match(gasStation, /nativeAsset: "tBNB"/);
   assert.match(gasStation, /destinationEid: 40102/);
   assert.match(gasStation, /destinationReceiver: "0x370915a84465069bdC3F9E506dFE3BA95353f407"/);
-  assert.match(gasStation, /destinationRpcUrl: "https:\/\/bsc-testnet-dataseed\.bnbchain\.org"/);
+  assert.match(gasStation, /destinationRpcUrl: "https:\/\/bsc-testnet-rpc\.publicnode\.com"/);
   assert.match(gasStation, /"bnb-testnet": Object\.freeze/);
   assert.match(gasStation, /emergency: 5_000_000_000_000n,\s*smallReserve: 10_000_000_000_000n/);
   assert.match(panel, /getGasStationPresets\(selectedRouteId as GasStationExecutionRouteId\)/);
