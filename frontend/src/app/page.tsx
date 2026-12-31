@@ -410,6 +410,8 @@ export default function HomePage() {
         networkMode={networkMode}
         sourceAddress={/^G[A-Z2-7]{55}$/.test(session.smartAccountAddress) ? session.smartAccountAddress : null}
         destinationAddress={session.evmAddress}
+        evmProviderKey={session.evmProviderKey}
+        evmProvider={session.evmProvider}
         protectedStellarAddress={sppVaultAccess?.fundingIdentity.address || VERIFIED_SPP_PRIMARY_ADDRESS}
         requiredGasWei={gasStationRequiredWei}
         onConnectStellar={handleConnectStellarSigner}

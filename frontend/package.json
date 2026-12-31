@@ -14,6 +14,7 @@
     "test:gas-station": "node --test scripts/gas-station-integration-regression.test.mjs",
     "test:gas-station-live": "node --test scripts/gas-station-live-envelope-regression.test.mjs",
     "test:gas-station-routes": "node --test scripts/gas-station-routes-regression.test.mjs",
+    "test:gasless": "node --test scripts/gasless-regression.test.mjs",
     "test:ui-workflow": "node --test scripts/ui-workflow-regression.test.mjs",
     "test:transaction-feedback": "node --test scripts/transaction-feedback-regression.test.mjs",
     "test:confidential": "node --test scripts/confidential-regression.test.mjs",

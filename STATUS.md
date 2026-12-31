@@ -6,6 +6,30 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Latest milestone — limited gasless USDC implementation — 2026-12-30
+
+Status: **IMPLEMENTED LOCALLY; LIVE ACCEPTANCE PENDING FUNDING AND CUSTOMER
+AUTHORIZATION**. The approved reduced custodial proof is implemented for
+Arbitrum Sepolia only: native USDC, fixed `0.000005 ETH` refill, one request in
+flight, bounded EIP-3009 collection, durable server accounting, existing
+Stellar Gas Station submission/reconciliation and explicit exact-USDC refund.
+The service-wallet path is custodial and non-atomic, not trustless or
+production-ready. Details and current funding math are in
+[`docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md).
+
+The current proof uses the existing service-controlled sponsor/relayer through
+fallback environment variables; proof-specific overrides exist but are not
+configured, so production key separation is not claimed. Read-only balances
+are `19,945.9613652 XLM` at the treasury candidate, `18.547066 USDC` and
+`0.009980996556459 ETH` at the funding source, and `0 ETH` / `0 USDC` at the
+relayer. No transaction or customer authorization has occurred. The remaining
+blocker is selecting a fresh customer-controlled Arbitrum address with exactly
+zero ETH, then authorizing the two small Testnet funding transfers.
+
+The implementation checks pass: gasless `2/2`, Gas Station `12/12`, route
+matrix `4/4`, UI workflow `8/8`, TypeScript, production build and diff check.
+Browser rendering and live EIP-3009 acceptance remain pending.
+
 ## Authoritative current milestone — BNB customer acceptance — 2026-12-30
 
 Status: **PASS**. The ordinary customer-funded BNB refill and the subsequent
@@ -24,8 +48,8 @@ fee of `0.00000252 BNB`; the customer retained `0.00000648 BNB`.
 The initial BNB RPC limit failure required a targeted endpoint/lookback code
 fix plus manual refresh and reopening of the persisted receipt. It was not
 automatic recovery, no local receipt/status was manually edited, and no
-automatic resend was demonstrated. Gasless USDC funding is now the next
-read-only feasibility investigation; no implementation is authorized.
+automatic resend was demonstrated. The later gasless implementation milestone
+supersedes the earlier feasibility-only note below.
 
 ## Gasless USDC funding feasibility — revised prefunded Stellar treasury — 2026-12-30
 
@@ -40,9 +64,9 @@ Current read-only balances show the configured Stellar sponsor candidate has
 `19,945.9613652 XLM`, an existing funded source has `18.547066 USDC` and
 `0.009980996556459 ETH`, and the configured EVM relayer has `0 ETH`. The current
 customer candidate has `0 USDC` and `0.00000371917353 ETH`, so a fresh zero-ETH
-customer fixture and small Testnet funding transfers remain necessary. No
-implementation, authorization or transaction was started; explicit approval
-is still required.
+customer fixture and small Testnet funding transfers remain necessary. That
+feasibility note is superseded by the approved local implementation milestone
+above; live authorization and transactions still have not started.
 
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 

@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Check, ExternalLink, Fuel, ShieldAlert, X } from "lucide-react";
 import { NetworkMode } from "@/lib/types";
 import { TransactionConfirmationModal } from "@/components/TransactionConfirmationModal";
+import { GaslessUsdcFlow } from "@/components/GaslessUsdcFlow";
 import {
   getGasStationPresets,
   GasStationExecutionRouteId,
@@ -28,6 +29,8 @@ interface GasStationPanelProps {
   networkMode: NetworkMode;
   sourceAddress: string | null;
   destinationAddress: string | null;
+  evmProviderKey?: string;
+  evmProvider?: "okx" | "metamask";
   protectedStellarAddress?: string;
   requiredGasWei?: string;
   onConnectStellar: () => Promise<void>;
@@ -64,6 +67,8 @@ export function GasStationPanel({
   networkMode,
   sourceAddress,
   destinationAddress,
+  evmProviderKey,
+  evmProvider,
   protectedStellarAddress,
   requiredGasWei = "0",
   onConnectStellar,
@@ -81,6 +86,7 @@ export function GasStationPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmationReceipt, setConfirmationReceipt] = useState<GasStationReceipt | null>(null);
+  const [fundingMode, setFundingMode] = useState<"stellar" | "usdc">("stellar");
 
   const requiredWei = useMemo(() => {
     try { return BigInt(requiredGasWei || "0"); } catch { return 0n; }
@@ -264,12 +270,25 @@ export function GasStationPanel({
               <Fuel className="h-4 w-4" />
             </div>
             <div>
-              <h2 id="gas-station-title" className="text-sm font-semibold text-white">Refuel {selectedRoute.label}</h2>
-              <p className="mt-0.5 text-[11px] text-slate-400">Customer-funded XLM → native {selectedRoute.nativeAsset}, settled through the configured Stellar route.</p>
+              <h2 id="gas-station-title" className="text-sm font-semibold text-white">Refuel {fundingMode === "usdc" ? "Arbitrum Sepolia" : selectedRoute.label}</h2>
+              <p className="mt-0.5 text-[11px] text-slate-400">{fundingMode === "usdc" ? "Customer-authorized native USDC → 0.000005 ETH through Tacenda's Stellar treasury." : <>Customer-funded XLM → native {selectedRoute.nativeAsset}, settled through the configured Stellar route.</>}</p>
             </div>
           </div>
           <button type="button" onClick={onClose} disabled={busy} aria-label="Close Gas Station" className="rounded-md p-1.5 text-slate-500 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-40"><X className="h-4 w-4" /></button>
         </div>
+
+        <div className="mt-3 grid grid-cols-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-1" role="tablist" aria-label="Gas Station funding method">
+          <button type="button" role="tab" aria-selected={fundingMode === "stellar"} onClick={() => setFundingMode("stellar")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition ${fundingMode === "stellar" ? "bg-white/[0.1] text-white" : "text-slate-500 hover:text-slate-300"}`}>Fund with XLM</button>
+          <button type="button" role="tab" aria-selected={fundingMode === "usdc"} onClick={() => setFundingMode("usdc")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition ${fundingMode === "usdc" ? "bg-sky-400/15 text-sky-100" : "text-slate-500 hover:text-slate-300"}`}>Fund with USDC · no ETH</button>
+        </div>
+
+        {fundingMode === "usdc" ? <GaslessUsdcFlow
+          networkMode={networkMode}
+          customerAddress={destinationAddress}
+          evmProviderKey={evmProviderKey}
+          evmProvider={evmProvider}
+          onOpenWalletPicker={onOpenWalletPicker}
+        /> : <>
 
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2">
@@ -319,10 +338,11 @@ export function GasStationPanel({
 
         {quote && !receipt && <section className="mt-4 rounded-lg border border-sky-500/25 bg-sky-500/[0.05] p-3" aria-live="polite"><div className="flex items-center justify-between gap-3"><div className="text-xs font-semibold text-sky-100">Refill review</div><span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${quote.status === "ready" ? "bg-emerald-400/10 text-emerald-200" : "bg-amber-400/10 text-amber-200"}`}>{quote.status === "ready" ? "Ready" : "Insufficient XLM"}</span></div><div className="mt-3 space-y-2 text-[11px] text-slate-300"><div className="flex justify-between gap-3"><span>Native gas delivered</span><span className="font-mono tabular-nums text-white">{formatWei(quote.amountWei)} {selectedRoute.nativeAsset}</span></div><div className="flex justify-between gap-3"><span>Expected XLM expenditure</span><span className="font-mono tabular-nums text-white">{formatXlmStroops(quote.expectedTotalStroops)} XLM</span></div><div className="flex justify-between gap-3"><span>Maximum authorized XLM</span><span className="font-mono tabular-nums text-amber-100">{formatXlmStroops(quote.maximumAuthorizedStroops)} XLM</span></div><div className="flex justify-between gap-3"><span>Spendable XLM above reserve</span><span className="font-mono tabular-nums text-white">{formatXlmStroops(quote.availableAboveReserveStroops)} XLM</span></div></div><p className="mt-3 text-[10px] leading-4 text-slate-500">Quote expires in {Math.max(0, Math.ceil((quote.expiresAt - Date.now()) / 1000))}s. It is bound to this source, destination, amount, LayerZero fee, Soroban resource fee and reviewed envelope; any security-field or account-sequence change blocks signing.</p><button type="button" onClick={() => void handleAuthorize()} disabled={busy || quote.status !== "ready"} className="mt-3 min-h-[42px] w-full rounded-lg bg-sky-500 px-3 py-2 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{busy ? "Validating reviewed transaction…" : "Authorize Stellar refill"}</button></section>}
 
-        {receipt && <section className={`mt-4 rounded-lg border p-3 ${statusTone(receipt.status)}`} role="status" aria-live="polite"><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2 text-xs font-semibold">{receipt.status === "exact-native-credit-received" ? <Check className="h-4 w-4" /> : <Fuel className="h-4 w-4" />}{receipt.status === "exact-native-credit-received" ? "Exact refill verified" : "Gas Station tracking"}</div><span className="font-mono text-[10px] opacity-70">{receipt.status}</span></div><p className="mt-2 text-[11px] leading-5 opacity-85">{receipt.statusMessage}</p><div className="mt-3 grid gap-1.5 text-[11px] opacity-90 sm:grid-cols-2"><span>Destination gas <strong className="ml-1 font-mono">{formatWei(receipt.amountWei)} {receiptRoute.nativeAsset}</strong></span><span>Maximum XLM <strong className="ml-1 font-mono">{formatXlmStroops(receipt.maximumAuthorizedStroops)}</strong></span><span>Source <strong className="ml-1 font-mono">{shortAddress(receipt.sourceAccount)}</strong></span><span>Recipient <strong className="ml-1 font-mono">{shortAddress(receipt.recipient)}</strong></span></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void handleRefresh()} disabled={busy || receipt.status === "exact-native-credit-received"} className="min-h-[40px] rounded-lg border border-current/30 px-3 text-[11px] font-semibold transition hover:bg-white/[0.06] disabled:opacity-40">{busy ? "Checking evidence…" : "Refresh delivery"}</button>{onReturnToPay && <button type="button" onClick={onReturnToPay} className="min-h-[40px] rounded-lg border border-white/[0.15] px-3 text-[11px] font-semibold text-slate-200 transition hover:bg-white/[0.06]">Return to Pay</button>}</div><details className="mt-3 border-t border-current/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium">Transaction evidence</summary><div className="mt-2 space-y-1.5 font-mono text-[10px]"><div>GUID: {receipt.guid || "awaiting source confirmation"}</div>{receipt.sourceTxHash && <a className="flex items-center gap-1.5 hover:underline" href={`https://stellar.expert/explorer/testnet/tx/${receipt.sourceTxHash}`} target="_blank" rel="noreferrer">Stellar source <ExternalLink className="h-3 w-3" /></a>}{receipt.destinationTxHash && <a className="flex items-center gap-1.5 hover:underline" href={`${receiptRoute.explorerUrl}/${receipt.destinationTxHash}`} target="_blank" rel="noreferrer">{receiptRoute.label} delivery <ExternalLink className="h-3 w-3" /></a>}</div></details></section>}
+        {receipt && <section className={`mt-4 rounded-lg border p-3 ${statusTone(receipt.status)}`} role="status" aria-live="polite"><div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2 text-xs font-semibold">{receipt.status === "exact-native-credit-received" ? <Check className="h-4 w-4" /> : <Fuel className="h-4 w-4" />}{receipt.status === "exact-native-credit-received" ? "Refill completed" : "Gas Station tracking"}</div></div><p className="mt-2 text-[11px] leading-5 opacity-85">{receipt.statusMessage}</p><div className="mt-3 grid gap-1.5 text-[11px] opacity-90 sm:grid-cols-2"><span>Destination gas <strong className="ml-1 font-mono">{formatWei(receipt.amountWei)} {receiptRoute.nativeAsset}</strong></span><span>Maximum XLM <strong className="ml-1 font-mono">{formatXlmStroops(receipt.maximumAuthorizedStroops)}</strong></span><span>Source <strong className="ml-1 font-mono">{shortAddress(receipt.sourceAccount)}</strong></span><span>Recipient <strong className="ml-1 font-mono">{shortAddress(receipt.recipient)}</strong></span></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void handleRefresh()} disabled={busy || receipt.status === "exact-native-credit-received"} className="min-h-[40px] rounded-lg border border-current/30 px-3 text-[11px] font-semibold transition hover:bg-white/[0.06] disabled:opacity-40">{busy ? "Checking evidence…" : "Refresh delivery"}</button>{onReturnToPay && <button type="button" onClick={onReturnToPay} className="min-h-[40px] rounded-lg border border-white/[0.15] px-3 text-[11px] font-semibold text-slate-200 transition hover:bg-white/[0.06]">Return to Pay</button>}</div><details className="mt-3 border-t border-current/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium">Transaction evidence</summary><div className="mt-2 space-y-1.5 font-mono text-[10px]"><div>Internal status: {receipt.status}</div><div>Exact amount: {receipt.amountWei} wei {receiptRoute.nativeAsset}</div><div>GUID: {receipt.guid || "awaiting source confirmation"}</div>{receipt.sourceTxHash && <a className="flex items-center gap-1.5 hover:underline" href={`https://stellar.expert/explorer/testnet/tx/${receipt.sourceTxHash}`} target="_blank" rel="noreferrer">Stellar source <ExternalLink className="h-3 w-3" /></a>}{receipt.destinationTxHash && <a className="flex items-center gap-1.5 hover:underline" href={`${receiptRoute.explorerUrl}/${receipt.destinationTxHash}`} target="_blank" rel="noreferrer">{receiptRoute.label} delivery <ExternalLink className="h-3 w-3" /></a>}</div></details></section>}
 
         {error && <div className="mt-3 flex gap-2 rounded-lg border border-red-500/30 bg-red-500/[0.08] p-3 text-[11px] leading-5 text-red-200" role="alert"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />{error}</div>}
         <div className="mt-4 flex items-start gap-2 border-t border-white/[0.08] pt-3 text-[10px] leading-4 text-slate-500"><ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" /><span>Public Stellar-to-{selectedRoute.label} funding creates a visible cross-chain relationship. It is gas utility, not a privacy proof. Automatic resend, refund and payment execution are disabled.</span></div>
+        </>}
       </div>
     </div>
     </>

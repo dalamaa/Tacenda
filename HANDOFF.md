@@ -4,6 +4,33 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Latest milestone — limited gasless USDC implementation — 2026-12-30
+
+Status: **IMPLEMENTED LOCALLY; LIVE ACCEPTANCE PENDING FUNDING AND CUSTOMER
+AUTHORIZATION**. The approved reduced proof now exists on Arbitrum Sepolia only:
+fixed `0.000005 ETH` delivery, native USDC, bounded EIP-3009 authorization,
+server-only collection, durable one-request accounting, existing Stellar Gas
+Station delivery reconciliation and explicit exact-USDC refund. It is
+custodial, non-atomic and Testnet-only; no trustless, atomic or production-ready
+claim is permitted. See
+[`docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md).
+
+Read-only funding is prepared but not executed. The existing source is
+`0x532647B5E7a59F53f531e0e2ae793db96C2aff98`; the proof treasury candidate is
+`GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5`; and the configured
+service relayer/collection wallet is
+`0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91`. Proposed allocations are
+`0.0001 ETH` to the relayer and exactly `0.001000 USDC` to a fresh customer
+address that must have exactly zero ETH. The customer address is not selected;
+no authorization or transaction has occurred.
+
+The current proof uses existing sponsor/relayer fallback credentials because
+proof-specific overrides are not configured. This is acceptable only as a
+disclosed Testnet limitation and is not production key separation. Gasless
+`2/2`, existing Gas Station `12/12`, route matrix `4/4`, UI workflow `8/8`,
+TypeScript, production build and diff checks pass. After live proof acceptance
+is complete and checkpointed, Portable Vault recovery feasibility is next.
+
 ## Authoritative current milestone — BNB customer acceptance — 2026-12-30
 
 Status: **PASS**. BNB customer acceptance is complete and checkpoint-ready.
@@ -25,9 +52,8 @@ failover/retry/resend is not demonstrated.
 The requested customer-facing terminology cleanup is implemented locally:
 completed refills say `Refill completed`, native amounts are human-readable,
 technical storage wording is customer-friendly, and exact raw values/internal
-statuses remain in expandable technical details. Gasless USDC funding is the
-next investigation only; do not implement it until the feasibility report is
-approved.
+statuses remain in expandable technical details. The later approved gasless
+implementation milestone supersedes the earlier feasibility-only instruction.
 
 ## Gasless USDC feasibility — revised prefunded Stellar treasury — 2026-12-30
 
@@ -41,10 +67,10 @@ strictly necessary for this proof, but the flow is custodial and non-atomic.
 The existing Stellar sponsor candidate and funded Arbitrum source can provide
 Testnet working capital without real-money expenditure. The configured EVM
 relayer currently has zero ETH, and the current customer candidate is not a
-zero-ETH USDC fixture, so later Testnet funding transfers and a fresh customer
-address are still required. Do not implement or execute until explicitly
-approved. Portable Vault recovery remains deferred because this reduced proof
-is conditionally feasible rather than NO-GO.
+zero-ETH USDC fixture, so Testnet funding transfers and a fresh customer
+address are still required. The approved implementation is local only; live
+execution remains gated on those customer-controlled funding actions. Portable
+Vault recovery remains deferred until the proof is accepted and checkpointed.
 
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
