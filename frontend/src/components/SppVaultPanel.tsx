@@ -6,12 +6,15 @@ import {
   freshPayoutIdentityBinding,
   hasFundingIdentity,
   hasPayoutIdentity,
+  restoreSppIdentityBackup,
   unlockFreshPayoutIdentity,
   unlockFundingIdentity,
   unlockPayoutIdentity,
 } from "@/lib/payoutIdentity";
 import {
   openSppRuntime,
+  reconstructSppVaultFromIdentity,
+  hasSppEncryptedStorage,
   sppVaultSnapshot,
   SPP_USDC_POOL_CONTRACT_ID,
   type SppVaultAccess,
@@ -76,6 +79,8 @@ export function SppVaultPanel({
   const [busy, setBusy] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [recoveryFile, setRecoveryFile] = useState<File | null>(null);
+  const [recovering, setRecovering] = useState(false);
   const panelOperationInFlight = useRef(false);
 
   const readCurrentBalance = async (current: SppVaultAccess): Promise<SppVaultAccess> => {
@@ -161,6 +166,62 @@ export function SppVaultPanel({
     }
   };
 
+  const reconstructFromIdentityBackup = async (): Promise<void> => {
+    if (panelOperationInFlight.current) return;
+    setError(null);
+    if (networkMode !== "testnet") {
+      setError("Path A recovery is available on Stellar Testnet. Switch from the Demo Simulator first.");
+      return;
+    }
+    if (!recoveryFile) {
+      setError("Choose the encrypted SPP identity backup first.");
+      return;
+    }
+    if (hasSppEncryptedStorage()) {
+      setError("For safety, Path A recovery requires a clean browser profile. The existing SPP storage was not replaced.");
+      return;
+    }
+    panelOperationInFlight.current = true;
+    setRecovering(true);
+    try {
+      const backup = await recoveryFile.text();
+      const verified = await restoreSppIdentityBackup(backup, passphrase);
+      const fundingIdentity = await unlockFundingIdentity(passphrase);
+      if (fundingIdentity.address !== verified.fundingAddress) {
+        throw new Error("The recovered funding identity does not match the encrypted backup address.");
+      }
+      const binding = freshPayoutIdentityBinding();
+      if (!binding) throw new Error("The encrypted backup did not create a recoverable payout identity binding.");
+      const payoutIdentity = await unlockFreshPayoutIdentity(passphrase, binding);
+      const recovered = await reconstructSppVaultFromIdentity({
+        identity: fundingIdentity,
+        payoutIdentity,
+        passphrase,
+        poolContract: SPP_USDC_POOL_CONTRACT_ID,
+      });
+      const current: SppVaultAccess = {
+        passphrase,
+        fundingIdentity,
+        payoutIdentity,
+        payoutIdentityIsFresh: true,
+        runtime: recovered.runtime,
+        balanceUnits7: recovered.snapshot.balanceUnits7,
+        noteCount: recovered.snapshot.notes.length,
+        notes: recovered.snapshot.notes,
+        synchronizedAt: Date.now(),
+      };
+      onAccessChange(current);
+      onBalanceChange(Number(current.balanceUnits7) / 10_000_000);
+      setPassphrase("");
+      setRecoveryFile(null);
+    } catch (recoveryError) {
+      setError(errorMessage(recoveryError));
+    } finally {
+      setRecovering(false);
+      panelOperationInFlight.current = false;
+    }
+  };
+
   const refresh = async (): Promise<void> => {
     if (!access || panelOperationInFlight.current) return;
     panelOperationInFlight.current = true;
@@ -188,10 +249,10 @@ export function SppVaultPanel({
   };
 
   return (
-    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-4" data-testid="spp-vault-panel">
-      <div className="flex items-start justify-between gap-4">
+    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-3" data-testid="spp-vault-panel">
+      <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">
             <ShieldCheck className="h-4 w-4" />
           </div>
           <div>
@@ -215,10 +276,10 @@ export function SppVaultPanel({
       </div>
 
       {access ? (
-        <div className="mt-5 space-y-3">
-          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] p-4">
+        <div className="mt-4 space-y-2.5">
+          <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/[0.05] p-3">
             <div className="text-[11px] text-emerald-200">Available private balance</div>
-            <div className="mt-1 font-mono text-2xl font-semibold tabular-nums text-white">
+            <div className="mt-1 font-mono text-xl font-semibold tabular-nums text-white">
               {formatUnits7(access.balanceUnits7)} <span className="text-sm font-medium text-slate-400">USDC</span>
             </div>
             <div className="mt-2 text-[11px] text-slate-400">
@@ -226,17 +287,17 @@ export function SppVaultPanel({
             </div>
           </div>
           <div className="grid gap-2 text-[11px] sm:grid-cols-2">
-            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
+            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2">
               <span className="block text-slate-500">Private Vault owner</span>
               <span className="mt-1 block font-mono text-emerald-200">{publicAddress(access.fundingIdentity.address)}</span>
             </div>
-            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
+            <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2">
               <span className="block text-slate-500">{access.payoutIdentityIsFresh ? "Withdrawal signing address" : "Historical signing address"}</span>
               <span className="mt-1 block font-mono text-sky-200">{publicAddress(access.payoutIdentity.address)}</span>
               {!access.payoutIdentityIsFresh && <span className="mt-1 block leading-4 text-amber-200/80">Read-only recovery signer. Private payments require a separate fresh payout identity.</span>}
             </div>
           </div>
-          <details className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
+          <details className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-2.5">
             <summary className="cursor-pointer text-[11px] font-medium text-slate-300">Inspect synchronized note evidence</summary>
             <div className="mt-2 text-[10px] leading-4 text-slate-500">
               Client A/B labels correlate note creation ledgers with the recorded receiving receipts. The SDK does not expose a source transaction or change-note flag, so unknown historical notes are not reclassified.
@@ -277,8 +338,8 @@ export function SppVaultPanel({
           </div>
         </div>
       ) : (
-        <div className="mt-5">
-          <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-4">
+          <div className="mt-4 space-y-3">
+          <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3">
             <div className="text-xs font-medium text-white">Unlock the existing SPP Vault</div>
             <p className="mt-1 text-[11px] leading-5 text-slate-500">
               This unlocks the saved primary note owner and saved withdrawal signer. It does not create a wallet, register an identity or submit a transaction.
@@ -295,6 +356,30 @@ export function SppVaultPanel({
             <button type="button" onClick={() => void unlock()} disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? "Unlocking and synchronizing…" : "Unlock SPP Vault"}
             </button>
+          </div>
+          <div className="rounded-lg border border-sky-500/20 bg-sky-500/[0.04] p-3">
+            <div className="text-xs font-medium text-white">Reconstruct Vault from Stellar history</div>
+            <p className="mt-1 text-[11px] leading-5 text-slate-400">
+              In a clean browser profile, restore the encrypted SPP identity backup and rebuild the private notes from verified Testnet events. This does not copy the old browser database or submit a transaction.
+            </p>
+            <label className="mt-3 block text-[11px] text-slate-400" htmlFor="spp-vault-recovery-file">Encrypted SPP identity backup</label>
+            <input
+              id="spp-vault-recovery-file"
+              type="file"
+              accept="application/json,.json"
+              onChange={(event) => setRecoveryFile(event.target.files?.[0] || null)}
+              disabled={recovering || busy}
+              className="mt-1 block w-full text-[11px] text-slate-400 file:mr-2 file:rounded-md file:border-0 file:bg-sky-400/15 file:px-2.5 file:py-1.5 file:text-[10px] file:font-semibold file:text-sky-100 hover:file:bg-sky-400/25"
+            />
+            <button
+              type="button"
+              onClick={() => void reconstructFromIdentityBackup()}
+              disabled={recovering || busy || !passphrase || !recoveryFile}
+              className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3.5 text-[11px] font-semibold text-sky-100 hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {recovering ? "Reconstructing and synchronizing…" : "Reconstruct from Stellar history"}
+            </button>
+            <div className="mt-2 text-[10px] leading-4 text-slate-500">If historical RPC data is unavailable, recovery stops and requires the configured SPP bootnode. The existing Vault is never overwritten.</div>
           </div>
         </div>
       )}

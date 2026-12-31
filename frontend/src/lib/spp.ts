@@ -532,6 +532,14 @@ async function openSppStorage(passphrase: string): Promise<SppStorage> {
   return storage;
 }
 
+/**
+ * Path A is deliberately limited to a clean browser profile. A populated
+ * OPFS store must never be silently replaced by identity reconstruction.
+ */
+export function hasSppEncryptedStorage(): boolean {
+  return typeof localStorage !== "undefined" && localStorage.getItem(SPP_STORAGE_READY_KEY) === "ready";
+}
+
 function freeSppHandles(
   pool: PrivatePool | null,
   withdrawalPool: PrivatePool | null,
@@ -926,6 +934,36 @@ export function openSppRuntime(params: {
   const poolContract = configuredPool(params.poolContract);
   const openingKey = `regular:${params.identity.address}:${params.payoutIdentity.address}:${poolContract}`;
   return coordinateSppRuntimeOpen(openingKey, () => openSppRuntimeInternal(params));
+}
+
+/**
+ * Rebuild the private Vault from the original SPP identity and chain history.
+ * This is a read-only recovery boundary: it refuses an existing local SPP
+ * store, never registers keys, and leaves the recovered runtime available for
+ * the existing Vault/Pay flow only after the synchronized snapshot succeeds.
+ */
+export async function reconstructSppVaultFromIdentity(params: {
+  identity: FundingIdentity;
+  payoutIdentity: PayoutIdentity;
+  passphrase: string;
+  poolContract?: string;
+  bootnodeUrl?: string;
+}): Promise<{ runtime: SppRuntime; snapshot: SppVaultSnapshot }> {
+  if (hasSppEncryptedStorage() || activeSession || activeRuntime) {
+    throw new Error("Path A recovery requires a clean browser profile; the existing SPP storage was left untouched.");
+  }
+  const runtime = await openSppRuntime(params);
+  try {
+    if (runtime.registrationRequired) {
+      throw new Error("The recovered SPP identity is not registered on Testnet; recovery stopped without submitting registration.");
+    }
+    await sppSync(runtime);
+    const snapshot = await sppVaultSnapshot(runtime);
+    return { runtime, snapshot };
+  } catch (error) {
+    await runtime.stop();
+    throw error;
+  }
 }
 
 export function openSppReceivingRuntime(params: {
