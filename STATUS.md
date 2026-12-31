@@ -6,62 +6,52 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
-## Live runtime follow-up — 2026-12-31
+## Live runtime and OPFS location follow-up — 2026-12-31
 
-Status: **corrected server bundle verified; active browser-tab execution still
-needs runtime evidence**. The active lifecycle is serving the post-`b36ae6a`
-bundle on `localhost:3001`; its normal Vault caller passes `storageMode:
-"existing"`, and the bundle contains the new safe storage trace. A repository
-search finds one application `SdkStorage.open` call and one `SdkClient.new`
-call; `Client.new` receives the opened storage, so it cannot silently open a
-second database.
+Status: **root cause confirmed; local fix implemented and served; original
+Vault synchronization still requires acceptance**. The running single Next
+server on `localhost:3001` serves the rebuilt bundle containing both explicit
+storage directories, the read-only location probe, and credential redaction.
+The application still has one `SdkStorage.open` and one `SdkClient.new` call;
+the latter receives the already-open storage.
 
-The pinned SDK worker confirms that this exact error means an existing
-`spp.encrypted.db` was paired with `create`, or a missing file was paired with
-`open`. The repeated live error therefore cannot be produced by the corrected
-normal Vault path in the served bundle. The remaining runtime possibilities
-are an already-open browser tab still executing the pre-`b36ae6a` bundle, or a
-different explicitly-created/setup path being invoked; the new trace records
-`createNew`, SDK database id, provider purpose, entry point, source call site,
-and a read-only boolean probe of the SDK OPFS directory/file without recording
-secrets. Browser JavaScript inspection is unavailable in the current Chrome
-session, so no new Vault attempt or storage mutation was made to manufacture
-that evidence.
+Read-only inspection of the original Google Chrome `Default` profile mapped
+`http_localhost_3001` to Chrome File System container `705`. Container `705`
+has a non-empty OPFS pool under `.opfs-sahpool` (one 2,658,304-byte payload and
+five 4,096-byte sidecar payloads, with the main payload modified on 2026-12-30
+23:59:01 CST). The pinned encrypted SDK resolves `spp.encrypted.db` under
+`.opfs-sahpool-encrypted`; that directory is absent in the original origin.
+The on-disk Chromium payload names are opaque, so no encrypted file contents
+were opened. The preserved `/private/tmp` recovery snapshots contain no Chrome
+`File System` tree and cannot supply a second database location.
 
-The focused behavioral test reproduces the pinned SDK mismatch and covers
-existing, fresh, setup, cached-session, and legacy-account separation:
-`npm run test:spp-storage` **4/4**. Existing SPP tests remain green:
-`npm run test:spp` **6/6** and `npm run test:spp-recovery` **4/4**.
+This explains the live error with `createNew: false`: the worker checks the
+selected directory, sees no `spp.encrypted.db` there, and rejects the `open`
+purpose with the same purpose-mismatch message. The database was not deleted;
+the preserved data is in the earlier `.opfs-sahpool` convention. The prior
+marker-only diagnosis is superseded by this physical directory finding.
+
+The local fix probes both directories without creating handles, opens the
+preserved directory for normal existing-Vault unlock, keeps fresh Path A
+reconstruction on `.opfs-sahpool-encrypted`, refuses ambiguous dual databases,
+and fails closed if Path A cannot verify a clean profile. Diagnostics now
+redact credential-labeled values and the password input is not retained after
+an attempt. No storage was renamed, copied, deleted, migrated or overwritten;
+no passphrase was changed and no transaction was submitted.
+
+Focused behavioral coverage: `npm run test:spp-storage` **6/6**,
+`npm run test:spp` **6/6**, `npm run test:spp-recovery` **4/4**; TypeScript and
+the production build pass. Do not begin clean-profile reconstruction until
+the original profile unlocks and synchronizes successfully.
 
 ## Existing Vault unlock blocker — 2026-12-31
 
-Status: **ROOT CAUSE CONFIRMED; FIX IMPLEMENTED LOCALLY; original-profile
-unlock/synchronization still requires manual acceptance**. The pinned
-`stellar-private-payments@0.5.0` SDK maps `Storage.open({ createNew: true })` to
-the encrypted database provider purpose `create`, and `createNew: false` to
-`open`. Its compiled storage worker emits
-`Failed to open local database: database create/open purpose does not match
-existing file` when the create purpose is sent for an existing
-`spp.encrypted.db`.
-
-Tacenda previously derived `createNew` from the localStorage marker
-`tacenda:spp:encrypted-storage:v1`. The funded profile had an existing OPFS
-database but no matching marker, so normal Vault unlock incorrectly requested
-`createNew: true`. The marker-based logic was already present in the
-pre-recovery baseline `5dec1f6` (introduced before it in `55e4f30`); Path A's
-`208900e` recovery code did not change SPP storage opening, and the remaining
-uncommitted SPP changes were test/UI assertions rather than storage logic.
-
-The fix makes storage purpose explicit: normal Vault and receiving routes use
-`existing` (`createNew: false`), Path A reconstruction uses `fresh`
-(`createNew: true`) only after its clean-profile guard, and first-time setup
-tries `existing` before falling back to `fresh` only for the SDK's file-missing
-error. No database is deleted, migrated, recreated or overwritten by this
-change. Regression coverage now includes existing and fresh/setup paths:
-`npm run test:spp-recovery` **4/4**, `npm run test:spp` **6/6**; `npx tsc
---noEmit` and `npm run build` pass. No browser storage was cleared and no
-transaction was submitted. The original Vault must unlock and synchronize
-successfully before any clean-profile reconstruction attempt.
+The earlier `b36ae6a` fix correctly separated `createNew` purposes but could
+not solve a directory-convention mismatch. The current runtime evidence and
+physical profile inspection show that the remaining blocker was the SDK
+looking in `.opfs-sahpool-encrypted` while the preserved origin data is under
+`.opfs-sahpool`. The new local fix addresses that location mismatch without
+altering the original data.
 
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 

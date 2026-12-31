@@ -162,6 +162,10 @@ export function SppVaultPanel({
     } catch (unlockError) {
       setError(errorMessage(unlockError));
     } finally {
+      // Do not leave the recovery passphrase in the input or React state after
+      // an unlock attempt, including a failed attempt. The active Vault access
+      // keeps its own in-memory value only after a successful unlock.
+      setPassphrase("");
       setBusy(false);
       panelOperationInFlight.current = false;
     }
@@ -178,7 +182,7 @@ export function SppVaultPanel({
       setError("Choose the encrypted SPP identity backup first.");
       return;
     }
-    if (hasSppEncryptedStorage()) {
+    if (await hasSppEncryptedStorage()) {
       setError("For safety, Path A recovery requires a clean browser profile. The existing SPP storage was not replaced.");
       return;
     }
@@ -218,6 +222,7 @@ export function SppVaultPanel({
     } catch (recoveryError) {
       setError(errorMessage(recoveryError));
     } finally {
+      setPassphrase("");
       setRecovering(false);
       panelOperationInFlight.current = false;
     }
@@ -351,7 +356,8 @@ export function SppVaultPanel({
               type="password"
               value={passphrase}
               onChange={(event) => setPassphrase(event.target.value)}
-              autoComplete="current-password"
+              autoComplete="off"
+              spellCheck={false}
               className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 text-sm text-white outline-none focus:border-emerald-400/60"
             />
             <button type="button" onClick={() => void unlock()} disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">

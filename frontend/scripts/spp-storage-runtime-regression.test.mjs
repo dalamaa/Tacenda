@@ -19,6 +19,16 @@ function tacendaCreateNew(mode) {
   return mode === "fresh";
 }
 
+function tacendaStorageDirectory({ mode, legacyDatabasePresent, currentDatabasePresent, legacyDirectoryPresent = false, currentDirectoryPresent = false }) {
+  if (mode === "fresh") return ".opfs-sahpool-encrypted";
+  if (legacyDatabasePresent && currentDatabasePresent) throw new Error("ambiguous SPP storage");
+  if (legacyDatabasePresent) return ".opfs-sahpool";
+  if (currentDatabasePresent) return ".opfs-sahpool-encrypted";
+  if (legacyDirectoryPresent) return ".opfs-sahpool";
+  if (currentDirectoryPresent) return ".opfs-sahpool-encrypted";
+  return ".opfs-sahpool-encrypted";
+}
+
 test("pinned SDK reproduces the live mismatch and existing Vault policy avoids it", () => {
   assert.throws(
     () => pinnedSdkOpen({ createNew: true, filePresent: true }),
@@ -32,11 +42,42 @@ test("pinned SDK reproduces the live mismatch and existing Vault policy avoids i
   assert.deepEqual(fresh, { createNew: true, purpose: "create", databaseId: "spp.encrypted.db" });
 });
 
+test("the physical legacy-pool failure is reproduced and existing unlock selects it read-only", () => {
+  assert.throws(
+    () => pinnedSdkOpen({ createNew: false, filePresent: false }),
+    (error) => error instanceof Error && error.message === PURPOSE_MISMATCH,
+  );
+
+  const selectedExistingDirectory = tacendaStorageDirectory({
+    mode: "existing",
+    legacyDatabasePresent: true,
+    currentDatabasePresent: false,
+  });
+  assert.equal(selectedExistingDirectory, ".opfs-sahpool");
+  assert.equal(
+    tacendaStorageDirectory({ mode: "existing", legacyDirectoryPresent: true, currentDirectoryPresent: false }),
+    ".opfs-sahpool",
+  );
+  assert.deepEqual(pinnedSdkOpen({ createNew: false, filePresent: true }), {
+    createNew: false,
+    purpose: "open",
+    databaseId: "spp.encrypted.db",
+  });
+
+  assert.equal(
+    tacendaStorageDirectory({ mode: "fresh", legacyDatabasePresent: true, currentDatabasePresent: false }),
+    ".opfs-sahpool-encrypted",
+  );
+});
+
 test("the pinned JS SDK maps the app flag to the exact database purpose and filename", () => {
   assert.match(sdk, /const createNew = options\.createNew === true/);
   assert.match(sdk, /provider\('spp\.encrypted\.db', createNew \? 'create' : 'open'\)/);
   assert.match(sdk, /WasmStorage\.open\(\{[\s\S]*createNew/);
   assert.match(spp, /requestedDatabaseId: "spp\.encrypted\.db"/);
+  assert.match(spp, /SPP_EXISTING_STORAGE_DIRECTORY = "\.opfs-sahpool"/);
+  assert.match(spp, /SPP_FRESH_STORAGE_DIRECTORY = "\.opfs-sahpool-encrypted"/);
+  assert.match(spp, /directory: storageDirectory/);
   assert.match(spp, /getDirectoryHandle/);
   assert.match(spp, /databasePresent/);
   assert.match(spp, /actualPurpose: purpose/);
@@ -54,6 +95,16 @@ test("normal unlock has one existing-file opener while setup and Path A retain s
   assert.match(spp, /openSppRuntime\(\{ \.\.\.params, storageMode: "fresh" \}\)/);
   assert.match(spp, /event: "session-reuse"/);
   assert.match(spp, /event: "session-wait"/);
+  assert.match(spp, /await hasSppEncryptedStorage\(\)/);
+});
+
+test("password input and diagnostics do not retain or emit the recovery passphrase", () => {
+  assert.match(vault, /type="password"/);
+  assert.match(vault, /autoComplete="off"/);
+  assert.match(vault, /setPassphrase\(""\)/);
+  assert.match(spp, /passphrase|password|private/);
+  assert.match(spp, /sanitizeSppDiagnosticValue/);
+  assert.doesNotMatch(spp, /requestedDatabaseId: passphrase/);
 });
 
 test("legacy Passkey Smart Account recovery is not a prerequisite for SPP Vault unlock", () => {

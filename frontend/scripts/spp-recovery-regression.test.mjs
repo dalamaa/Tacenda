@@ -10,7 +10,7 @@ const receiveTest = await readFile(new URL("../src/app/receive-test/page.tsx", i
 test("existing Vault unlock opens the SDK database instead of recreating it", () => {
   assert.match(spp, /type SppStorageMode = "existing" \| "fresh" \| "setup"/);
   assert.match(spp, /const createNew = mode === "fresh"/);
-  assert.match(spp, /createNew,\n\s+keyProvider/);
+  assert.match(spp, /createNew,\n\s+directory: storageDirectory,\n\s+keyProvider/);
   assert.doesNotMatch(spp, /createNew: !localStorage\.getItem\(SPP_STORAGE_READY_KEY\)/);
   assert.match(vault, /storageMode: "existing"/);
   assert.match(spp, /openSppStorage\(params\.passphrase, params\.storageMode, params\.entryPoint\)/);

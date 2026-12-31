@@ -56,6 +56,12 @@ const SPP_STORAGE_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/storage-worker.js`;
 const SPP_PROVER_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/prover-worker.js`;
 const SPP_STORAGE_READY_KEY = "tacenda:spp:encrypted-storage:v1";
 const SPP_STORAGE_DIAGNOSTICS_KEY = "__tacendaSppStorageDiagnosticsV1";
+// The preserved browser profile was created by an earlier SPP storage
+// convention. Keep that existing path explicit; fresh recovery must remain in
+// the pinned SDK's encrypted directory and must never share this path.
+const SPP_EXISTING_STORAGE_DIRECTORY = ".opfs-sahpool";
+const SPP_FRESH_STORAGE_DIRECTORY = ".opfs-sahpool-encrypted";
+const SPP_STORAGE_DATABASE_ID = "spp.encrypted.db";
 type SppStorageMode = "existing" | "fresh" | "setup";
 type SppStorageEntryPoint = "regular-runtime" | "receiving-runtime";
 
@@ -214,9 +220,36 @@ function isAbortError(error: unknown): boolean {
       String((error as { message?: unknown }).message || "").toLowerCase().includes("signal is aborted")));
 }
 
+function sanitizeSppSensitiveText(text: string): string {
+  return text
+    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>")
+    .replace(/\b[GM][A-Z2-7]{55}\b/g, "<redacted-stellar-address>")
+    .replace(/\b[CW][A-Z2-7]{55}\b/g, "<redacted-stellar-contract>")
+    .replace(/((?:passphrase|password|private[ _-]?key|secret|seed|note(?:[ _-]?key|[ _-]?data)?)\b[^:\n=]*[:=]\s*)("[^"]*"|'[^']*'|[^\s,}]+)/gi, "$1<redacted>");
+}
+
+function sanitizeSppDiagnosticValue(value: unknown, key = ""): unknown {
+  if (/passphrase|password|private[ _-]?key|secret|seed/i.test(key)) return "<redacted>";
+  if (typeof value === "string") return sanitizeSppSensitiveText(value);
+  if (Array.isArray(value)) return value.map((item) => sanitizeSppDiagnosticValue(item));
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([childKey, childValue]) => [
+      childKey,
+      sanitizeSppDiagnosticValue(childValue, childKey),
+    ]));
+  }
+  return value;
+}
+
 function diagnosticError(error: unknown): Record<string, unknown> {
-  if (error instanceof Error) return { name: error.name, message: error.message, stack: error.stack };
-  return { value: String(error) };
+  if (error instanceof Error) {
+    return {
+      name: error.name,
+      message: sanitizeSppSensitiveText(error.message),
+      stack: error.stack ? sanitizeSppSensitiveText(error.stack) : undefined,
+    };
+  }
+  return { value: sanitizeSppSensitiveText(String(error)) };
 }
 
 function publishSppDiagnostics(state: SppGlobalLifecycleState): void {
@@ -250,11 +283,7 @@ function publishSppSdkLogStatus(
 }
 
 function sanitizeSppSdkLogs(logs: string): string {
-  return logs
-    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>")
-    .replace(/\b[GM][A-Z2-7]{55}\b/g, "<redacted-stellar-address>")
-    .replace(/\b[CW][A-Z2-7]{55}\b/g, "<redacted-stellar-contract>")
-    .replace(/((?:passphrase|private[ _-]?key|secret|seed|note(?:[ _-]?key|[ _-]?data)?)[^:\n]*:\s*)[^\s,}]+/gi, "$1<redacted>");
+  return sanitizeSppSensitiveText(logs);
 }
 
 function initializeSppDiagnostics(): void {
@@ -536,56 +565,112 @@ function isMissingSppStorageError(error: unknown): boolean {
 }
 
 function safeStorageDiagnosticError(error: unknown): string {
-  return errorMessage(error)
-    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>")
-    .replace(/\b[GM][A-Z2-7]{55}\b/g, "<redacted-stellar-address>")
-    .replace(/\b[CW][A-Z2-7]{55}\b/g, "<redacted-stellar-contract>");
+  return sanitizeSppSensitiveText(errorMessage(error));
 }
 
 function storageDiagnosticStack(): string {
   return new Error().stack?.split("\n").slice(2, 8).join("\n") || "unavailable";
 }
 
-async function inspectSppOpfsFile(): Promise<Record<string, unknown>> {
+interface SppOpfsLocation {
+  directoryPresent: boolean;
+  databasePresent: boolean;
+  probeError?: string;
+}
+
+interface SppOpfsProbe {
+  opfsSupported: boolean;
+  locations: Record<string, SppOpfsLocation>;
+  probeError?: string;
+}
+
+async function inspectSppOpfsLocation(
+  root: { getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown> },
+  directoryName: string,
+): Promise<SppOpfsLocation> {
+  if (typeof root.getDirectoryHandle !== "function") return { directoryPresent: false, databasePresent: false };
+  let directory: { getFileHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown> };
+  try {
+    directory = await root.getDirectoryHandle(directoryName, { create: false }) as typeof directory;
+  } catch (error) {
+    if (String((error as { name?: unknown })?.name || "") === "NotFoundError") {
+      return { directoryPresent: false, databasePresent: false };
+    }
+    return { directoryPresent: false, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+  }
+  if (typeof directory.getFileHandle !== "function") return { directoryPresent: true, databasePresent: false };
+  try {
+    await directory.getFileHandle(SPP_STORAGE_DATABASE_ID, { create: false });
+    return { directoryPresent: true, databasePresent: true };
+  } catch (error) {
+    if (String((error as { name?: unknown })?.name || "") === "NotFoundError") {
+      return { directoryPresent: true, databasePresent: false };
+    }
+    return { directoryPresent: true, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+  }
+}
+
+async function inspectSppOpfsLocations(): Promise<SppOpfsProbe> {
   const storage = typeof navigator === "undefined" ? null : navigator.storage as unknown as {
     getDirectory?: () => Promise<unknown>;
   };
   if (!storage || typeof storage.getDirectory !== "function") {
-    return { opfsSupported: false };
+    return { opfsSupported: false, locations: {} };
   }
-  const directoryName = ".opfs-sahpool-encrypted";
-  const databaseName = "spp.encrypted.db";
   try {
     const root = await storage.getDirectory() as {
       getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown>;
     };
-    if (typeof root.getDirectoryHandle !== "function") return { opfsSupported: true, directoryPresent: false, databasePresent: false };
-    let directory: {
-      getFileHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown>;
+    const locations = {
+      [SPP_EXISTING_STORAGE_DIRECTORY]: await inspectSppOpfsLocation(root, SPP_EXISTING_STORAGE_DIRECTORY),
+      [SPP_FRESH_STORAGE_DIRECTORY]: await inspectSppOpfsLocation(root, SPP_FRESH_STORAGE_DIRECTORY),
     };
-    try {
-      directory = await root.getDirectoryHandle(directoryName, { create: false }) as typeof directory;
-    } catch (error) {
-      if (String((error as { name?: unknown })?.name || "") !== "NotFoundError") {
-        return { opfsSupported: true, directoryPresent: false, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
-      }
-      return { opfsSupported: true, directoryPresent: false, databasePresent: false };
-    }
-    if (typeof directory.getFileHandle !== "function") {
-      return { opfsSupported: true, directoryPresent: true, databasePresent: false };
-    }
-    try {
-      await directory.getFileHandle(databaseName, { create: false });
-      return { opfsSupported: true, directoryPresent: true, databasePresent: true };
-    } catch (error) {
-      if (String((error as { name?: unknown })?.name || "") !== "NotFoundError") {
-        return { opfsSupported: true, directoryPresent: true, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
-      }
-      return { opfsSupported: true, directoryPresent: true, databasePresent: false };
-    }
+    const probeErrors = Object.values(locations).map((location) => location.probeError).filter(Boolean);
+    return {
+      opfsSupported: true,
+      locations,
+      ...(probeErrors.length > 0 ? { probeError: probeErrors.join(" | ") } : {}),
+    };
   } catch (error) {
-    return { opfsSupported: true, directoryPresent: false, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+    return {
+      opfsSupported: true,
+      locations: {},
+      probeError: safeStorageDiagnosticError(error),
+    };
   }
+}
+
+function storageProbeDiagnostics(probe: SppOpfsProbe): Record<string, unknown> {
+  return {
+    opfsSupported: probe.opfsSupported,
+    existingDirectory: SPP_EXISTING_STORAGE_DIRECTORY,
+    existingDirectoryPresent: probe.locations[SPP_EXISTING_STORAGE_DIRECTORY]?.directoryPresent || false,
+    existingDatabasePresent: probe.locations[SPP_EXISTING_STORAGE_DIRECTORY]?.databasePresent || false,
+    freshDirectory: SPP_FRESH_STORAGE_DIRECTORY,
+    freshDirectoryPresent: probe.locations[SPP_FRESH_STORAGE_DIRECTORY]?.directoryPresent || false,
+    freshDatabasePresent: probe.locations[SPP_FRESH_STORAGE_DIRECTORY]?.databasePresent || false,
+    ...(probe.probeError ? { probeError: probe.probeError } : {}),
+  };
+}
+
+function selectExistingStorageDirectory(probe: SppOpfsProbe): string {
+  const legacy = probe.locations[SPP_EXISTING_STORAGE_DIRECTORY];
+  const current = probe.locations[SPP_FRESH_STORAGE_DIRECTORY];
+  if (legacy?.databasePresent && current?.databasePresent) {
+    throw new Error("Multiple SPP encrypted storage databases are present; refusing to choose or modify one.");
+  }
+  if (legacy?.databasePresent) return SPP_EXISTING_STORAGE_DIRECTORY;
+  if (current?.databasePresent) return SPP_FRESH_STORAGE_DIRECTORY;
+  // A directory handle is still meaningful when the logical filename cannot
+  // be read from Chromium's opaque on-disk SAH-pool metadata. Let the pinned
+  // SDK perform the authoritative filename check in that directory.
+  if (legacy?.directoryPresent) return SPP_EXISTING_STORAGE_DIRECTORY;
+  if (current?.directoryPresent) return SPP_FRESH_STORAGE_DIRECTORY;
+  return SPP_FRESH_STORAGE_DIRECTORY;
+}
+
+function hasSppOpfsLocation(probe: SppOpfsProbe): boolean {
+  return Object.values(probe.locations).some((location) => location.directoryPresent || location.databasePresent);
 }
 
 function recordSppStorageDiagnostic(event: Record<string, unknown>): void {
@@ -594,7 +679,7 @@ function recordSppStorageDiagnostic(event: Record<string, unknown>): void {
   const current = globalWindow[SPP_STORAGE_DIAGNOSTICS_KEY];
   const previous = current && typeof current === "object" ? current as { events?: unknown } : null;
   const events = Array.isArray(previous?.events) ? previous.events.slice(-39) : [];
-  const nextEvent = { at: new Date().toISOString(), ...event };
+  const nextEvent = sanitizeSppDiagnosticValue({ at: new Date().toISOString(), ...event }) as Record<string, unknown>;
   globalWindow[SPP_STORAGE_DIAGNOSTICS_KEY] = { version: 1, events: [...events, nextEvent] };
   console.info("[Tacenda][SPP] storage diagnostic", nextEvent);
 }
@@ -608,7 +693,8 @@ async function openSppStorage(
   const createNew = mode === "fresh";
   const expectedPurpose = createNew ? "create" : "open";
   const callSite = storageDiagnosticStack();
-  const opfsState = await inspectSppOpfsFile();
+  const opfsProbe = await inspectSppOpfsLocations();
+  const storageDirectory = createNew ? SPP_FRESH_STORAGE_DIRECTORY : selectExistingStorageDirectory(opfsProbe);
   recordSppStorageDiagnostic({
     event: "opfs-probe",
     entryPoint,
@@ -616,8 +702,9 @@ async function openSppStorage(
     storageMode: mode,
     createNew,
     expectedPurpose,
-    requestedDatabaseId: "spp.encrypted.db",
-    ...opfsState,
+    requestedDatabaseId: SPP_STORAGE_DATABASE_ID,
+    storageDirectory,
+    ...storageProbeDiagnostics(opfsProbe),
     callSite,
   });
   recordSppStorageDiagnostic({
@@ -627,13 +714,15 @@ async function openSppStorage(
     storageMode: mode,
     createNew,
     expectedPurpose,
-    requestedDatabaseId: "spp.encrypted.db",
+    requestedDatabaseId: SPP_STORAGE_DATABASE_ID,
+    storageDirectory,
     callSite,
   });
   try {
     const storage = await SdkStorage.open({
       workerUrl: SPP_STORAGE_WORKER_URL,
       createNew,
+      directory: storageDirectory,
       keyProvider: (databaseId, purpose) => {
         recordSppStorageDiagnostic({
           event: "key-provider",
@@ -645,6 +734,7 @@ async function openSppStorage(
           databaseId,
           actualPurpose: purpose,
           purposeMatches: purpose === expectedPurpose,
+          storageDirectory,
           callSite,
         });
         return databaseKey(passphrase);
@@ -658,7 +748,8 @@ async function openSppStorage(
       storageMode: mode,
       createNew,
       expectedPurpose,
-      requestedDatabaseId: "spp.encrypted.db",
+      requestedDatabaseId: SPP_STORAGE_DATABASE_ID,
+      storageDirectory,
       callSite,
     });
     return storage;
@@ -670,7 +761,8 @@ async function openSppStorage(
       storageMode: mode,
       createNew,
       expectedPurpose,
-      requestedDatabaseId: "spp.encrypted.db",
+      requestedDatabaseId: SPP_STORAGE_DATABASE_ID,
+      storageDirectory,
       error: safeStorageDiagnosticError(error),
       callSite,
     });
@@ -679,6 +771,10 @@ async function openSppStorage(
 }
 
 async function openSppStorageForSetup(passphrase: string, entryPoint: SppStorageEntryPoint): Promise<SppStorage> {
+  const probe = await inspectSppOpfsLocations();
+  if (probe.opfsSupported && !probe.probeError && !hasSppOpfsLocation(probe)) {
+    return openSppStorage(passphrase, "fresh", entryPoint, "setup");
+  }
   try {
     // A stale or missing app marker must never make an existing OPFS database
     // take the SDK's create path. The SDK is the authority on file existence.
@@ -693,8 +789,13 @@ async function openSppStorageForSetup(passphrase: string, entryPoint: SppStorage
  * Path A is deliberately limited to a clean browser profile. A populated
  * OPFS store must never be silently replaced by identity reconstruction.
  */
-export function hasSppEncryptedStorage(): boolean {
-  return typeof localStorage !== "undefined" && localStorage.getItem(SPP_STORAGE_READY_KEY) === "ready";
+export async function hasSppEncryptedStorage(): Promise<boolean> {
+  if (typeof localStorage !== "undefined" && localStorage.getItem(SPP_STORAGE_READY_KEY) === "ready") return true;
+  const probe = await inspectSppOpfsLocations();
+  // If the browser cannot be inspected safely, fail closed rather than risk
+  // restoring identity material into an unknown profile.
+  if (!probe.opfsSupported || probe.probeError) return true;
+  return hasSppOpfsLocation(probe);
 }
 
 function freeSppHandles(
@@ -1175,7 +1276,7 @@ export async function reconstructSppVaultFromIdentity(params: {
 }): Promise<{ runtime: SppRuntime; snapshot: SppVaultSnapshot }> {
   const lifecycle = globalSppLifecycleState();
   if (
-    hasSppEncryptedStorage() ||
+    await hasSppEncryptedStorage() ||
     activeSession ||
     lifecycle.session ||
     sessionOpening ||
