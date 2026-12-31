@@ -112,32 +112,34 @@ transaction, but EIP-3009 is the smaller direct-authorization boundary.
 
 ### Stellar as a central gas treasury
 
-Stellar can remain Tacenda’s accounting/privacy treasury and can fund a
-relayer’s XLM/native-gas inventory, but it cannot make the current EVM USDC
-authorization atomic with a later Stellar or destination-chain action. A
-central treasury also adds inventory, exchange-rate and reconciliation risk.
-The first proof should keep the treasury fee and native refill on one EVM
-chain, then add CCTP only after the same-chain boundary is proven.
+Stellar can remain Tacenda’s accounting/privacy treasury and directly fund the
+existing Gas Station OApp from a prefunded XLM reserve. This avoids converting
+each customer’s USDC before delivery, but it cannot make the EVM USDC
+authorization atomic with the later Stellar and destination-chain actions. The
+proof therefore needs escrow, a durable saga and an explicit refund policy.
+Periodic treasury replenishment is separate from the customer refill and is
+not part of this proof.
 
 ## Recommended architecture after approval
 
 Implement one minimal source-chain `GaslessUsdcRouter` per supported EVM
 Testnet, or one audited deterministic deployment where the chain/domain binding
-is explicit. The router should:
+is explicit. For the revised refill path, the router should:
 
 - accept only `receiveWithAuthorization` for the configured native Circle USDC;
-- require `msg.sender == address(this)` through the token’s payee rule and
-  validate a signed application intent containing chain, token, customer,
-  merchant, principal, fee, native refill amount, deadline and intent nonce;
-- consume a separate application intent ID exactly once;
-- transfer the merchant principal and treasury fee in the same transaction;
-- send the bounded native refill to the customer in the same transaction when
-  the proof is a refill;
-- emit an evidence event containing intent ID, customer, merchant, principal,
-  fee, native amount and authorization nonce; and
+- require the router to be the authorization payee and validate a signed
+  application intent containing chain, token, customer, destination, refill
+  amount, USDC charge, deadline and intent nonce;
+- consume a separate application intent ID exactly once and escrow the exact
+  USDC charge;
+- expose only idempotent `settle` and `refund` paths, with release/refund
+  restricted to the server-side recovery authority and no arbitrary token
+  withdrawal;
+- emit evidence events containing intent ID, customer, charge, native amount,
+  destination and authorization nonce; and
 - fail closed on token mismatch, chain mismatch, expired authorization,
-  replayed nonce, blacklisted/paused token state, fee overage or native balance
-  insufficiency.
+  replayed nonce, blacklisted/paused token state, fee overage or exposure-limit
+  failure. The Stellar treasury, not this router, sends the native refill.
 
 The relayer key must be server-side, separately scoped and funded only with a
 small native reserve. The customer must never send a private key or authorize
@@ -163,13 +165,14 @@ would therefore be only a lower-bound native cost of roughly `0.0000000285`,
 more expensive; its exact gas must be estimated from the deployed router and a
 valid authorization before a customer amount is quoted.
 
-The relayer needs native working capital for the transaction gas and at least
-one recovery/refund reserve per chain. With an atomic same-chain router, it
-does not need to advance the customer’s USDC principal: the authorization
-transfers principal and fee in the same transaction that pays the native
-refill. A service fee must cover the actual gas ceiling, token/CCTP fees where
-applicable, relayer infrastructure and a failure reserve. Testnet prices are
-not a production sustainability model.
+The relayer needs native working capital for the collection and refund/settle
+transactions, while the Stellar treasury needs XLM working capital for each
+Gas Station delivery and recovery reserve. The customer’s USDC is escrowed
+before delivery, so Tacenda does not need to advance USDC principal, but it
+does advance XLM and must be able to refund an unresolved intent. A service
+charge must cover the bounded XLM expenditure, EVM relayer gas, recovery
+reserve and any disclosed service fee. Testnet prices are not a production
+sustainability model.
 
 ## Failure, replay and abuse controls
 
