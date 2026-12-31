@@ -1,7 +1,34 @@
-# Tacenda Portable Vault recovery feasibility — 2026-12-30
+# Tacenda Portable Vault recovery feasibility — 2026-12-30 / 2026-12-31
 
-Status: **PATH A was exercised in an isolated clean profile but is blocked on
-the existing recovery passphrase.** The pinned SDK's default encrypted storage
+## Superseding result — isolated Brave reconstruction succeeded
+
+The earlier passphrase-blocked Chrome probe is superseded by a successful
+identity-based reconstruction in Brave on 2026-12-31. The exact encrypted
+identity backup was imported in a separate Brave profile and the existing
+recovery passphrase was entered in the UI. The recovered Vault displayed
+`0.0097040 USDC`, `10` synchronized notes, the protected owner
+`GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`, and withdrawal
+signer `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`.
+
+The recovery used fresh Brave SPP storage and the configured public Testnet
+RPC; it did not use the original Chrome database or an application-configured
+bootnode. The balance exactly reconciles the previously verified private-only
+settlement: `0.4998040 - 0.4900000 - 0.0001000 = 0.0097040 USDC`.
+
+Physical Brave storage evidence, screenshot, historical transaction links,
+protocol fee/minimum analysis, and remaining evidence boundaries are recorded
+in [`docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
+
+The aggregate recovery is live browser-verified. The expanded ten-row table
+was not captured because the note-evidence disclosure remained collapsed, so
+individual amount/ledger/leaf/spent/pending verification remains explicitly
+pending. This does not block preserving the recovered Vault or preparing a
+non-broadcast spending preflight, but it does block claiming full row-level
+note evidence.
+
+Historical status before the Brave breakthrough: **PATH A was exercised in an
+isolated clean profile but was blocked on the existing recovery passphrase.**
+The pinned SDK's default encrypted storage
 lifecycle is browser-verified in a disposable profile. The original Vault has
 a legacy storage-convention blocker, while the recommended encrypted identity
 backup is present at the exact Downloads path. Encrypted OPFS portability

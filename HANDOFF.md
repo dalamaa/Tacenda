@@ -1,38 +1,61 @@
 # Tacenda handoff
 
-Checkpoint: 2026-12-30
-Branch: `milestone-receive-privately`
+Checkpoint: 2026-12-31
+Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Network and budget: Stellar/Circle Testnets only, $0
 
-## Path A recovery attempt — 2026-12-31
+## Portable Vault reconstruction success — 2026-12-31
 
-The exact recommended encrypted identity backup exists at
-`~/Downloads/tacenda-spp-identities.encrypted (1).json` (1,141 bytes). A
-read-only structural check found version 1, separate funding/payout entries,
-distinct public addresses, and encrypted payload fields; the funding public
-address matches the documented protected identity. No backup contents,
-ciphertext, private key or passphrase was emitted or decrypted.
+Isolated Path A reconstruction succeeded in Brave at `http://localhost:3001`
+using `~/Downloads/tacenda-spp-identities.encrypted (1).json` and the existing
+recovery passphrase. The recovered UI displayed `0.0097040 USDC` and `10`
+synchronized notes. The full protected owner is
+`GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`; the withdrawal
+signer is
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. Both public
+values match the backup/documented identity and recovered Brave metadata, and
+the roles are distinct.
 
-An isolated Path A browser run used a newly allocated `127.0.0.1:3001` Chrome
-profile whose OPFS root was empty. The backup was selected in the recovery UI,
-but the reconstruction control stayed disabled because the existing recovery
-passphrase was not available to the agent. The disposable profile was removed;
-the original Chrome profile and OPFS database were not opened or modified.
+Brave Profile 1's opaque SPP container `File System/005/t/00` was created at
+`07:26:55 -0600` on the recovery date, with the largest payload modified at
+`07:27:03`; no older Profile 1 container was found. This strongly supports
+fresh storage before reconstruction, with the limitation that no pre-run
+filesystem snapshot exists. The recovery used the public Stellar Testnet RPC,
+not the original Chrome database and not an application-configured bootnode.
+Public event evidence begins at ledger `6,492,267` and includes the documented
+Client A/B ledgers `6,492,267` and `6,493,810`.
 
-Read-only public Testnet RPC evidence is positive so far: the endpoint was
-reachable at ledger 6,539,861 and returned 12 deployed-pool events starting at
-ledger 6,492,267. This is not a funded-note reconstruction and does not replace
-the SDK's runtime `bootnodeRequired` result. No `NEXT_PUBLIC_SPP_BOOTNODE_URL`
-is configured. Upstream documents the bootnode as an operator-provided
-historical-event service, so no official public compatible URL can be claimed.
+Exact reconciliation: `0.4998040 - 0.4900000 - 0.0001000 = 0.0097040 USDC`.
+The historical SPP withdrawal, allowance, outbound burn and Base mint hashes
+remain unchanged and are listed in
+[`docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
 
-Protected-identity unlock, exact reconstructed notes, balance, and
-spent/pending reconciliation remain unverified pending passphrase entry in the
-disposable profile. Do not make original Vault unlock a prerequisite or ask
-for another original-profile retry. Move to final product verification and
-submission preparation with this blocker disclosed.
+Screenshot evidence is preserved at
+[`docs/screenshots/portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png).
+It verifies aggregate balance/count/addresses, but the note disclosure was
+collapsed, so the ten individual amount, ledger, leaf, spent and pending rows
+remain the one explicitly open evidence item. Do not claim row-level detail
+until a safe expanded-table capture or redacted runtime export exists.
 
-## Live runtime and OPFS location follow-up — 2026-12-31
+The deployed SPP fee is `0.0001000 USDC`; the deposit minimum is `0.0100000
+USDC`, so the recovered balance must not be deposited. Read-only Horizon checks
+show `9,997.7455151 XLM` for the owner and `9,999.5771998 XLM` for the signer;
+no additional Testnet funding is indicated. A customer-approved
+`0.000001 USDC` input is the smallest UI candidate, but the next action must be
+a non-broadcast SDK `checkTransact`/`estimate` preflight for a real recipient.
+No transaction may be built, signed or submitted without authorization.
+
+Focused verification after recovery: `test:spp-recovery` **4/4**,
+`test:spp-storage` **6/6**, `test:spp` **6/6**. The original Chrome profile
+and Brave recovery storage remain preserved.
+
+## Earlier isolated Path A probe — superseded 2026-12-31
+
+The preceding disposable Chrome probe stopped before reconstruction because no
+passphrase was entered. It is retained as historical context only; the Brave
+success above is the current checkpoint.
+
+## Live runtime and OPFS location follow-up — 2026-12-31 (historical pre-recovery evidence)
 
 The running single `localhost:3001` server serves the rebuilt SPP bundle. The
 normal Vault path requests `existing` / `createNew: false`; the pinned SDK

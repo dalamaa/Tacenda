@@ -90,6 +90,24 @@ Accounting: `.4901000` reviewed source debit = `.4900000` withdrawal/recipient c
 
 Verdict: **LIVE VERIFIED for one historical private-only settlement**. It proves private-only spending and fresh payout signing, but not that specific Client A/B notes funded the withdrawal.
 
+## Recovery evidence — isolated Brave Path A, no new transaction
+
+On 2026-12-31, the encrypted identity backup was imported into a separate
+Brave `localhost:3001` profile. The reconstructed Vault displayed the exact
+post-withdrawal balance `0.0097040 USDC`, `10` synchronized notes, the
+documented protected owner and the separate withdrawal signer. Physical Brave
+storage was newly created for the run; the original Chrome OPFS database was
+not accessed or modified, and no bootnode URL was configured.
+
+The balance reconciles to the historical ledger above:
+`0.4998040 - 0.4900000 - 0.0001000 = 0.0097040 USDC`. The screenshot and
+storage/identity evidence are in
+[`PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
+The screenshot confirms the aggregate count and balance, but the expanded
+ten-row note table was not captured; individual amount/ledger/leaf/spent/
+pending values remain an explicitly open evidence item. This recovery produced
+no transaction hash.
+
 ## Receiving evidence — separate from the four payment demos
 
 The receiving records are genuine historical Testnet evidence, but not a complete integrated two-client-to-private-spend proof. Client A and Client B use independent receiving G identities and the same primary note owner. Client B is explicitly Arbitrum Sepolia.

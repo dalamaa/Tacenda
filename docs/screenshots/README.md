@@ -2,7 +2,15 @@
 
 ## Current inventory
 
-No screenshot image artifacts were present in this checkout at packaging time. The repository search found no `.png`, `.jpg`, `.jpeg`, `.webp` or `.gif` files. No image has been manufactured or copied from an unverified state.
+The isolated Brave reconstruction screenshot is preserved and contains no
+passphrase, seed, ciphertext or note contents:
+
+| Filename | Screen | Evidence |
+| --- | --- | --- |
+| [`portable-vault-brave-recovered-2026-12-31.png`](portable-vault-brave-recovered-2026-12-31.png) | Recovered Vault | `0.0097040 USDC`, `10` synchronized notes, and redacted public identity suffixes visible in Brave at `localhost:3001` |
+
+The remaining submission screenshots are still pending and must be captured
+only from preserved browser state.
 
 The source-level UI has the relevant screens in `frontend/src/app/page.tsx`, `frontend/src/components/SpendPrivatelyTab.tsx`, `frontend/src/components/ReceivePrivatelyTab.tsx` and `frontend/src/components/SppVaultPanel.tsx`. A historical audit mentioned a 1440×900 browser observation, but that image is not a preserved submission artifact and must not be represented as an available screenshot.
 
@@ -35,4 +43,8 @@ Never include seed phrases, private keys, passphrases, encrypted identity blobs,
 
 ## Status at packaging
 
-Required screenshots are **missing**, not “verified.” This manifest is the capture checklist and does not itself constitute visual evidence. The public deployment and historical explorer records remain separate evidence sources.
+The recovered Vault screenshot is **preserved browser evidence**. It does not
+show the expanded note table, so it does not establish the ten individual
+amount/ledger/leaf/spent/pending rows. The other required screenshots remain
+missing, not “verified.” The public deployment and historical explorer records
+remain separate evidence sources.

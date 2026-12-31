@@ -1,48 +1,67 @@
 # Tacenda project status
 
-Checkpoint date: 2026-12-30
-Branch: `milestone-receive-privately`
+Checkpoint date: 2026-12-31
+Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
-## Path A recovery attempt — 2026-12-31
+## Portable Vault reconstruction success — 2026-12-31
 
-Status: **BLOCKED on the existing recovery passphrase; original Vault and
-browser profile preserved**. Read-only metadata inspection confirmed the exact
-recommended artifact exists at
-`~/Downloads/tacenda-spp-identities.encrypted (1).json` (1,141 bytes). Its
-JSON envelope has version 1, separate funding/payout entries, distinct public
-addresses, and encrypted payload fields. A structural check confirmed that the
-funding entry's public address matches the documented protected identity; no
-encrypted value, private key, note, or passphrase was printed or decrypted.
+Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — ORIGINAL
+CHROME PRESERVED — NO NEW TRANSACTION**. The exact encrypted backup at
+`~/Downloads/tacenda-spp-identities.encrypted (1).json` was imported in Brave
+on `http://localhost:3001` with the existing recovery passphrase. The isolated
+Vault displayed `0.0097040 USDC`, `10` synchronized notes, protected owner
+`GBWRLUZ3F5VXKABEGAHEU2FRMGML4ZEKYQDNSJ2X2GGTOO64CNSPXAFX`, and withdrawal
+signer `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. The backup,
+Brave metadata and displayed signer agree; the roles remain distinct.
 
-Path A was exercised in a newly allocated disposable Chrome profile on
-`http://127.0.0.1:3001`. The profile's OPFS root was empty before the backup
-was selected. The exact backup file was attached through the browser file
-input, but reconstruction remained correctly disabled because no recovery
-passphrase was supplied to this agent. No replacement identity was created,
-no original OPFS path was opened or changed, and no transaction was submitted.
-The disposable profile was removed after the probe.
+Brave Profile 1's SPP container `File System/005/t/00` and opaque payloads
+were created at `07:26:55 -0600` on the recovery date, with the largest
+462,848-byte payload modified at `07:27:03`. No older Profile 1 SPP container
+was found. This is strong physical evidence of fresh SPP storage before
+reconstruction, but no before-run filesystem snapshot exists, so it is not
+reported as a mathematically independent before-state proof. The pinned SDK's
+logical database filename remains `spp.encrypted.db`; no original Chrome file
+was read or copied.
 
-Read-only Stellar Testnet RPC verification reached the live endpoint at ledger
-6,539,861 and returned 12 pool event records beginning at ledger 6,492,267
-for the deployed USDC pool. This establishes that the documented historical
-range is presently queryable from the public RPC; it does not replace the
-SDK's `bootnodeRequired` check during an identity-backed reconstruction. The
-repository environment has no configured `NEXT_PUBLIC_SPP_BOOTNODE_URL`, and
-the official SDK documentation describes a bootnode as an operator-provided
-historical-event service, not a public default. Historical availability is
-therefore not the current blocker, but full note reconstruction remains
-unverified until the passphrase is entered in the disposable profile.
+The recovery synchronized successfully using the configured public Stellar
+Testnet RPC, without an application-configured bootnode or the original Chrome
+database. Public RPC evidence returned pool events beginning at ledger
+`6,492,267`, including the documented Client A/B ledgers `6,492,267` and
+`6,493,810`. The exact balance reconciliation is
+`0.4998040 - 0.4900000 - 0.0001000 = 0.0097040 USDC`, matching the previously
+verified private-only settlement. Historical transaction references are
+preserved in [`docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md`](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md).
 
-The required acceptance outputs—protected identity unlock, reconstructed note
-inventory, balance, and spent/pending reconciliation—remain **unverified**.
-Do not request another original-Vault unlock attempt. Final product
-verification and submission preparation should proceed with this limitation
-explicitly disclosed.
+The browser screenshot verifies the aggregate balance, count and public
+addresses: [`portable-vault-brave-recovered-2026-12-31.png`](docs/screenshots/portable-vault-brave-recovered-2026-12-31.png).
+The note-details disclosure was collapsed during capture, so the ten
+individual amount/ledger/leaf/spent/pending rows are not independently
+recorded yet. Do not claim row-level verification until a safe expanded-table
+capture or redacted runtime export is available.
 
-## Live runtime and OPFS location follow-up — 2026-12-31
+The deployed pool fee is `1,000` base units (`0.0001000 USDC`) and its deposit
+minimum is `100,000` base units (`0.0100000 USDC`); the recovered balance is
+below the deposit minimum, so no deposit is proposed. Both recovered accounts
+already have ample Testnet XLM (`9,997.7455151` and `9,999.5771998` read-only),
+so no extra native funding is indicated. The smallest customer-input proof
+candidate is `0.000001 USDC`, but it still requires non-broadcast SDK
+`checkTransact`/`estimate` preflight for an approved recipient. No transaction
+may be built, signed or submitted without customer authorization.
+
+Focused checks after the recovery milestone: `npm run test:spp-recovery`
+**4/4**, `npm run test:spp-storage` **6/6**, and `npm run test:spp` **6/6**.
+
+## Earlier isolated Path A probe — superseded 2026-12-31
+
+The earlier disposable Chrome probe was blocked before reconstruction because
+the passphrase was not entered. That result is historical and is superseded by
+the successful isolated Brave reconstruction above. The original Chrome
+profile was not modified in either run.
+
+## Live runtime and OPFS location follow-up — 2026-12-31 (historical pre-recovery evidence)
 
 Status: **core regression confirmed; safe local guard implemented; original
 Vault remains unavailable**. The running single Next server on `localhost:3001`
