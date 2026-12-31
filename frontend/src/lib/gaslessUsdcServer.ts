@@ -6,6 +6,8 @@ import {
   createWalletClient,
   defineChain,
   encodeFunctionData,
+  hashDomain,
+  hashTypedData,
   http,
   parseEventLogs,
   parseSignature,
@@ -25,6 +27,14 @@ import {
   type GasStationQuote,
   type GasStationReceipt,
 } from "@/lib/gasStation";
+import {
+  GASLESS_EIP712_TYPES,
+  GASLESS_EIP712_DOMAIN_TYPES,
+  GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS,
+  gaslessAuthorizationViemDomain,
+  gaslessAuthorizationViemMessage,
+  recoverGaslessAuthorizationSigner,
+} from "@/lib/gaslessUsdc";
 import { TESTNET_NETWORK_PASSPHRASE } from "@/lib/walletPersistence";
 
 export const GASLESS_ROUTE_ID = "arbitrum-sepolia" as const;
@@ -62,6 +72,13 @@ const USDC_ABI = [
     stateMutability: "view",
     inputs: [],
     outputs: [{ type: "string" }],
+  },
+  {
+    type: "function",
+    name: "DOMAIN_SEPARATOR",
+    stateMutability: "view",
+    inputs: [],
+    outputs: [{ type: "bytes32" }],
   },
   {
     type: "function",
@@ -111,6 +128,7 @@ const USDC_ABI = [
 
 type RequestState =
   | "quoted"
+  | "expired"
   | "collection-submitted"
   | "collection-unknown"
   | "collected"
@@ -135,6 +153,7 @@ export interface GaslessRequestRecord {
   chainId: number;
   domainName: string;
   domainVersion: string;
+  authorizationDigest?: Hex;
   chargeUnits: string;
   refillWei: string;
   nonce: Hex;
@@ -164,6 +183,8 @@ interface StateFile {
   activeRequestId: string | null;
   requests: GaslessRequestRecord[];
 }
+
+type GaslessPublicClient = ReturnType<typeof clients>["publicClient"];
 
 export interface GaslessConfig {
   relayerAddress: Address;
@@ -201,6 +222,52 @@ function signatureHex(value: unknown): Hex {
   return value.toLowerCase() as Hex;
 }
 
+function authorizationInput(request: GaslessRequestRecord) {
+  return {
+    customerAddress: request.customerAddress,
+    collectionAddress: request.collectionAddress,
+    usdcContract: request.usdcContract,
+    chainId: request.chainId,
+    domainName: request.domainName,
+    domainVersion: request.domainVersion,
+    chargeUnits: request.chargeUnits,
+    validAfter: request.validAfter,
+    validBefore: request.validBefore,
+    nonce: request.nonce,
+  } as const;
+}
+
+function authorizationDigest(request: GaslessRequestRecord): Hex {
+  const input = authorizationInput(request);
+  return hashTypedData({
+    domain: gaslessAuthorizationViemDomain(input),
+    types: GASLESS_EIP712_TYPES,
+    primaryType: "ReceiveWithAuthorization",
+    message: gaslessAuthorizationViemMessage(input),
+  });
+}
+
+function normalizedRecoveryV(signature: ReturnType<typeof parseSignature>): number {
+  const yParity = Number(signature.yParity);
+  if (yParity !== 0 && yParity !== 1) fail("The EIP-3009 signature has an invalid recovery value; no collection was submitted.");
+  return yParity + 27;
+}
+
+function localDomainSeparator(request: GaslessRequestRecord): Hex {
+  return hashDomain({
+    domain: gaslessAuthorizationViemDomain(authorizationInput(request)),
+    types: { EIP712Domain: GASLESS_EIP712_DOMAIN_TYPES },
+  });
+}
+
+async function assertUsdcDomain(publicClient: GaslessPublicClient, request: GaslessRequestRecord): Promise<void> {
+  const deployed = await publicClient.readContract({ address: request.usdcContract, abi: USDC_ABI, functionName: "DOMAIN_SEPARATOR" });
+  const local = localDomainSeparator(request);
+  if (deployed.toLowerCase() !== local.toLowerCase()) {
+    fail("The deployed USDC EIP-712 domain changed; no authorization was submitted.");
+  }
+}
+
 function privateKey(value: string | undefined, label: string): Hex {
   if (!/^0x[0-9a-f]{64}$/i.test(value || "")) fail(`${label} is not configured on this server.`);
   return value as Hex;
@@ -231,6 +298,7 @@ function decodeStellarSecretSeed(secret: string): Uint8Array {
     if (bits >= 8) {
       bits -= 8;
       decoded.push((buffer >> bits) & 0xff);
+      buffer &= bits === 0 ? 0 : (1 << bits) - 1;
     }
   }
   if (decoded.length !== 35 || decoded[0] !== 0x90) fail("Gasless Stellar treasury secret has an invalid StrKey version or length.");
@@ -305,6 +373,18 @@ async function updateRequest(request: GaslessRequestRecord, activeRequestId = re
   state.activeRequestId = activeRequestId;
   await writeState(state);
   return request;
+}
+
+async function readChainTimestamp(publicClient: GaslessPublicClient): Promise<number> {
+  return Number((await publicClient.getBlock()).timestamp);
+}
+
+async function expireQuotedRequest(request: GaslessRequestRecord, failure: string): Promise<GaslessRequestRecord> {
+  if (request.state !== "quoted" || request.collectionTxHash) return request;
+  request.state = "expired";
+  request.updatedAt = Date.now();
+  request.failure = failure;
+  return updateRequest(request, null);
 }
 
 async function getRequest(id: string): Promise<GaslessRequestRecord> {
@@ -387,19 +467,28 @@ export async function getGaslessConfig(): Promise<GaslessConfig> {
 
 export async function createGaslessQuote(customerValue: unknown): Promise<GaslessStatusResponse> {
   const customerAddress = address(customerValue, "Customer address");
+  const { publicClient } = clients();
+  const chainNow = await readChainTimestamp(publicClient);
   const state = await readState();
   if (state.activeRequestId) {
     const active = state.requests.find((item) => item.id === state.activeRequestId);
     if (active && active.state !== "settled" && active.state !== "refunded") {
-      fail("One gasless request is already in flight. Reconcile or refund it before creating another.");
+      const unsignedQuoteNeedsFresh = active.state === "quoted"
+        && !active.collectionTxHash
+        && Number(active.validBefore) <= chainNow + GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS;
+      if (unsignedQuoteNeedsFresh) {
+        await expireQuotedRequest(active, "The quote expired or was too close to expiry; no blockchain transaction was submitted.");
+      } else if (active.state === "quoted" && active.customerAddress.toLowerCase() === customerAddress.toLowerCase()) {
+        return { request: active, config: await getGaslessConfig() };
+      } else {
+        fail("One gasless request is already in flight. Reconcile or refund it before creating another.");
+      }
     }
   }
   const config = await getGaslessConfig();
-  const { publicClient } = clients();
   const ethBefore = await publicClient.getBalance({ address: customerAddress });
   if (ethBefore !== 0n) fail("The customer fixture must hold exactly zero ETH before a gasless refill quote.");
   const customerUsdcBefore = await publicClient.readContract({ address: GASLESS_USDC, abi: USDC_ABI, functionName: "balanceOf", args: [customerAddress] });
-  if (customerUsdcBefore < GASLESS_SERVICE_CHARGE_UNITS) fail(`The customer needs at least ${usdcUnits(GASLESS_SERVICE_CHARGE_UNITS)} USDC for the fixed service charge.`);
   const [domainName, domainVersion] = await Promise.all([
     publicClient.readContract({ address: GASLESS_USDC, abi: USDC_ABI, functionName: "name" }),
     publicClient.readContract({ address: GASLESS_USDC, abi: USDC_ABI, functionName: "version" }),
@@ -410,7 +499,7 @@ export async function createGaslessQuote(customerValue: unknown): Promise<Gasles
     amountWei: GASLESS_REFILL_WEI.toString(),
     routeId: GASLESS_ROUTE_ID,
   });
-  const now = Math.floor(Date.now() / 1000);
+  const now = chainNow;
   const request: GaslessRequestRecord = {
     version: 1,
     id: randomRequestId(),
@@ -436,6 +525,8 @@ export async function createGaslessQuote(customerValue: unknown): Promise<Gasles
     customerEthBeforeWei: ethBefore.toString(),
     collectionBalanceBeforeUnits: (await publicClient.readContract({ address: GASLESS_USDC, abi: USDC_ABI, functionName: "balanceOf", args: [config.relayerAddress] })).toString(),
   };
+  request.authorizationDigest = authorizationDigest(request);
+  await assertUsdcDomain(publicClient, request);
   state.requests = [...state.requests, request].slice(-20);
   state.activeRequestId = request.id;
   await writeState(state);
@@ -502,9 +593,36 @@ export async function collectGaslessAuthorization(idValue: unknown, customerValu
     if (reconciled.state === "collected") return { request: reconciled, config: await getGaslessConfig() };
     if (reconciled.state === "collection-unknown") fail(reconciled.failure || "The prior collection outcome is uncertain; do not retry automatically.");
   }
+  const { account, publicClient, walletClient } = clients();
+  await assertUsdcDomain(publicClient, request);
+  const chainNow = await readChainTimestamp(publicClient);
+  if (chainNow < Number(request.validAfter)) fail("The gasless authorization is not active yet; no collection transaction was submitted.");
+  if (chainNow + GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS >= Number(request.validBefore)) {
+    await expireQuotedRequest(request, chainNow >= Number(request.validBefore)
+      ? "The EIP-3009 authorization expired before collection; no collection transaction was submitted."
+      : "The EIP-3009 authorization was too close to expiry for safe collection; no collection transaction was submitted.");
+    fail("The gasless authorization expired or was too close to expiry; create a fresh quote and sign only that request.");
+  }
   const signature = signatureHex(signatureValue);
   const parsed = parseSignature(signature);
-  const { account, publicClient, walletClient } = clients();
+  const normalizedV = normalizedRecoveryV(parsed);
+  const expectedDigest = authorizationDigest(request);
+  if (request.authorizationDigest && request.authorizationDigest.toLowerCase() !== expectedDigest.toLowerCase()) {
+    fail("The reviewed EIP-3009 authorization digest no longer matches the durable quote; no collection was submitted.");
+  }
+  let recoveredSigner: Address;
+  try {
+    recoveredSigner = await recoverGaslessAuthorizationSigner(authorizationInput(request), signature);
+  } catch {
+    request.failure = `The EIP-3009 signature could not be recovered for digest ${expectedDigest}; no collection was submitted.`;
+    await updateRequest(request);
+    fail(request.failure);
+  }
+  if (recoveredSigner.toLowerCase() !== request.customerAddress.toLowerCase()) {
+    request.failure = `The EIP-3009 signature recovered ${recoveredSigner}, not the reviewed customer; no collection was submitted.`;
+    await updateRequest(request);
+    fail(request.failure);
+  }
   const currentBalance = await publicClient.readContract({ address: GASLESS_USDC, abi: USDC_ABI, functionName: "balanceOf", args: [request.customerAddress] });
   if (currentBalance < BigInt(request.chargeUnits)) fail("The customer USDC balance is below the exact reviewed service charge.");
   const data = encodeFunctionData({
@@ -517,12 +635,23 @@ export async function collectGaslessAuthorization(idValue: unknown, customerValu
       BigInt(request.validAfter),
       BigInt(request.validBefore),
       request.nonce,
-      Number(parsed.v),
+      normalizedV,
       parsed.r,
       parsed.s,
     ],
   });
-  await publicClient.call({ account: account.address, to: GASLESS_USDC, data });
+  try {
+    await publicClient.call({ account: account.address, to: GASLESS_USDC, data });
+  } catch (error) {
+    const latestChainNow = await readChainTimestamp(publicClient);
+    if (latestChainNow + GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS >= Number(request.validBefore)) {
+      await expireQuotedRequest(request, latestChainNow >= Number(request.validBefore)
+        ? "The EIP-3009 authorization expired during collection preflight; no collection transaction was submitted."
+        : "The EIP-3009 authorization became too close to expiry during collection preflight; no collection transaction was submitted.");
+      fail("The gasless authorization expired during preflight; create a fresh quote and sign only that request.");
+    }
+    throw error;
+  }
   const gas = await publicClient.estimateGas({ account: account.address, to: GASLESS_USDC, data, value: 0n });
   const gasPrice = await publicClient.getGasPrice();
   const relayerBalance = await publicClient.getBalance({ address: account.address });
@@ -606,6 +735,13 @@ export async function advanceGaslessRequest(idValue: unknown): Promise<GaslessSt
 
 export async function getGaslessStatus(idValue: unknown): Promise<GaslessStatusResponse> {
   let request = await getRequest(String(idValue || ""));
+  if (request.state === "quoted") {
+    const { publicClient } = clients();
+    const chainNow = await readChainTimestamp(publicClient);
+    if (chainNow >= Number(request.validBefore)) {
+      request = await expireQuotedRequest(request, "The quote expired before customer authorization; no blockchain transaction was submitted.");
+    }
+  }
   if (request.state === "collection-submitted" || request.state === "collection-unknown") request = await reconcileCollection(request);
   if (request.state === "delivery-pending" || request.state === "stellar-submitted") request = await reconcileDelivery(request);
   return { request, config: await getGaslessConfig() };

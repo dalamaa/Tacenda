@@ -1,5 +1,8 @@
+import { recoverTypedDataAddress, type Address, type Hex } from "viem";
+
 export type GaslessRequestState =
   | "quoted"
+  | "expired"
   | "collection-submitted"
   | "collection-unknown"
   | "collected"
@@ -21,6 +24,7 @@ export interface GaslessRequestView {
   chainId: number;
   domainName: string;
   domainVersion: string;
+  authorizationDigest?: string;
   chargeUnits: string;
   refillWei: string;
   nonce: `0x${string}`;
@@ -59,6 +63,28 @@ export interface GaslessResponse {
   config: GaslessConfigView;
 }
 
+export const GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS = 30;
+
+export interface GaslessAuthorizationInput {
+  customerAddress: string;
+  collectionAddress: string;
+  usdcContract: string;
+  chainId: number;
+  domainName: string;
+  domainVersion: string;
+  chargeUnits: string;
+  validAfter: string;
+  validBefore: string;
+  nonce: Hex;
+}
+
+export const GASLESS_EIP712_DOMAIN_TYPES = [
+  { name: "name", type: "string" },
+  { name: "version", type: "string" },
+  { name: "chainId", type: "uint256" },
+  { name: "verifyingContract", type: "address" },
+] as const;
+
 export const GASLESS_EIP712_TYPES = {
   ReceiveWithAuthorization: [
     { name: "from", type: "address" },
@@ -69,6 +95,68 @@ export const GASLESS_EIP712_TYPES = {
     { name: "nonce", type: "bytes32" },
   ],
 } as const;
+
+export function gaslessAuthorizationDomain(input: GaslessAuthorizationInput) {
+  return {
+    name: input.domainName,
+    version: input.domainVersion,
+    chainId: input.chainId,
+    verifyingContract: input.usdcContract as Address,
+  } as const;
+}
+
+export function gaslessAuthorizationMessage(input: GaslessAuthorizationInput) {
+  return {
+    from: input.customerAddress as Address,
+    to: input.collectionAddress as Address,
+    value: input.chargeUnits,
+    validAfter: input.validAfter,
+    validBefore: input.validBefore,
+    nonce: input.nonce,
+  } as const;
+}
+
+export function gaslessAuthorizationViemDomain(input: GaslessAuthorizationInput) {
+  return {
+    name: input.domainName,
+    version: input.domainVersion,
+    chainId: BigInt(input.chainId),
+    verifyingContract: input.usdcContract as Address,
+  } as const;
+}
+
+export function gaslessAuthorizationViemMessage(input: GaslessAuthorizationInput) {
+  return {
+    from: input.customerAddress as Address,
+    to: input.collectionAddress as Address,
+    value: BigInt(input.chargeUnits),
+    validAfter: BigInt(input.validAfter),
+    validBefore: BigInt(input.validBefore),
+    nonce: input.nonce,
+  } as const;
+}
+
+export function gaslessAuthorizationTypedData(input: GaslessAuthorizationInput) {
+  return {
+    types: {
+      EIP712Domain: GASLESS_EIP712_DOMAIN_TYPES,
+      ...GASLESS_EIP712_TYPES,
+    },
+    primaryType: "ReceiveWithAuthorization" as const,
+    domain: gaslessAuthorizationDomain(input),
+    message: gaslessAuthorizationMessage(input),
+  } as const;
+}
+
+export async function recoverGaslessAuthorizationSigner(input: GaslessAuthorizationInput, signature: Hex): Promise<Address> {
+  return recoverTypedDataAddress({
+    domain: gaslessAuthorizationViemDomain(input),
+    types: GASLESS_EIP712_TYPES,
+    primaryType: "ReceiveWithAuthorization",
+    message: gaslessAuthorizationViemMessage(input),
+    signature,
+  });
+}
 
 export function formatUsdcUnits(value: string | bigint): string {
   const units = typeof value === "bigint" ? value : BigInt(value);

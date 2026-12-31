@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, ExternalLink, ShieldAlert, WalletCards } from "lucide-react";
-import { GASLESS_EIP712_TYPES, formatUsdcUnits, formatWei18, type GaslessResponse } from "@/lib/gaslessUsdc";
+import { GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS, formatUsdcUnits, formatWei18, gaslessAuthorizationTypedData, recoverGaslessAuthorizationSigner, type GaslessResponse } from "@/lib/gaslessUsdc";
 import { requestEip6963Providers, resolveDiscoveredEvmProvider } from "@/lib/evmWalletDiscovery";
 
 interface GaslessUsdcFlowProps {
@@ -21,7 +21,7 @@ function shortAddress(value: string | undefined): string {
 }
 
 function isTerminal(state: string): boolean {
-  return state === "settled" || state === "refunded";
+  return state === "settled" || state === "refunded" || state === "expired";
 }
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -95,23 +95,22 @@ export function GaslessUsdcFlow({ networkMode, customerAddress, evmProviderKey, 
       if (!selection) throw new Error("The selected EVM wallet is not available. Reconnect the reviewed customer wallet and retry.");
       const chainId = await selection.provider.request({ method: "eth_chainId" });
       if (Number(BigInt(String(chainId))) !== 421614) await selection.provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x66eee" }] });
+      const confirmedChainId = await selection.provider.request({ method: "eth_chainId" });
+      if (Number(BigInt(String(confirmedChainId))) !== 421614) throw new Error("The selected wallet is not on Arbitrum Sepolia; no authorization was submitted.");
       const activeAccounts = await selection.provider.request({ method: "eth_accounts" });
       const active = Array.isArray(activeAccounts) ? String(activeAccounts[0] || "") : "";
       if (active.toLowerCase() !== customerAddress.toLowerCase()) throw new Error("The reviewed customer wallet changed; no authorization was submitted.");
-      const typedData = {
-        types: GASLESS_EIP712_TYPES,
-        primaryType: "ReceiveWithAuthorization",
-        domain: { name: quote.request.domainName, version: quote.request.domainVersion, chainId: 421614, verifyingContract: quote.request.usdcContract },
-        message: {
-          from: quote.request.customerAddress,
-          to: quote.request.collectionAddress,
-          value: quote.request.chargeUnits,
-          validAfter: quote.request.validAfter,
-          validBefore: quote.request.validBefore,
-          nonce: quote.request.nonce,
-        },
-      };
+      const latestBlock = await selection.provider.request({ method: "eth_getBlockByNumber", params: ["latest", false] }) as { timestamp?: string } | null;
+      const chainNow = latestBlock?.timestamp ? Number(BigInt(latestBlock.timestamp)) : NaN;
+      if (!Number.isFinite(chainNow) || chainNow + GASLESS_MIN_AUTHORIZATION_HEADROOM_SECONDS >= Number(quote.request.validBefore)) {
+        setQuote(null);
+        throw new Error("This quote is expired or too close to expiry. Request a fresh quote before signing.");
+      }
+      const typedData = gaslessAuthorizationTypedData(quote.request);
       const signature = await selection.provider.request({ method: "eth_signTypedData_v4", params: [customerAddress, JSON.stringify(typedData)] });
+      if (typeof signature !== "string" || !/^0x[0-9a-f]{130}$/i.test(signature)) throw new Error("The wallet returned an invalid EIP-3009 signature; no collection was submitted.");
+      const recoveredSigner = await recoverGaslessAuthorizationSigner(quote.request, signature.toLowerCase() as `0x${string}`);
+      if (recoveredSigner.toLowerCase() !== customerAddress.toLowerCase()) throw new Error(`The wallet signature recovered ${recoveredSigner}, not the reviewed customer; no collection was submitted.`);
       const collected = await requestJson<GaslessResponse>("/api/gasless/collect", { method: "POST", body: JSON.stringify({ requestId: quote.request.id, customerAddress, signature }) });
       setCurrent(collected);
       setQuote(null);
