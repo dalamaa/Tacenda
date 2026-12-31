@@ -9,16 +9,17 @@ const receiveTest = await readFile(new URL("../src/app/receive-test/page.tsx", i
 
 test("existing Vault unlock opens the SDK database instead of recreating it", () => {
   assert.match(spp, /type SppStorageMode = "existing" \| "fresh" \| "setup"/);
-  assert.match(spp, /createNew: mode === "fresh"/);
+  assert.match(spp, /const createNew = mode === "fresh"/);
+  assert.match(spp, /createNew,\n\s+keyProvider/);
   assert.doesNotMatch(spp, /createNew: !localStorage\.getItem\(SPP_STORAGE_READY_KEY\)/);
   assert.match(vault, /storageMode: "existing"/);
-  assert.match(spp, /openSppStorage\(passphrase, "existing"\)/);
+  assert.match(spp, /openSppStorage\(params\.passphrase, params\.storageMode, params\.entryPoint\)/);
 });
 
 test("fresh reconstruction and clean setup retain an explicit create path", () => {
   assert.match(spp, /openSppRuntime\(\{ \.\.\.params, storageMode: "fresh" \}\)/);
-  assert.match(spp, /openSppStorage\(passphrase, "fresh"\)/);
-  assert.match(spp, /params\.storageMode === "setup"\s*\n\s*\? await openSppStorageForSetup\(params\.passphrase\)/);
+  assert.match(spp, /openSppStorage\(passphrase, "fresh", entryPoint, "setup"\)/);
+  assert.match(spp, /params\.storageMode === "setup"\s*\n\s*\? await openSppStorageForSetup\(params\.passphrase, params\.entryPoint\)/);
   assert.match(spend, /storageMode: "setup"/);
   assert.match(receiveTest, /storageMode: "setup"/);
 });

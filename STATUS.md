@@ -6,6 +6,32 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Live runtime follow-up — 2026-12-31
+
+Status: **corrected server bundle verified; active browser-tab execution still
+needs runtime evidence**. The active lifecycle is serving the post-`b36ae6a`
+bundle on `localhost:3001`; its normal Vault caller passes `storageMode:
+"existing"`, and the bundle contains the new safe storage trace. A repository
+search finds one application `SdkStorage.open` call and one `SdkClient.new`
+call; `Client.new` receives the opened storage, so it cannot silently open a
+second database.
+
+The pinned SDK worker confirms that this exact error means an existing
+`spp.encrypted.db` was paired with `create`, or a missing file was paired with
+`open`. The repeated live error therefore cannot be produced by the corrected
+normal Vault path in the served bundle. The remaining runtime possibilities
+are an already-open browser tab still executing the pre-`b36ae6a` bundle, or a
+different explicitly-created/setup path being invoked; the new trace records
+`createNew`, SDK database id, provider purpose, entry point, and a source call
+site without recording secrets. Browser JavaScript inspection is unavailable
+in the current Chrome session, so no new Vault attempt or storage mutation was
+made to manufacture that evidence.
+
+The focused behavioral test reproduces the pinned SDK mismatch and covers
+existing, fresh, setup, cached-session, and legacy-account separation:
+`npm run test:spp-storage` **4/4**. Existing SPP tests remain green:
+`npm run test:spp` **6/6** and `npm run test:spp-recovery` **4/4**.
+
 ## Existing Vault unlock blocker — 2026-12-31
 
 Status: **ROOT CAUSE CONFIRMED; FIX IMPLEMENTED LOCALLY; original-profile

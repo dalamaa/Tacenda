@@ -4,6 +4,31 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Live runtime follow-up — 2026-12-31
+
+The active `localhost:3001` Next process is serving the corrected
+post-`b36ae6a` SPP bundle. The normal Vault caller explicitly requests
+`storageMode: "existing"`; a repository-wide application search finds only one
+`SdkStorage.open` and one `SdkClient.new`, and the SDK client is constructed
+with the already-open storage. There is no second normal-unlock storage
+initializer in the current implementation.
+
+The pinned worker's guard makes the reported error specific: an existing
+`spp.encrypted.db` received `create`, or a missing file received `open`. Safe
+runtime telemetry now records the requested mode, actual `createNew`, SDK
+database id, provider purpose, entry point and call site while excluding
+passphrases, keys, notes and addresses. The existing Chrome tab could not be
+inspected through JavaScript automation, so no additional unlock attempt was
+made and OPFS was not touched. The leading explanation for a repeated error
+after a server restart is an already-open tab retaining the pre-fix client
+bundle; the telemetry is ready to distinguish that from a setup/fresh caller
+or any unexpected create request.
+
+Focused behavioral coverage: `npm run test:spp-storage` **4/4**;
+`npm run test:spp` **6/6**; `npm run test:spp-recovery` **4/4**. Do not begin
+clean-profile reconstruction until original-profile unlock and synchronization
+are accepted.
+
 ## Existing Vault unlock blocker — 2026-12-31
 
 The reported `Failed to open local database: database create/open purpose does

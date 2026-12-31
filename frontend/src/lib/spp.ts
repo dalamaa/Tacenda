@@ -55,7 +55,9 @@ const SPP_CIRCUITS_URL = `${SPP_PUBLIC_ROOT}/circuits/circuits.json`;
 const SPP_STORAGE_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/storage-worker.js`;
 const SPP_PROVER_WORKER_URL = `${SPP_PUBLIC_ROOT}/workers/prover-worker.js`;
 const SPP_STORAGE_READY_KEY = "tacenda:spp:encrypted-storage:v1";
+const SPP_STORAGE_DIAGNOSTICS_KEY = "__tacendaSppStorageDiagnosticsV1";
 type SppStorageMode = "existing" | "fresh" | "setup";
+type SppStorageEntryPoint = "regular-runtime" | "receiving-runtime";
 
 export interface SppWalletSigner extends WalletSigner { readonly address: string; }
 
@@ -533,24 +535,103 @@ function isMissingSppStorageError(error: unknown): boolean {
   return /file not found|no such file|not found.*spp\.encrypted\.db/i.test(errorMessage(error));
 }
 
-async function openSppStorage(passphrase: string, mode: Exclude<SppStorageMode, "setup">): Promise<SppStorage> {
-  const storage = await SdkStorage.open({
-    workerUrl: SPP_STORAGE_WORKER_URL,
-    createNew: mode === "fresh",
-    keyProvider: () => databaseKey(passphrase),
-  });
-  localStorage.setItem(SPP_STORAGE_READY_KEY, "ready");
-  return storage;
+function safeStorageDiagnosticError(error: unknown): string {
+  return errorMessage(error)
+    .replace(/0x[0-9a-f]{64}/gi, "<redacted-hex>")
+    .replace(/\b[GM][A-Z2-7]{55}\b/g, "<redacted-stellar-address>")
+    .replace(/\b[CW][A-Z2-7]{55}\b/g, "<redacted-stellar-contract>");
 }
 
-async function openSppStorageForSetup(passphrase: string): Promise<SppStorage> {
+function storageDiagnosticStack(): string {
+  return new Error().stack?.split("\n").slice(2, 8).join("\n") || "unavailable";
+}
+
+function recordSppStorageDiagnostic(event: Record<string, unknown>): void {
+  if (typeof window === "undefined") return;
+  const globalWindow = window as unknown as Record<string, unknown>;
+  const current = globalWindow[SPP_STORAGE_DIAGNOSTICS_KEY];
+  const previous = current && typeof current === "object" ? current as { events?: unknown } : null;
+  const events = Array.isArray(previous?.events) ? previous.events.slice(-39) : [];
+  const nextEvent = { at: new Date().toISOString(), ...event };
+  globalWindow[SPP_STORAGE_DIAGNOSTICS_KEY] = { version: 1, events: [...events, nextEvent] };
+  console.info("[Tacenda][SPP] storage diagnostic", nextEvent);
+}
+
+async function openSppStorage(
+  passphrase: string,
+  mode: Exclude<SppStorageMode, "setup">,
+  entryPoint: SppStorageEntryPoint,
+  requestedMode: SppStorageMode = mode,
+): Promise<SppStorage> {
+  const createNew = mode === "fresh";
+  const expectedPurpose = createNew ? "create" : "open";
+  const callSite = storageDiagnosticStack();
+  recordSppStorageDiagnostic({
+    event: "open-request",
+    entryPoint,
+    requestedMode,
+    storageMode: mode,
+    createNew,
+    expectedPurpose,
+    requestedDatabaseId: "spp.encrypted.db",
+    callSite,
+  });
+  try {
+    const storage = await SdkStorage.open({
+      workerUrl: SPP_STORAGE_WORKER_URL,
+      createNew,
+      keyProvider: (databaseId, purpose) => {
+        recordSppStorageDiagnostic({
+          event: "key-provider",
+          entryPoint,
+          requestedMode,
+          storageMode: mode,
+          createNew,
+          expectedPurpose,
+          databaseId,
+          actualPurpose: purpose,
+          purposeMatches: purpose === expectedPurpose,
+          callSite,
+        });
+        return databaseKey(passphrase);
+      },
+    });
+    localStorage.setItem(SPP_STORAGE_READY_KEY, "ready");
+    recordSppStorageDiagnostic({
+      event: "open-success",
+      entryPoint,
+      requestedMode,
+      storageMode: mode,
+      createNew,
+      expectedPurpose,
+      requestedDatabaseId: "spp.encrypted.db",
+      callSite,
+    });
+    return storage;
+  } catch (error) {
+    recordSppStorageDiagnostic({
+      event: "open-failure",
+      entryPoint,
+      requestedMode,
+      storageMode: mode,
+      createNew,
+      expectedPurpose,
+      requestedDatabaseId: "spp.encrypted.db",
+      error: safeStorageDiagnosticError(error),
+      callSite,
+    });
+    throw error;
+  }
+}
+
+async function openSppStorageForSetup(passphrase: string, entryPoint: SppStorageEntryPoint): Promise<SppStorage> {
   try {
     // A stale or missing app marker must never make an existing OPFS database
     // take the SDK's create path. The SDK is the authority on file existence.
-    return await openSppStorage(passphrase, "existing");
+    return await openSppStorage(passphrase, "existing", entryPoint, "setup");
   } catch (error) {
     if (!isMissingSppStorageError(error)) throw error;
-    return openSppStorage(passphrase, "fresh");
+    return openSppStorage(passphrase, "fresh", entryPoint, "setup");
   }
 }
 
@@ -589,28 +670,85 @@ function freeSppHandles(
 async function openSppSession(params: {
   passphrase: string;
   storageMode: SppStorageMode;
+  entryPoint: SppStorageEntryPoint;
   bootnodeUrl?: string;
 }): Promise<SppSession> {
   const lifecycle = globalSppLifecycleState();
+  const requestedCreateNew = params.storageMode === "fresh";
+  recordSppStorageDiagnostic({
+    event: "session-request",
+    entryPoint: params.entryPoint,
+    requestedMode: params.storageMode,
+    createNew: requestedCreateNew,
+    expectedPurpose: requestedCreateNew ? "create" : params.storageMode === "existing" ? "open" : "setup-existing-then-create",
+    requestedDatabaseId: "spp.encrypted.db",
+    callSite: storageDiagnosticStack(),
+  });
   lifecycle.instrumentationStatus = lifecycle.instrumentationStatus === "active" ? "active" : "initializing";
   lifecycle.instrumentationInitializedAt ??= new Date().toISOString();
   lifecycle.synchronizationMode = "controlled-inline";
   publishSppDiagnostics(lifecycle);
   installSppDiagnostics(lifecycle);
   if (params.storageMode === "fresh" && (lifecycle.session || lifecycle.opening || activeSession || sessionOpening)) {
+    recordSppStorageDiagnostic({
+      event: "session-request-blocked",
+      entryPoint: params.entryPoint,
+      requestedMode: params.storageMode,
+      createNew: true,
+      expectedPurpose: "create",
+      reason: "fresh mode requires a clean page-local lifecycle",
+    });
     throw new Error("Fresh SPP storage initialization requires a clean browser profile; an existing SPP session is active.");
   }
   if (lifecycle.session) {
     activeSession = lifecycle.session;
+    recordSppStorageDiagnostic({
+      event: "session-reuse",
+      entryPoint: params.entryPoint,
+      requestedMode: params.storageMode,
+      createNew: requestedCreateNew,
+      expectedPurpose: requestedCreateNew ? "create" : params.storageMode === "existing" ? "open" : "setup-existing-then-create",
+      sessionId: activeSession.id,
+      reason: "global lifecycle session cache",
+    });
     console.info("[Tacenda][SPP] session:reuse", { sessionId: activeSession.id, reason: "module or route lifecycle reuse" });
     return activeSession;
   }
-  if (activeSession) return activeSession;
+  if (activeSession) {
+    recordSppStorageDiagnostic({
+      event: "session-reuse",
+      entryPoint: params.entryPoint,
+      requestedMode: params.storageMode,
+      createNew: requestedCreateNew,
+      expectedPurpose: requestedCreateNew ? "create" : params.storageMode === "existing" ? "open" : "setup-existing-then-create",
+      sessionId: activeSession.id,
+      reason: "module session cache",
+    });
+    return activeSession;
+  }
   if (lifecycle.opening) {
     sessionOpening = lifecycle.opening;
+    recordSppStorageDiagnostic({
+      event: "session-wait",
+      entryPoint: params.entryPoint,
+      requestedMode: params.storageMode,
+      createNew: requestedCreateNew,
+      expectedPurpose: requestedCreateNew ? "create" : params.storageMode === "existing" ? "open" : "setup-existing-then-create",
+      reason: "global lifecycle opening cache",
+    });
     return lifecycle.opening;
   }
-  if (sessionOpening) return sessionOpening;
+  if (sessionOpening) {
+    recordSppStorageDiagnostic({
+      event: "session-wait",
+      entryPoint: params.entryPoint,
+      requestedMode: params.storageMode,
+      createNew: requestedCreateNew,
+      expectedPurpose: requestedCreateNew ? "create" : params.storageMode === "existing" ? "open" : "setup-existing-then-create",
+      reason: "module session opening cache",
+    });
+    return sessionOpening;
+  }
 
   const opening = (async () => {
     recordSppDiagnostic(lifecycle, "session-open-start", {
@@ -627,8 +765,8 @@ async function openSppSession(params: {
           encrypted: true,
         }, undefined, "OPFS encrypted storage open");
         const opened = params.storageMode === "setup"
-          ? await openSppStorageForSetup(params.passphrase)
-          : await openSppStorage(params.passphrase, params.storageMode);
+          ? await openSppStorageForSetup(params.passphrase, params.entryPoint)
+          : await openSppStorage(params.passphrase, params.storageMode, params.entryPoint);
         recordSppDiagnostic(lifecycle, "storage-open-complete", {
           workerUrl: SPP_STORAGE_WORKER_URL,
           encrypted: true,
@@ -746,7 +884,7 @@ async function openSppRuntimeInternal(params: {
   ) {
     return activeRuntime;
   }
-  const session = await openSppSession(params);
+  const session = await openSppSession({ ...params, entryPoint: "regular-runtime" });
   const { client, storage } = session;
   let cleanupFundingAccount: Account | null = null;
   let cleanupWithdrawalAccount: Account | null = null;
@@ -858,7 +996,7 @@ async function openSppReceivingRuntimeInternal(params: {
     activeReceivingRuntime.receivingAddress === params.receivingIdentity.address &&
     activeReceivingRuntime.poolContract === poolContract
   ) return activeReceivingRuntime;
-  const session = await openSppSession(params);
+  const session = await openSppSession({ ...params, entryPoint: "receiving-runtime" });
   const { client, storage } = session;
   let cleanupOwnerAccount: Account | null = null;
   let cleanupAccount: Account | null = null;
