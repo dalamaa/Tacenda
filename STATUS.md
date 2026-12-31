@@ -49,15 +49,41 @@ submitted a transaction or changed wallet/storage state. `npm run build`,
 TypeScript checking and `git diff --check` also pass; the build retains only
 the existing Freighter deprecation warning.
 
-The mobile milestone is closed. The consolidated final acceptance queue is now
-documented in [`HANDOFF.md`](HANDOFF.md): one historical P1 private payment,
-one Standard payment and one private-only spend qualify toward the three-run
-target; the historical P2 chain graph does not qualify because its exact
-fragmented spending cap failed; Ethereum Sepolia and complete independent
-Receive checkout have zero qualifying executions. No new transaction has been
-started for this queue. The next action is explicit per-transaction
-authorization after read-only preflight, followed by immediate on-chain
-reconciliation and submission editorial review.
+The mobile milestone is closed. The acceptance matrix is now capability-based:
+P1 single-source, P2 fragmented and the `.490000` private-only settlement are
+three completed Pay Privately journeys; P2 is excluded only from the corrected
+fragmented-spending-cap category because Base exceeded its reviewed five-percent
+ceiling by two raw units. Receive Privately has zero complete checkout-to-Vault
+executions; Client A/B are deposit graphs only. Ethereum Sepolia has zero live
+customer executions and requires one live route-coverage journey, not three
+Ethereum payments. Portable Vault recovery and recovered spending remain
+accepted and have no three-run quota.
+
+Gas Station evidence is reconciled separately: `c68dc09` is a complete
+Arbitrum XLM-refill plus Standard-payment workflow, `0c156a6` is a complete BNB
+XLM-refill plus native-transfer workflow, and `d5129b5` is one limited USDC-
+funded refill plus Standard-payment workflow. `3ccffed` and `375d799` are
+contract-level proofs, not customer workflows. The intended release keeps the
+BNB native Gas Station route executable while BNB stablecoin Pay/Receive remains
+unsupported; unrelated dirty research artifacts do not invalidate the accepted
+BNB customer result.
+
+Read-only preflight found the candidate EVM wallet funded on Ethereum Sepolia,
+Base Sepolia and Arbitrum Sepolia, Circle contracts present on all three, zero
+Ethereum/Base TokenMessenger allowance and a small existing Arbitrum allowance,
+live Circle Fast quotes of 1 bps / 1.3 bps / 1.3 bps respectively, and a
+healthy Soroban Testnet. The customer Stellar funding account exists with
+`9,997.6096287 XLM`; private SPP note availability and identity unlock remain
+browser-local and must be checked in the existing profile before Vault-dependent
+authorization. The no-broadcast Gas Station envelope reached the signing
+boundary at `4,655,039` stroops with `broadcast:false`.
+
+The smallest practical core sequence is three corrected fragmented payments,
+with the first using Ethereum + Base to establish live Ethereum coverage, and
+three independent Receive checkouts using fresh Base, Arbitrum and Ethereum
+requests. Exact amounts, recipient addresses, source caps and fees must be
+recomputed immediately before each prompt. No new transaction has been started;
+each step remains gated by explicit authorization and immediate reconciliation.
 
 ## Portable Vault withdrawal acceptance verified — 2026-12-31
 

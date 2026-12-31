@@ -2,11 +2,41 @@
 
 Audit method: source inspection and read-only evidence only. No wallet authorization, transaction, deployment or balance change was performed.
 
-## Verdict
+## Current verdict — 2026-12-31
 
-**Overall: PARTIAL.** Tacenda estimates some required gas and explicitly checks the destination relayer’s native balance, but the current customer-paid path does not perform one aggregate native-gas sufficiency check for every required transaction before the first irreversible payment step. Stellar fee/reserve sufficiency is also read or delegated in places, but not enforced as a complete preflight for the whole route.
+**EVM customer-gas preflight: PASS locally and read-only-live-probed. Stellar classic-reserve discovery: PASS; Stellar operation readiness: PARTIAL. Browser verification: PENDING.**
 
-This is a safety/documentation finding, not a claim that the historical transactions failed for gas. Historical records show some gas was sufficient at the time of execution. The issue is that the current implementation does not guarantee an early, route-wide answer for a future customer.
+Tacenda now has a read-only, reviewed-plan-bound EVM gas gate for the configured Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid legs. It aggregates the exact approval, CCTP burn and Standard merchant-transfer legs, applies the 20% reserve buffer, fails closed on unknown RPC reads, excludes blocked EVM sources before allocation, and rechecks before authorization and execution.
+
+Base adds the OP Stack `GasPriceOracle.getL1Fee(bytes)` result to each leg. Arbitrum uses the documented `eth_estimateGas × gasPrice` result without adding a second L1 fee, because Nitro's estimate includes the L1 posting component. See the [Arbitrum gas estimation documentation](https://docs.arbitrum.io/build-decentralized-apps/how-to-estimate-gas) and [Base L1 fee documentation](https://docs.base.org/learn/blockchain/estimating-gas).
+
+The Stellar side remains explicit rather than overstated: the portfolio now reads Horizon account balance, base reserve and subentry sponsorship metadata to show classic XLM available above reserve. It does not yet compute a complete Soroban resource-fee, USDC trustline/future-trustline, SPP deposit/withdrawal, fresh payout setup or outbound-CCTP quote for every remaining private route leg.
+
+### Current implementation evidence
+
+- `frontend/src/app/api/portfolio/route.ts` returns Ethereum/Base/Arbitrum ETH balances with explicit `available`/`unknown` statuses; ETH is not counted as USDC.
+- The same portfolio route reads Stellar Horizon classic reserve metadata. The verified payer account showed `9,997.7455151 XLM` total, one subentry, `1.5000000 XLM` classic reserve and `9,996.2455151 XLM` above reserve at Horizon account ledger `6476253`; the related Soroban latest ledger was `6507567`.
+- `frontend/src/lib/gasPreflight.ts` estimates each exact leg, aggregates by chain, includes Base L1 data fees, and applies a `12000` bps reserve buffer.
+- `filterGasEligibleSources` removes `insufficient` and `unknown` EVM chains before allocation. It never increases the requested amount or silently deducts principal.
+- Review blocks non-ready gas status; execution rechecks immediately before wallet submission; runtime paths repeat the check before customer-paid EVM submissions.
+- `npm run test:gas-preflight` is **6/6** and `npm run test:dust` is **9/9**. Focused Pay, confidential, CCTP, receipt, SPP, receive, wallet-connection and smart-account suites, TypeScript, `git diff --check` and the guarded production build pass. The preserved staged external-wallet test still contains an older UI-string assertion and was not changed for this checkpoint.
+- No browser session was inspected, no sponsor secret was read, and no transaction was authorized or submitted. The bounded live probe read Base block `78198113` and Arbitrum block `342218528`; Base's current zero allowance made its burn-only estimate revert, while its approval estimate and Base L1 fee were read successfully. Arbitrum's current `0.617914 USDC` allowance covered the reviewed `0.582086 USDC` burn estimate.
+
+### Bounded Stellar sponsorship feasibility
+
+The answer is **technically feasible for a narrow G-account path, but not a drop-in extension of the current SPP adapter**. Stellar fee bumps can let a sponsor pay the inclusion fee for a customer-signed inner transaction, while Soroban resource fees and limits still need to be simulated and signed in the inner transaction. See the official [fee-bump transaction guide](https://developers.stellar.org/docs/build/guides/transactions/fee-bump-transactions) and [fees/resource limits guide](https://developers.stellar.org/docs/learn/fundamentals/fees-resource-limits-metering).
+
+Tacenda's SPP `WalletSigner` currently exposes `signTransaction`, `signAuthEntry` and `signMessage`; it does not return a prepared inner transaction to a sponsor service or accept a fee-bumped envelope. The existing smart-account relayer is a separate allowlisted host-function path and requires `STELLAR_SPONSOR_SECRET`; it does not sponsor arbitrary SPP G-account calls.
+
+The minimal future boundary is an opt-in `sponsoredSubmit` adapter that receives a prepared/simulated inner XDR plus customer signatures/auth entries, validates the supported SPP target/method, builds and signs a fee bump with a Testnet sponsor key, submits it, and returns inner/sponsor evidence. It must preserve the inner source sequence/resource fee, never receive customer private keys or principal authority, and be tested for target allowlisting, sponsor insufficiency, fee correctness, duplicate recovery and hash reconciliation. This is a proposal only; it was not implemented or exercised.
+
+CAP-0033 is a separate, bounded feasibility result: Stellar sponsored reserves can cover a new G-account's two base reserves and subentries such as a USDC trustline by sandwiching the account-creation or `CHANGE_TRUST` operation between Begin/End Sponsoring Future Reserves. That does not pay transaction fees, Soroban resource fees or SPP pool fees. A future independent-receiving flow can therefore sponsor account/trustline reserves independently of SPP fee sponsorship, but it still needs a fee-bump/resource-fee design and exact sponsor balance checks. See the official [sponsored-reserves guide](https://developers.stellar.org/docs/build/guides/transactions/sponsored-reserves) and [Lumens/minimum-balance guide](https://developers.stellar.org/docs/learn/fundamentals/lumens).
+
+The remaining sections below preserve the original frozen pre-implementation audit for historical comparison.
+
+## Frozen pre-implementation findings (superseded)
+
+This historical finding is retained for comparison and is not the current implementation verdict. It was not a claim that historical transactions failed for gas.
 
 ## Source evidence by stage
 
@@ -46,4 +76,4 @@ Estimated scope: approximately 0.5–1 engineering day for the narrow supported 
 
 ## Submission disclosure
 
-For judging, describe gas handling as: “Tacenda estimates and simulates several transaction stages, explicitly checks the application destination relayer, and preserves recoverable state; a complete customer native-gas preflight across every multi-stage route remains a known limitation.” Do not say that every route checks gas sufficiency before payment begins.
+For judging, describe gas handling as: “Tacenda has a locally tested, read-only EVM gas preflight for the configured Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid legs, including Base L1 data fees and fail-closed planner integration. Stellar XLM/resource-fee preflight and generic SPP fee sponsorship remain unverified/partial.” Do not claim universal route-wide gas sufficiency, live browser verification or generic Stellar sponsorship.

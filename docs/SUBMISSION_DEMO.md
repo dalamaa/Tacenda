@@ -10,7 +10,7 @@ Use these exact screens and timing. The explorer links are historical evidence; 
 | --- | --- | --- |
 | 0:00–0:25 | Pay workspace | Show Pay / Receive / Vault. Say the two customer problems: fragmented balances and unnecessary public financial exposure. Point out that Standard is public and Private settles through Stellar. |
 | 0:25–0:55 | Pay review | Show the fragmented funding review with Base Sepolia and Arbitrum Sepolia source rows, exact gross debit, fees, destination and payout identity. Do not submit. State that the `.500000` execution is historical and the final recipient was reused. |
-| 0:55–1:20 | Private progress / receipt evidence | Open the preserved receipt or evidence ledger and trace the SPP deposit, withdrawal, outbound burn, Circle attestation and Base mint. State that the receipt is verified, while three-run repeatability is not. |
+| 0:55–1:20 | Private progress / receipt evidence | Open the preserved receipt or evidence ledger and trace the SPP deposit, withdrawal, outbound burn, Circle attestation and Base mint. State that Pay Privately has three completed historical variant journeys, while corrected-cap and Receive repeatability remain open. |
 | 1:20–1:45 | Receive walkthrough | Show Client A and Client B's independent receiving G records. State that this is a controlled Testnet harness, not a live invoice preview, and that exact note lineage to the later spend is unproven. |
 | 1:45–2:10 | Vault | Show only the private balance/note-count state after unlocking the preserved origin. Then show the private-only `.490000` evidence path and fresh payout signer. Never show the passphrase, seed, ciphertext or raw note opening. |
 | 2:10–2:30 | Architecture / limitations | Show the role-separation diagram. Close with why Stellar matters: it supplies the confidential pool and note state; CCTP alone would leave a public bridge/payment path. State Testnet, experimental SDK, partial gas preflight and correlation limitations. |
@@ -48,7 +48,7 @@ Use the linked evidence; do not submit another transaction merely to reproduce i
 
 Narration:
 
-> The first complete private route starts from Arbitrum Sepolia, crosses Circle CCTP into Stellar, deposits into the upstream Stellar Private Payments pool, withdraws to a fresh payout identity and returns through Stellar CCTP to Base. The merchant received exactly `.130000 USDC`. This proves one historical execution, not three-run reliability.
+> The first complete private route starts from Arbitrum Sepolia, crosses Circle CCTP into Stellar, deposits into the upstream Stellar Private Payments pool, withdraws to a fresh payout identity and returns through Stellar CCTP to Base. The merchant received exactly `.130000 USDC`. This is one of three completed Pay Privately variants; the corrected fragmented-cap category remains separately open.
 
 Show the chain in this order:
 
@@ -145,11 +145,11 @@ Tacenda composes Circle CCTP transport with Stellar Private Payments and confide
 
 ### Market fit
 
-People can hold enough money and still struggle to pay because value is split across chains. They can also expose unnecessary financial history when a payment is made on a public ledger. Tacenda targets ordinary crypto payment use—paying a merchant, receiving money, or spending received private value—without requiring the merchant to create a Tacenda account. The current submission is Testnet-only and limited to Base Sepolia, Arbitrum Sepolia and Stellar Testnet.
+People can hold enough money and still struggle to pay because value is split across chains. They can also expose unnecessary financial history when a payment is made on a public ledger. Tacenda targets ordinary crypto payment use—paying a merchant, receiving money, or spending received private value—without requiring the merchant to create a Tacenda account. The current submission is Testnet-only; the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia, while the native Gas Station also has an accepted BNB Testnet route.
 
 ### Technical honesty
 
-The submission includes independently linked historical transactions and automated-test evidence, but does not claim universal anonymity, production readiness, complete unlinkability, seed-phrase-only recovery, current three-run repeatability or a fully proven receiving-to-spend journey. The P2 recipient reuse, historical strict-cap fail, partial gas preflight, browser-local recovery and experimental SDK limitations are disclosed.
+The submission includes independently linked historical transactions and automated-test evidence, but does not claim universal anonymity, production readiness, complete unlinkability, seed-phrase-only recovery, three-run completion for corrected fragmented or Receive Privately, or a fully proven receiving-to-spend journey. Pay Privately has three completed historical variant journeys. The P2 recipient reuse, historical strict-cap fail, partial gas preflight, browser-local recovery and experimental SDK limitations are disclosed.
 
 ### One-sentence product description
 
@@ -161,7 +161,7 @@ Tacenda helps consumers, freelancers, remote workers and independent businesses 
 
 ### Full product description
 
-Tacenda is an everyday crypto payment application, not merely a bridge, wallet or privacy pool. It addresses two customer frustrations: having enough money but struggling to spend it because balances are fragmented across blockchains, and exposing more financial information than necessary when paying or receiving on public ledgers. A connected wallet can discover supported Base Sepolia and Arbitrum Sepolia USDC, allocate exact source fragments and choose a Standard public payment or a Private payment. The Private route uses Circle CCTP for transport, Stellar Private Payments and confidential state for settlement, and a fresh app-managed payout identity for the public exit. Receive and Vault cover independent receiving identities and spending existing private holdings. Tacenda reduces a direct funding-to-payout edge; it does not claim anonymity or universal unlinkability.
+Tacenda is an everyday crypto payment application, not merely a bridge, wallet or privacy pool. It addresses two customer frustrations: having enough money but struggling to spend it because balances are fragmented across blockchains, and exposing more financial information than necessary when paying or receiving on public ledgers. A connected wallet can discover supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC, allocate exact source fragments and choose a Standard public payment or a Private payment. The Private route uses Circle CCTP for transport, Stellar Private Payments and confidential state for settlement, and a fresh app-managed payout identity for the public exit. Receive and Vault cover independent receiving identities and spending existing private holdings. Tacenda reduces a direct funding-to-payout edge; it does not claim anonymity or universal unlinkability.
 
 ### Stellar technology usage
 
@@ -169,7 +169,7 @@ Tacenda uses Stellar Testnet as the central confidential settlement layer. Circl
 
 ### Working product evidence
 
-The repository contains independently reconciled historical Testnet evidence for a `.130000` private payment, a `.500000` Base-plus-Arbitrum fragmented private payment, a `1.000000` Standard payment, a `.490000` private-only withdrawal and separate Client A/B receiving deposits. The transaction ledger links source debits, Circle fees, Stellar operations, destination credits, contracts, hashes, explorers and implementation commits. Targeted route, accounting, smart-account and external-wallet tests pass at the documented checkpoint. Current browser screenshots, three-run repeatability and a complete receiving-to-spend lineage remain unverified.
+The repository contains independently reconciled historical Testnet evidence for a `.130000` private payment, a `.500000` Base-plus-Arbitrum fragmented private payment, a `1.000000` Standard payment, a `.490000` private-only withdrawal, separate Client A/B receiving deposits and Gas Station customer workflows. The transaction ledger links source debits, Circle fees, Stellar operations, destination credits, contracts, hashes, explorers and implementation commits. Targeted route, accounting, smart-account and external-wallet tests pass at the documented checkpoint. Current browser screenshots, corrected-fragmented repeatability, complete Receive checkout repeatability and a complete receiving-to-spend lineage remain unverified.
 
 ### Code quality
 
@@ -177,4 +177,4 @@ Tacenda uses pinned upstream versions, integer raw-unit accounting, fail-closed 
 
 ### Current limitations
 
-Tacenda is Testnet-only and currently supports Base Sepolia and Arbitrum Sepolia USDC through Stellar Testnet. The invoice preview is unavailable, the receiving walkthrough is a controlled harness, the `.500000` historical recipient was reused from the Standard route, the historical strict five-percent cap failed by two raw units, gas awareness is incomplete, and browser-local encrypted identity recovery is not cross-device recovery. Public addresses, amounts, timing, CCTP burn/mint and pool activity remain correlation risks. No complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery or three-run repeatability claim is made.
+Tacenda is Testnet-only and the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia through Stellar Testnet. The invoice preview is unavailable, the receiving walkthrough is a controlled harness, the `.500000` historical recipient was reused from the Standard route, the historical strict five-percent cap failed by two raw units, BNB stablecoin Pay/Receive is unsupported, gas awareness is incomplete, and browser-local encrypted identity recovery is not cross-device recovery. Public addresses, amounts, timing, CCTP burn/mint and pool activity remain correlation risks. No complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery or three-run completion claim for the open categories is made.

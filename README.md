@@ -19,7 +19,7 @@ Tacenda presents three current customer actions:
 - **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, share an unsigned public `/receive-checkout` link with a payer, verify the payer’s source burn and complete the delegated SPP deposit. The current evidence covers two independent deposit graphs; end-to-end checkout acceptance remains an open final gate. `/receive-test` remains a controlled evidence harness.
 - **Vault:** inspect, withdraw and spend existing private holdings from browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. A separate Brave reconstruction verified the protected identity, `0.0097040 USDC` balance and `10` synchronized notes from the encrypted backup; the original Chrome profile remains preserved, with aggregate, expanded-note, preflight and withdrawal screenshots linked in the [screenshot manifest](docs/screenshots/README.md).
 
-The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live evidence currently covers Base and Arbitrum; Ethereum Sepolia is implemented locally but remains live-unverified. The separate Standard route is intentionally public and does not use SPP or the Vault.
+The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live evidence currently covers Base and Arbitrum; Ethereum Sepolia is implemented locally but remains live-unverified. A separate native Gas Station route is executable on Arbitrum Sepolia and BNB Chain Testnet; BNB stablecoin Pay/Receive is not enabled. The separate Standard route is intentionally public and does not use SPP or the Vault.
 
 ## Why Stellar?
 
@@ -74,6 +74,10 @@ The following are historical Testnet records. They prove the listed executions, 
 
 Important corrections remain part of the evidence. The historical `.500000` execution exceeded its exact Base five-percent ceiling by two raw units. Later integer-accounting tests do not rewrite that transaction. The historical final merchant was the same address used by the Standard payment. The Client A/B deposits and `.490000` private-only spend are successful separately, but exact receiving-note lineage into that spend is not proven.
 
+The acceptance counters are capability-based: P1, P2 and private-only are three completed Pay Privately journeys; P2 is not a corrected fragmented-cap pass. Receive Privately has zero complete checkout-to-Vault journeys, corrected fragmented payments have zero qualifying runs, and Ethereum Sepolia needs one live coverage execution rather than three Ethereum payments. The full counters and remaining sequence are in the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) and [handoff](HANDOFF.md).
+
+Gas Station evidence is separated by proof type. `c68dc09` is a complete Arbitrum customer refill followed by Standard payment, `0c156a6` is a complete BNB customer refill followed by a native transfer, and `d5129b5` is one limited USDC-funded refill followed by Standard payment. `3ccffed` and `375d799` are contract-level proofs, not customer workflows.
+
 ## Current evidence and setup
 
 Start with the [submission evidence audit](docs/SUBMISSION_EVIDENCE_AUDIT.md), then use the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md), [architecture and privacy boundary](docs/SUBMISSION_ARCHITECTURE.md), [demo script](docs/SUBMISSION_DEMO.md), [rubric scoring](docs/SUBMISSION_RUBRIC.md) and [gas audit](docs/SUBMISSION_GAS_AUDIT.md).
@@ -105,6 +109,7 @@ Inspect the linked explorers and Circle Iris records in the transaction ledger. 
 Current limitations:
 
 - Testnet only; executable external routes are Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC. Ethereum Sepolia is implemented locally but has no live customer execution in this checkpoint.
+- The separate BNB native Gas Station route is executable and historically customer-verified; BNB stablecoin Pay/Receive remains unsupported.
 - The SPP browser SDK and confidential-token SDK are experimental and require clean-console browser verification.
 - The old invoice preview has been removed from the primary Receive surface; the new shareable request is unsigned and requires trusted-channel verification. `/receive-test` is a controlled Testnet harness and live customer receiving remains pending browser acceptance.
 - Current Vercel browser, wallet-extension, OPFS and private Vault synchronization remain unverified.
@@ -114,25 +119,25 @@ Current limitations:
 - EVM gas awareness is implemented locally for the supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid approval, burn and Standard merchant-transfer legs, including Base L1 data fees and fail-closed planner integration. Portfolio discovery also reports classic Stellar XLM above the account reserve, but Soroban resource fees, USDC trustline/future-trustline requirements, SPP fees, generic sponsorship and browser payment verification remain partial or pending.
 - Selective disclosure and genuine invoice support are not implemented current capabilities.
 
-Future improvements are not submission claims: complete Stellar XLM/resource-fee awareness, Stellar-sponsored receiving identities and fee-bumped private settlement, XLM-funded cross-chain gas refuelling, additional networks/assets, portable encrypted recovery, verified selective disclosure and genuine invoice support.
+Future improvements are not submission claims: complete Stellar XLM/resource-fee awareness, Stellar-sponsored receiving identities and fee-bumped private settlement, additional Gas Station repeatability, additional networks/assets, portable encrypted recovery, verified selective disclosure and genuine invoice support.
 
 The isolated LayerZero gas-station PoC now contains a state-aware read-only
 preflight under [`poc/layerzero-gas-station`](poc/layerzero-gas-station). It
 binds fresh quotes to the exact recipient/amount/route/simulation, accounts for
 resource and inclusion fees, detects restoration/TTL signals, checks XLM above
 reserve and fails closed when the current RPC does not expose enough TTL/rent
-data. The custom Stellar and Arbitrum OApps are now deployed and configured on
-Testnet, and one custom message reached Arbitrum Sepolia. The receiver executed
-once, but the Executor credited the native-drop recipient twice, so exact-once
-exact-amount delivery remains an integration blocker. See the
+data. That document describes a separate historical `nativeDrop` experiment,
+not the current accepted value-forwarding Gas Station route. Its custom Stellar
+and Arbitrum OApps reached Testnet, but the Executor credited the native-drop
+recipient twice, so that experimental path remains an exact-once blocker. See the
 [deployment evidence](poc/layerzero-gas-station/evidence/custom-oapp-deployment-2026-12-29.md).
 
 The official rubric categories are Working product, Innovation, Market fit and Code quality. This README links the evidence needed to evaluate each category; internal scoring remains in the supporting rubric document and is not presented as a product claim.
 
 ## Frozen checkpoint
 
-- Commit: `2a7727bc46e60218a0812f6f73bc924e9c41406f`
-- Branch: `milestone-receive-privately`
+- Mobile/claims checkpoint: `3b482b4`
+- Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 - Public deployment: [Vercel deployment](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ)
 - Network and budget: Stellar Testnet and approved EVM Testnets; $0 budget
 

@@ -1,7 +1,7 @@
 # Tacenda submission evidence audit
 
-Audit date: 2026-12-29
-Scope: frozen application checkpoint, repository evidence, historical Testnet transactions and read-only public verification
+Audit date: 2026-12-31
+Scope: final local acceptance checkpoint, repository evidence, historical Testnet transactions and read-only public verification
 Network policy: Testnet only; no transaction, deployment, dependency, browser-storage or application change was performed by this audit
 
 This package is the factual record for the submission. It separates a successful historical transaction from proof that the current public deployment has been exercised in a real browser. A capability is not described as fully working merely because source code and tests exist.
@@ -20,13 +20,13 @@ Detailed supporting records:
 
 | Item | Verified value | Evidence / consequence |
 | --- | --- | --- |
-| Current branch | `milestone-receive-privately` | Read from the local repository. |
-| Current commit | `2a7727bc46e60218a0812f6f73bc924e9c41406f` | `Verify final private settlement and refine payment UX`; this is the documentation baseline for the audit. |
-| GitHub `main` | `2a7727bc46e60218a0812f6f73bc924e9c41406f` | [GitHub commit](https://github.com/dalamaa/Tacenda/commit/2a7727bc46e60218a0812f6f73bc924e9c41406f); local `origin/main` agrees. |
-| Remote feature branch | Same SHA | `origin/milestone-receive-privately` agrees with `HEAD`. |
-| Vercel deployment | Success for the current SHA | GitHub deployment status target: [Vercel deployment](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ). Direct Vercel API detail was not independently available. |
+| Current branch | `checkpoint/bnb-customer-acceptance-2026-12-30` | Read from the local repository. No remote update or deployment was performed in this acceptance phase. |
+| Current commit | `3b482b4` plus the pending local acceptance-document edits | The mobile/claims checkpoint is committed locally; the corrected acceptance matrix and preflight plan are the next local documentation commit. |
+| GitHub `main` | Not used as current acceptance evidence | Remote state is not a substitute for this local checkpoint and was not changed. |
+| Remote feature branch | Not evaluated as current release evidence | No push was performed. |
+| Vercel deployment | Historical public availability only | Public HTTP availability does not prove the current local acceptance matrix, wallet session, browser storage or live transaction execution. |
 | Public application | HTTP reachable | [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/) and [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) returned HTTP 200 HTML. This is availability evidence, not live browser or wallet-flow verification. |
-| Working tree | Dirty, with staged experiment and documentation changes under review | The staged contract/payment-intent experiment and related test edits are preserved. README, status, handoff, testing and `docs/` submission-package changes are documentation work under review and are excluded from the verified application baseline until explicitly committed. |
+| Working tree | Dirty, with unrelated source/research edits and final acceptance documentation under review | Existing contract/payment-intent, route, test and research edits are preserved. The final acceptance-document edits are being reviewed locally and will be committed without staging unrelated work. |
 | Existing tags | `milestone-7b-standard-payments-verified` → `e60e8bca4d90762df82cfeaab8bc0669acb4d3d1`; `pay-privately-fragmented-checkpoint-2026-12-27` → `7b2c27215e3d72d9afe78b419920deca63f20935`; `pay-privately-strict-allocation-final-2026-12-27` → `55e4f30b6a120ba7ca53dfd046da33a9c94b3534` | These tags preserve earlier implementation/evidence boundaries. |
 
 ### Checkpoint discrepancies
@@ -50,23 +50,43 @@ The verified route boundary is deliberately narrow:
 
 | Route | Current boundary |
 | --- | --- |
-| Private funding | One connected EVM wallet, with genuine native USDC balances on Base Sepolia and/or Arbitrum Sepolia, allocated through Circle CCTP into Stellar Testnet and then the pinned Stellar Private Payments USDC pool. |
-| Private settlement | SPP private withdrawal to a fresh app-managed payout G address, followed by Stellar CCTP and a Base/Arbitrum destination mint. |
+| Private funding | One connected EVM wallet, with genuine native USDC balances on Ethereum Sepolia, Base Sepolia and/or Arbitrum Sepolia, allocated through Circle CCTP into Stellar Testnet and then the pinned Stellar Private Payments USDC pool. |
+| Private settlement | SPP private withdrawal to a fresh app-managed payout G address, followed by Stellar CCTP and an Ethereum/Base/Arbitrum destination mint where that route is live. |
 | Standard settlement | Separate non-private route. CCTP consolidates off-destination source value into the connected wallet, then one exact USDC transfer pays the merchant. No SPP or Vault. |
 | Receiving | Controlled Testnet walkthrough: CCTP arrives at an independent receiving G, and the delegated SPP deposit binds the primary note owner while the receiving G signs the public deposit. |
 | Stellar asset | Testnet classic `USDC` issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, Circle USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, and confidential token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`. |
-| Unsupported | Solana, BNB, Tron, generic USDT routes and mainnet. Solana is research-only until a concrete tested route exists. |
+| Unsupported | BNB stablecoin Pay/Receive, Solana, Tron, generic USDT routes and mainnet. BNB native Gas Station is a separate executable route with historical customer acceptance; Solana remains research-only until a concrete tested route exists. |
 
 ## 3. Capability verdict summary
 
 The complete matrix is in [SUBMISSION_CAPABILITY_MATRIX.md](SUBMISSION_CAPABILITY_MATRIX.md). The most important verdicts are:
 
+### Major acceptance counters
+
+These counters use customer journeys rather than component transactions. The
+three-run target applies to major capabilities; single-source, fragmented and
+private-only payments are variants of Pay Privately.
+
+| Major capability | Verified | Target | Remaining | Interpretation |
+| --- | ---: | ---: | ---: | --- |
+| Pay Privately | 3 | 3 | 0 | P1, P2 and private-only completed private settlements. P2 is not a corrected-cap pass. |
+| Receive Privately | 0 | 3 | 3 | Client A/B are deposit graphs, not complete checkout-to-Vault journeys. |
+| Fragmented payments with verified limits | 0 | 3 | 3 | New journeys must reconcile actual debits to the reviewed integer caps. |
+| USDC-funded gas refill + payment | 1 | 3 | 2 if practical | `d5129b5`; limited custodial Testnet scope. |
+| XLM-funded gas refill + payment | 2 | 3 | 1 if practical | `c68dc09` Arbitrum + Standard payment and `0c156a6` BNB + native transfer. |
+| Portable Vault recovery and recovered spending | Accepted | N/A | 0 | Accepted at `839ea8e`; no three-run quota. |
+| Ethereum Sepolia live coverage | 0 | 1 | 1 | One live Ethereum workflow is required, not three Ethereum private payments. |
+
+Gas Station contract proofs `3ccffed` and `375d799` are not counted as
+customer workflows. The current release keeps BNB native Gas Station
+executable while BNB stablecoin Pay/Receive remains unsupported.
+
 | Capability | Classification | What the evidence actually supports |
 | --- | --- | --- |
 | Public deployed surface | LIVE VERIFIED | Current alias and `/receive-test` are HTTP reachable and the deployment status is successful. Rendered browser flow remains unverified on the public origin. |
-| Cross-chain private settlement | LIVE VERIFIED for historical transactions; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1 and P2 have successful chain graphs. P2’s strict utilization rule failed historically, and P2 used a reused merchant address. No current-deployment browser execution was performed in this audit. |
+| Pay Privately / cross-chain private settlement | LIVE VERIFIED for three historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, P2 and private-only have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
 | Standard fragmented payment | LIVE VERIFIED for one historical execution; IMPLEMENTED BUT LIVE UNVERIFIED for current interaction | The exact merchant transfer and CCTP mint are reconciled. It is a separate public route. |
-| Receiving deposits | LIVE VERIFIED as two historical deposit graphs; IMPLEMENTED BUT LIVE UNVERIFIED as a current integrated journey | Client A and B each have successful CCTP arrival and SPP deposit records. A complete browser proof from independent payers through later spend is absent. |
+| Receive Privately | LIVE VERIFIED as two historical deposit graphs; INCOMPLETE as the major customer capability | Client A and B each have successful CCTP arrival and SPP deposit records, but neither is counted as a complete checkout-to-Vault execution. Three independent complete journeys remain. |
 | Adaptive allocation | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | The planner is implemented and targeted tests cover it. Adaptive live execution was not used or verified. |
 | Transaction recovery and duplicate prevention | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | Stage/hash persistence, replacement observation and consumed CCTP nonce checks are covered by source and regression evidence; no current live recovery run is claimed. |
 | Private note lineage from receiving to `.490000` spend | INCOMPLETE | Deposits and private-only spend are separately successful; the exact notes that funded the withdrawal are not demonstrated. |
@@ -102,9 +122,9 @@ That correction is meaningful separation, not universal unlinkability. Public ob
 
 ## 6. What is not claimed
 
-Tacenda does not claim complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery, a global auditor, a working invoice preview, a universal supported-chain route, live adaptive execution, a current three-run reliability result, or that the historical P2 recipient was fresh.
+Tacenda does not claim complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery, a global auditor, a working invoice preview, a universal supported-chain route, live adaptive execution, three-run reliability for the incomplete Receive/corrected-fragmented categories, or that the historical P2 recipient was fresh.
 
-The following are future research topics only and are not part of the supported submission route: Polygon Amoy, Solana Devnet, intent-based USDT consolidation and XLM-funded gas. They have no current Tacenda transaction evidence and must not be described as implemented capabilities.
+The following are future research topics only and are not part of the supported submission route: Polygon Amoy, Solana Devnet, BNB stablecoin Pay/Receive, intent-based USDT consolidation and production gas sponsorship. The XLM-funded native Gas Station route is separately evidenced on Arbitrum and BNB, but further repeatability is optional and not evidence for BNB USDC payments.
 
 ## 7. Documentation readiness
 

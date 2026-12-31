@@ -41,48 +41,115 @@ The mobile compatibility milestone is closed within its documented scope. The
 next milestone is final Testnet acceptance and submission packaging. Counts
 below are customer journeys, not individual burns, mints, approvals or
 attestations. A journey counts only after its complete graph and customer
-receipt reconcile.
+receipt reconcile. Private-only, single-source and fragmented payments are
+variants of the one Pay Privately capability; they do not create separate
+three-run quotas.
 
-| Major workflow | Existing qualifying executions | Remaining to reach 3 | Evidence boundary |
-| --- | ---: | ---: | --- |
-| Private single-source payment, Arbitrum/Base historical route | 1 | 2 | P1 is complete and linked in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md). |
-| Private single-source payment, Ethereum Sepolia | 0 | 3 | Route is implemented and read-only compatible; no live customer execution is recorded. |
-| Corrected fragmented Private payment | 0 | 3 | P2 completed on-chain but exceeded its exact Base five-percent ceiling by two raw units, so it is not a qualifying corrected-cap run. |
-| Standard public payment | 1 | 2 | One Arbitrum-to-Base execution is reconciled; it remains separate from Stellar Private settlement. |
-| Private-only Vault spending | 1 | 2 | The `.490000` withdrawal is complete; later runs need verified available private balance and fresh payout identities. |
-| Independent Receive checkout | 0 | 3 | Client A/Base and Client B/Arbitrum are deposit graphs, not complete public-checkout-to-shielding acceptances. |
-| Limited USDC-funded gas refill | 1 accepted proof | 2 if the same three-run target is applied | The approved custodial Testnet proof is complete; it is a supporting flow, not a private payment claim. |
+| Major capability | Existing qualifying executions | Target | Remaining | Evidence boundary |
+| --- | ---: | ---: | ---: | --- |
+| Pay Privately | 3 | 3 | 0 | P1 single-source, P2 fragmented and the `.490000` private-only spend are three independently completed private settlements. P2 is excluded from the corrected-cap category, not from the completed Pay journey count. Evidence is linked in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md). |
+| Receive Privately | 0 | 3 | 3 | Client A/Base and Client B/Arbitrum are independently reconciled deposit graphs, not complete checkout-to-Vault executions. |
+| Fragmented payments with verified spending limits | 0 | 3 | 3 | P2 exceeded its exact Base five-percent ceiling by two raw units. Three new runs must show the reviewed per-source cap and exact submitted debit. |
+| USDC-funded gas refill followed by payment | 1 | 3 | 2 if practical | [`d5129b5`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) is one accepted limited custodial Testnet workflow. It is not a claim that all payment gas is removed. |
+| XLM-funded gas refill followed by payment | 2 | 3 | 1 if practical | Arbitrum customer refill + Standard payment (`c68dc09`) and BNB customer refill + native transfer (`0c156a6`) are complete customer workflows. BNB is a native-gas route, not BNB USDC Pay/Receive. |
+| Portable Vault recovery and recovered spending | Accepted | N/A | 0 | Accepted at `839ea8e` and tag `portable-vault-withdrawal-accepted-2026-12-31`; no three-run quota applies. |
+| Ethereum Sepolia live coverage | 0 | 1 | 1 | Ethereum is a route-coverage gate, not a three-payment sub-quota. The configured CCTP route is executable in source and public-contract preflight, but no Ethereum customer execution is yet recorded. |
+
+### Reconciled Gas Station evidence
+
+The Gas Station record separates complete customer workflows from contract-level
+proofs:
+
+| Evidence | Classification | Result |
+| --- | --- | --- |
+| `c68dc09` | Arbitrum customer acceptance | PASS: XLM-funded `0.000005 ETH` refill, exact GUID/receiver reconciliation, preserved Pay draft, then exact `0.250000 USDC` merchant settlement. |
+| `0c156a6` | BNB customer acceptance | PASS: XLM-funded `0.00001 tBNB` refill, then customer-authorized `0.000001 BNB` native transfer. This does not enable BNB stablecoin Pay/Receive. |
+| `d5129b5` | USDC-funded gas-refill customer acceptance | PASS: exact `0.001000 USDC` collection, fixed `0.000005 ETH` delivery and subsequent Standard payment; limited, custodial and non-atomic Testnet scope. |
+| `3ccffed` | Arbitrum contract-level proof | PASS: exact-once native delivery and consumed GUID; not an ordinary-customer workflow. |
+| `375d799` | BNB contract-level proof | PASS: deployed/configured route and exact native delivery; the checkpoint itself classified ordinary-customer authorization separately, later superseded by `0c156a6`. |
+
+The intended release at this checkpoint includes the BNB native Gas Station
+descriptor as `executable: true` with its route-specific receiver and RPC. The
+release does not expose BNB USDC Pay/Receive. Unrelated dirty research files do
+not invalidate the accepted BNB customer result; historical evidence and
+current-release route support are stated separately.
 
 ### Proposed authorized transaction sequence
 
-1. Run a read-only preflight for current balances, native gas/reserves,
-   allowances, route quotes, destination trustlines, Vault state and fresh
-   receiving identities. Freeze the exact amount, recipient, source plan and
-   fee bounds before each wallet prompt.
-2. Complete three Ethereum Sepolia private single-source executions to a
-   supported destination, starting with the smallest safe amount. Reconcile
-   Ethereum approval/burn, Circle attestation, Stellar arrival, SPP deposit,
-   private withdrawal, payout authorization, outbound burn, destination mint
-   and final recipient delta after each run.
-3. Complete three independent Receive checkouts using fresh request IDs and
-   separate payer-browser context. Prefer Base, Arbitrum and Ethereum where the
-   exact route is live. For each, verify request-bound recipient, source burn,
-   Stellar arrival, delegated SPP shielding and receiver receipt. If a received
-   note is later spent, preserve the note-level lineage and count that as one
-   combined Receive-to-private-spend journey only after reconciliation.
-4. Complete three corrected fragmented Private payments with the existing
-   smallest-fragment-first allocator and strict spending caps. Use fresh
-   merchant recipients where practical. Stop on any cap, quote, fee, signer,
-   attestation or destination discrepancy; do not reinterpret P2 as a pass.
-5. Complete the two remaining Standard public payments and two remaining
-   private-only Vault spends if their read-only preflights remain safe. A
-   Receive-to-Vault-to-private-spend run is the preferred compatible combined
-   journey, but it must not replace the independent Receive acceptance count.
+1. Run the read-only preflight recorded below again immediately before each
+   wallet prompt. Recheck balances, native gas, allowances, Circle quotes,
+   Stellar reserve/trustline, Vault unlock and identity availability; freeze
+   the exact amount, recipient, source plan and fee bounds only after that read.
+2. Execute corrected fragmented Private payment **#1** for a target of
+   `.500000 USDC`, with Ethereum Sepolia + Base Sepolia sources at a strict
+   `5%` per-source utilization ceiling, adaptive increase off, and a fresh
+   supported merchant recipient on Base Sepolia. This is the Ethereum-inclusive
+   run: it covers Ethereum live route coverage and corrected fragmented
+   acceptance in one journey. The preflight candidate wallet is the existing
+   connected EVM account ending `ff98`, paired with the customer-controlled
+   Stellar G-account and an unlocked Vault. Current public balances imply gross
+   caps near `1.000000 USDC` on Ethereum and `0.397090 USDC` on Base, but the
+   live review must recompute exact integer caps and fees.
+3. Execute corrected fragmented Private payment **#2** for `.500000 USDC`,
+   using Base + Arbitrum at the same strict `5%` ceiling, with a fresh merchant
+   recipient on Arbitrum. Execute corrected fragmented Private payment **#3**
+   for `.500000 USDC`, using Ethereum + Base or Base + Arbitrum according to
+   the fresh gas/allowance preflight, with a different fresh merchant recipient.
+   Each run must reconcile every source burn, attestation, Stellar arrival, SPP
+   deposit, payout withdrawal, destination mint and final recipient delta. A
+   run fails the category if any actual source debit exceeds its reviewed cap;
+   no post hoc rounding or adaptive increase may reinterpret it.
+4. Complete three independent Receive checkouts with fresh request IDs,
+   receiving identities and payer-browser context: Base `.050000 USDC`,
+   Arbitrum `.050000 USDC`, and Ethereum `.050000 USDC` are the preferred
+   network spread. Each journey requires a request-bound receiving G, source
+   burn, Circle attestation, Stellar arrival, delegated SPP shielding and a
+   Vault receipt. Expected source gross is approximately `.050006 USDC` at the
+   current 1.3-bps Fast quote on Base/Arbitrum and `.050005 USDC` at Ethereum's
+   current 1-bps Fast quote; the live quote is authoritative. The expected
+   private Vault credit after the `.0001000 USDC` SPP fee is `.0499000 USDC`.
+5. Do not schedule extra Ethereum private payments, Standard payments or
+   private-only withdrawals: their variants already count under Pay Privately,
+   and the existing Standard/gasless evidence is supporting evidence rather
+   than a separate major-capability quota. Pursue the remaining two USDC-funded
+   gas-refill workflows or one additional XLM-funded refill + payment only if a
+   fresh zero-gas customer wallet, current quote and safe reconciliation path
+   are available. They are optional under “where practical” and must not delay
+   the core corrected-fragmented, Receive and Ethereum gates.
 6. Reconcile every accepted journey into the transaction ledger immediately,
    attach explorer/Iris links and screenshots, then run the focused regression
-   suite and final editorial/rubric pre-screen. The gas-refill target remains
-   optional after the core payment and Receive gates because its one accepted
-   proof is already documented.
+   suite and final editorial/rubric pre-screen. No item above authorizes a
+   transaction by itself; each wallet prompt still requires explicit approval.
+
+### Read-only preflight completed — 2026-12-31
+
+The public preflight was completed without signing or submitting a transaction:
+
+- Current candidate EVM account `0x532647…ff98`: Ethereum Sepolia `20.000000`
+  USDC / `0.302495849 ETH`; Base `7.941805` USDC / `0.008996214 ETH`; Arbitrum
+  `18.545966` USDC / `0.009879203 ETH`.
+- Circle USDC, TokenMessenger and MessageTransmitter code are present on all
+  three configured EVM Testnets. Current TokenMessenger allowances are
+  Ethereum `0`, Base `0`, and Arbitrum `0.617914 USDC`; approval is therefore
+  expected on Ethereum and Base for the proposed first run.
+- Circle Fast inbound quotes are Ethereum `1 bps`, Base `1.3 bps`, and
+  Arbitrum `1.3 bps`; the Standard destination quote currently selects `0 bps`.
+  These are read-only quotes and must be refreshed before review.
+- The customer Stellar G-account exists with `9,997.6096287 XLM`; its USDC
+  trustline was not present in the Horizon account response, so it is a public
+  funding/reserve account rather than a private Vault balance. The documented
+  payout signer exists with `0.0000010 USDC` and `9,998.5958763 XLM`.
+- The recovered protected owner exists and currently reports `0` public USDC;
+  private SPP note state, encrypted identity unlock and available spendable
+  notes remain browser-local and require a read-only browser check before any
+  Vault-dependent journey.
+- Soroban Testnet was healthy at latest ledger `6,542,203`. The no-broadcast
+  Gas Station envelope preflight reached the signing boundary with expected
+  and maximum expenditure `4,655,039` stroops and `broadcast:false`.
+- Route code and automated route tests report Ethereum/Base/Arbitrum as the
+  executable USDC CCTP set. The current release also reports Arbitrum and BNB
+  native Gas Station routes as executable; BNB USDC Pay/Receive remains
+  unsupported. Network support is not a substitute for a customer workflow.
 
 No item above authorizes a transaction by itself. Each step requires explicit
 authorization immediately before the relevant wallet prompt, with Testnet
