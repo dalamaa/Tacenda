@@ -8,27 +8,70 @@ Network/budget: Testnet only / $0
 
 ## Latest milestone — limited gasless USDC implementation — 2026-12-30
 
-Status: **IMPLEMENTED LOCALLY; LIVE ACCEPTANCE PENDING FUNDING AND CUSTOMER
-AUTHORIZATION**. The approved reduced custodial proof is implemented for
-Arbitrum Sepolia only: native USDC, fixed `0.000005 ETH` refill, one request in
-flight, bounded EIP-3009 collection, durable server accounting, existing
-Stellar Gas Station submission/reconciliation and explicit exact-USDC refund.
-The service-wallet path is custodial and non-atomic, not trustless or
-production-ready. Details and current funding math are in
+Status: **PASS — LIVE ACCEPTANCE COMPLETE**. The approved reduced custodial
+proof completed on Arbitrum Sepolia: native USDC, fixed `0.000005 ETH` refill,
+one request in flight, bounded EIP-3009 collection, durable server accounting,
+existing Stellar Gas Station submission/reconciliation, explicit exact-USDC
+refund, and a subsequent Standard USDC payment. The service-wallet path is
+custodial and non-atomic, not trustless or production-ready. Details and
+reconciliation math are in
 [`docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md).
 
 The current proof uses the existing service-controlled sponsor/relayer through
 fallback environment variables; proof-specific overrides exist but are not
-configured, so production key separation is not claimed. Read-only balances
-are `19,945.9613652 XLM` at the treasury candidate, `18.547066 USDC` and
-`0.009980996556459 ETH` at the funding source, and `0 ETH` / `0 USDC` at the
-relayer. No transaction or customer authorization has occurred. The remaining
-blocker is selecting a fresh customer-controlled Arbitrum address with exactly
-zero ETH, then authorizing the two small Testnet funding transfers.
+configured, so production key separation is not claimed. Customer
+`0x728Ac67a12ec81d931f1c0cf1f04761a98aac901` was collected for exactly
+`0.001000 USDC`, received exactly `0.000005 ETH`, and then paid exactly
+`0.000100 USDC` to merchant
+`0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4` on Arbitrum Sepolia. Final
+customer balances are `0 USDC` and `0.00000389138011675 ETH`.
 
-The implementation checks pass: gasless `2/2`, Gas Station `12/12`, route
+Settled evidence: collection
+`0xa20c0761cf5f7c5c02b1f3945d4ccedb5a5a844183b46a39e9bc70b9deabba43`, Stellar
+source `8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079`,
+delivery `0x99afae6629306b0fe6d1ed0a5289818f68c116b452d165f1e4ca0fc5a5c1a328`,
+and Standard payment
+`0xcbb639302904186766e42310353b01694c35d7b12c8a0c537bafad4f4fd5f0d9`.
+The actual collection gas was `0.000002067798016 ETH`; the actual subsequent
+payment gas was `0.00000110861988325 ETH`. The actual Stellar treasury debit
+was `0.4645475 XLM` against a `0.4652217 XLM` cap.
+
+The expired authorization incident was reconciled without collection or
+delivery. The old request used `validBefore = 1798686838` (03:13:58 UTC), while
+Arbitrum Sepolia had advanced beyond that time before collection preflight. The
+customer signature was not retried, the nonce remains unconsumed and the
+request is explicitly `expired`. The server previously reused an active
+quoted request and checked only its 30-minute ledger age; it now uses chain
+time, rejects quotes with less than 30 seconds of headroom and expires stale
+unsigned requests before signing or collection.
+
+A subsequent authorization attempt was rejected in read-only preflight with
+`FiatTokenV2: invalid signature`. Independent checks confirmed the deployed
+native USDC domain (`USD Coin`, version `2`, chain `421614`) and its
+`DOMAIN_SEPARATOR()` match the local calculation; the expected
+`ReceiveWithAuthorization` digest was
+`0xc33aa60f2400d8f17c84af7d9c48a262db115b3d444e274bb7c14070264b1535`.
+No exact OKX signature bytes were persisted, so the specific wallet-side
+mismatch cannot be attributed retrospectively to stale data versus provider
+transformation. The server and browser now share one typed-data builder,
+recover the signer before collection, normalize `v` to `27/28`, verify the
+post-switch chain and durable digest, and fail closed before `eth_call`.
+The stale unsigned request was later expired by normal status reconciliation;
+no collection, Stellar delivery, local receipt edit or additional funding
+occurred. A hard refresh is required before a future fresh quote/signature.
+
+The implementation checks pass: gasless `4/4`, including domain/digest/signer
+recovery and v/r/s normalization. Activity now retrieves the settled gasless
+request from its browser key and the server ledger; Standard completed history
+continues to persist under its existing browser history key. Final UI cleanup
+remains limited to automatic balance refresh after gasless funding, accurate
+small stablecoin display, actual network fees in receipts, verified loading
+states and customer-friendly status wording with technical details retained.
+
+The implementation checks pass: gasless `4/4`, Gas Station `12/12`, route
 matrix `4/4`, UI workflow `8/8`, TypeScript, production build and diff check.
-Browser rendering and live EIP-3009 acceptance remain pending.
+The earlier expired-authorization and invalid-signature failures remain
+documented below with their timing, signer-recovery and fail-closed safeguards.
 
 ## Authoritative current milestone — BNB customer acceptance — 2026-12-30
 

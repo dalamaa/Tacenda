@@ -6,30 +6,68 @@ Network and budget: Stellar/Circle Testnets only, $0
 
 ## Latest milestone — limited gasless USDC implementation — 2026-12-30
 
-Status: **IMPLEMENTED LOCALLY; LIVE ACCEPTANCE PENDING FUNDING AND CUSTOMER
-AUTHORIZATION**. The approved reduced proof now exists on Arbitrum Sepolia only:
-fixed `0.000005 ETH` delivery, native USDC, bounded EIP-3009 authorization,
-server-only collection, durable one-request accounting, existing Stellar Gas
-Station delivery reconciliation and explicit exact-USDC refund. It is
-custodial, non-atomic and Testnet-only; no trustless, atomic or production-ready
-claim is permitted. See
+Status: **PASS — LIVE ACCEPTANCE COMPLETE**. The approved reduced proof
+completed on Arbitrum Sepolia: fixed `0.000005 ETH` delivery, native USDC,
+bounded EIP-3009 authorization, server-only collection, durable one-request
+accounting, existing Stellar Gas Station delivery reconciliation, explicit
+exact-USDC refund and a subsequent Standard USDC payment. It is custodial,
+non-atomic and Testnet-only; no trustless, atomic or production-ready claim is
+permitted. See
 [`docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md).
 
-Read-only funding is prepared but not executed. The existing source is
+Funding preparation is independently complete. The existing source is
 `0x532647B5E7a59F53f531e0e2ae793db96C2aff98`; the proof treasury candidate is
 `GAWZL6MADX4BTFFKXDXTCWQTYBG2KQS5PCJBU36SNX6V74QHLFUW77D5`; and the configured
 service relayer/collection wallet is
-`0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91`. Proposed allocations are
-`0.0001 ETH` to the relayer and exactly `0.001000 USDC` to a fresh customer
-address that must have exactly zero ETH. The customer address is not selected;
-no authorization or transaction has occurred.
+`0xfEDAa7982C5F42095CD0599A6EB62df4349e0d91`. The customer fixture is
+`0x728Ac67A12Ec81d931f1c0Cf1F04761A98aaC901`. It was collected for exactly
+`0.001000 USDC`, received exactly `0.000005 ETH`, then sent exactly `0.000100
+USDC` to the existing merchant
+`0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4` on Arbitrum Sepolia. Final
+customer balances are `0 USDC` and `0.00000389138011675 ETH`; the relayer
+retained `0.000097932201984 ETH` after collection gas.
+
+The refill hashes are collection
+`0xa20c0761cf5f7c5c02b1f3945d4ccedb5a5a844183b46a39e9bc70b9deabba43`, Stellar
+source `8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079`,
+and delivery
+`0x99afae6629306b0fe6d1ed0a5289818f68c116b452d165f1e4ca0fc5a5c1a328`. The
+subsequent Standard payment is
+`0xcbb639302904186766e42310353b01694c35d7b12c8a0c537bafad4f4fd5f0d9`.
+The actual Stellar debit was `0.4645475 XLM` against a `0.4652217 XLM` cap;
+the implementation note records the `6,742` stroop unused allowance.
+
+The first customer signature attempt used a stale ten-minute quote and was
+rejected by Circle as expired before any collection transaction was submitted.
+The customer balance, relayer balance, EIP-3009 nonce state and Stellar
+treasury were independently reconciled; the failed request is explicitly
+`expired`. The timing fix now derives validity from the latest Arbitrum block,
+checks chain time in the UI and server, and requires 30 seconds of headroom
+before signing or collection. The stale request was later expired through
+normal reconciliation. The raw stroops customer-facing formatting issue
+remains recorded for final UI cleanup.
+
+The subsequent fresh authorization was rejected in read-only preflight with
+`FiatTokenV2: invalid signature`. The deployed `USD Coin`/version `2` domain,
+chain ID `421614`, verifying contract, on-chain domain separator,
+`ReceiveWithAuthorization` field set and expected digest were independently
+verified. The exact OKX signature was not persisted, so its specific wallet-side
+mismatch is not retrospectively identifiable. Browser and server signer
+recovery, digest binding, post-switch chain verification and `v/r/s`
+normalization are now implemented. That failed request was expired through
+normal status reconciliation; the later settled request used the corrected
+path. Hard refresh was required before the successful customer authorization;
+browser storage was preserved.
 
 The current proof uses existing sponsor/relayer fallback credentials because
 proof-specific overrides are not configured. This is acceptable only as a
 disclosed Testnet limitation and is not production key separation. Gasless
 `2/2`, existing Gas Station `12/12`, route matrix `4/4`, UI workflow `8/8`,
-TypeScript, production build and diff checks pass. After live proof acceptance
-is complete and checkpointed, Portable Vault recovery feasibility is next.
+TypeScript, production build and diff checks pass. Activity now retrieves the
+settled gasless request from its browser request key and server ledger, while
+the existing Standard completed-history key remains the source for the payment
+receipt. Portable Vault recovery feasibility is the next milestone after this
+local checkpoint.
 
 ## Authoritative current milestone — BNB customer acceptance — 2026-12-30
 

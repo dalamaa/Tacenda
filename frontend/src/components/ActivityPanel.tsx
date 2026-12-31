@@ -3,11 +3,13 @@
 import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ExternalLink, History, RefreshCw } from "lucide-react";
 import { loadSppReceivingRequests, type PersistedSppReceivingRequest } from "@/lib/receivingRequest";
+import { formatWei } from "@/lib/gasStation";
 
 const ACTIVE_PAYMENT_STORAGE_KEY = "tacenda:cctp:active-payment:v1";
 const COMPLETED_PAYMENT_HISTORY_STORAGE_KEY = "tacenda:cctp:completed-history:v1";
 const CANCELLED_PAYMENT_HISTORY_STORAGE_KEY = "tacenda:cctp:cancelled-history:v1";
 const GAS_STATION_STORAGE_KEY = "tacenda:gas-station:state:v1";
+const GASLESS_REQUEST_STORAGE_KEY = "tacenda:gasless-usdc:request:v1";
 
 type ActivityPayment = {
   startedAt?: number;
@@ -44,6 +46,26 @@ type ActivityGasStation = {
   destinationTxHash?: string;
 };
 
+type ActivityGasless = {
+  request?: {
+    id?: string;
+    state?: string;
+    customerAddress?: string;
+    collectionAddress?: string;
+    chargeUnits?: string;
+    refillWei?: string;
+    collectionTxHash?: string;
+    stellarSourceTxHash?: string;
+    gasStationReceipt?: {
+      destinationTxHash?: string;
+      guid?: string;
+      maximumAuthorizedStroops?: string;
+      nativeBalanceDeltaWei?: string;
+    };
+    failure?: string;
+  };
+};
+
 function readActivity(): { unresolved: ActivityPayment | null; completed: ActivityPayment[]; interrupted: ActivityPayment[]; gas: ActivityGasStation[]; receiving: PersistedSppReceivingRequest[] } {
   if (typeof window === "undefined") return { unresolved: null, completed: [], interrupted: [], gas: [], receiving: [] };
   try {
@@ -74,6 +96,14 @@ function gasRouteLabel(routeId?: string): { destination: string; asset: string }
   return routeId === "bnb-testnet"
     ? { destination: "BNB Chain Testnet", asset: "tBNB" }
     : { destination: "Arbitrum Sepolia", asset: "ETH" };
+}
+
+function gasStatusLabel(status?: string): string {
+  return status === "exact-native-credit-received" ? "Refill completed" : status || "Pending";
+}
+
+function gaslessStatusLabel(status?: string): string {
+  return status === "settled" ? "Refill completed" : status === "refunded" ? "USDC refunded" : status ? status.replaceAll("-", " ") : "Pending";
 }
 
 function chainLabel(chain?: string): string {
@@ -138,7 +168,15 @@ function ActivityRow({ payment, unresolved, onResume }: { payment: ActivityPayme
 
 function GasStationRow({ receipt }: { receipt: ActivityGasStation }) {
   const route = gasRouteLabel(receipt.routeId);
-  return <details className="rounded-lg border border-amber-500/15 bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Gas Station · {receipt.status || "pending"}</span><span className="mt-1 block text-[11px] text-slate-400">Stellar Testnet → {route.destination} · {receipt.amountWei || "—"} wei {route.asset}</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>{receipt.statusMessage || "Gas Station record preserved for verification."}</div><div className="flex justify-between gap-3"><span>Expected XLM</span><span className="font-mono text-slate-200">{receipt.expectedTotalStroops || "—"}</span></div><div className="flex justify-between gap-3"><span>Maximum XLM</span><span className="font-mono text-slate-200">{receipt.maximumAuthorizedStroops || "—"}</span></div>{receipt.sourceTxHash && <div className="truncate font-mono text-[10px]">Source {receipt.sourceTxHash}</div>}{receipt.destinationTxHash && <div className="truncate font-mono text-[10px]">Delivery {receipt.destinationTxHash}</div>}</div></details>;
+  return <details className="rounded-lg border border-amber-500/15 bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Gas Station · {gasStatusLabel(receipt.status)}</span><span className="mt-1 block text-[11px] text-slate-400">Stellar Testnet → {route.destination} · {receipt.amountWei ? formatWei(receipt.amountWei) : "—"} {route.asset}</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>{receipt.statusMessage || "Gas Station record preserved for verification."}</div><div className="flex justify-between gap-3"><span>Expected XLM</span><span className="font-mono text-slate-200">{receipt.expectedTotalStroops || "—"}</span></div><div className="flex justify-between gap-3"><span>Maximum XLM</span><span className="font-mono text-slate-200">{receipt.maximumAuthorizedStroops || "—"}</span></div><details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[10px] text-slate-500">Technical details</summary><div className="mt-1.5 space-y-1 font-mono text-[10px] text-slate-500"><div>Internal status: {receipt.status || "pending"}</div><div>Exact amount: {receipt.amountWei || "—"} wei {route.asset}</div></div></details>{receipt.sourceTxHash && <div className="truncate font-mono text-[10px]">Source {receipt.sourceTxHash}</div>}{receipt.destinationTxHash && <div className="truncate font-mono text-[10px]">Delivery {receipt.destinationTxHash}</div>}</div></details>;
+}
+
+function GaslessRow({ response }: { response: ActivityGasless }) {
+  const request = response.request;
+  if (!request) return null;
+  const receipt = request.gasStationReceipt;
+  const addLink = (label: string, hash?: string, url?: string) => hash && <a href={url} target="_blank" rel="noreferrer" className="flex items-center gap-2 font-mono text-[10px] text-slate-400 hover:text-white"><span className="w-32 shrink-0 font-sans text-slate-500">{label}</span><span className="truncate">{hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a>;
+  return <details className="rounded-lg border border-sky-500/15 bg-[#090A0D] p-3"><summary className="flex cursor-pointer list-none items-start justify-between gap-3"><span><span className="block text-xs font-semibold text-white">Gasless refill · {gaslessStatusLabel(request.state)}</span><span className="mt-1 block text-[11px] text-slate-400">Arbitrum Sepolia · {request.refillWei ? formatWei(request.refillWei) : "—"} ETH · {request.chargeUnits ? `${(Number(request.chargeUnits) / 1_000_000).toFixed(6)} USDC` : "—"}</span></span><ChevronDown className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-500" /></summary><div className="mt-3 space-y-1.5 text-[11px] text-slate-400"><div>Customer-funded USDC was reconciled against the fixed native-gas refill.</div>{request.failure && <p className="text-amber-200">{request.failure}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[10px] text-slate-500">Technical details</summary><div className="mt-1.5 space-y-1 font-mono text-[10px] text-slate-500"><div>Request: {request.id || "—"}</div><div>Internal status: {request.state || "pending"}</div><div>Customer: {request.customerAddress || "—"}</div><div>Service wallet: {request.collectionAddress || "—"}</div><div>Maximum XLM: {receipt?.maximumAuthorizedStroops || "—"} stroops</div><div>GUID: {receipt?.guid || "—"}</div><div>ETH delta: {receipt?.nativeBalanceDeltaWei || "—"} wei</div>{addLink("USDC collection", request.collectionTxHash, request.collectionTxHash ? `https://sepolia.arbiscan.io/tx/${request.collectionTxHash}` : undefined)}{addLink("Stellar source", request.stellarSourceTxHash, request.stellarSourceTxHash ? `https://stellar.expert/explorer/testnet/tx/${request.stellarSourceTxHash}` : undefined)}{addLink("Arbitrum delivery", receipt?.destinationTxHash, receipt?.destinationTxHash ? `https://sepolia.arbiscan.io/tx/${receipt.destinationTxHash}` : undefined)}</div></details></div></details>;
 }
 
 function ReceivingRow({ request }: { request: PersistedSppReceivingRequest }) {
@@ -148,23 +186,41 @@ function ReceivingRow({ request }: { request: PersistedSppReceivingRequest }) {
 
 export function ActivityPanel({ onResume }: { onResume: () => void }) {
   const [activity, setActivity] = useState(readActivity);
+  const [gasless, setGasless] = useState<ActivityGasless | null>(null);
   const refresh = () => setActivity(readActivity());
+  const refreshGasless = async () => {
+    if (typeof window === "undefined") return;
+    const requestId = window.localStorage.getItem(GASLESS_REQUEST_STORAGE_KEY);
+    if (!requestId) {
+      setGasless(null);
+      return;
+    }
+    try {
+      const response = await fetch(`/api/gasless/status?requestId=${encodeURIComponent(requestId)}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Gasless receipt unavailable");
+      setGasless(await response.json() as ActivityGasless);
+    } catch {
+      setGasless(null);
+    }
+  };
 
   useEffect(() => {
-    const update = () => refresh();
+    const update = () => { refresh(); void refreshGasless(); };
     window.addEventListener("storage", update);
     window.addEventListener("tacenda:activity-changed", update);
+    void refreshGasless();
     return () => { window.removeEventListener("storage", update); window.removeEventListener("tacenda:activity-changed", update); };
   }, []);
 
   return (
     <section className="mx-auto max-w-4xl rounded-xl border border-white/[0.08] bg-[#111318] p-3 sm:p-4" data-testid="activity-panel">
-      <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5"><History className="h-4 w-4 text-sky-300" /><div><h1 className="text-base font-semibold text-white">Activity</h1><p className="mt-0.5 text-[11px] text-slate-400">Unresolved payments first, then completed receipts stored on this browser origin.</p></div></div><button type="button" onClick={refresh} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
+      <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5"><History className="h-4 w-4 text-sky-300" /><div><h1 className="text-base font-semibold text-white">Activity</h1><p className="mt-0.5 text-[11px] text-slate-400">Unresolved payments first, then completed receipts saved on this device.</p></div></div><button type="button" onClick={() => { refresh(); void refreshGasless(); }} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
       {activity.unresolved && <div className="mt-3"><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-200"><Clock3 className="h-3.5 w-3.5" />Needs attention</div><ActivityRow payment={activity.unresolved} unresolved onResume={onResume} /></div>}
       {activity.interrupted.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Interrupted and recoverable</div><div className="space-y-1.5">{activity.interrupted.map((payment, index) => <ActivityRow key={`${payment.startedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={true} onResume={onResume} />)}</div></div>}
-      <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Completed</div>{activity.completed.length > 0 ? <div className="space-y-1.5">{activity.completed.map((payment, index) => <ActivityRow key={`${payment.completedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={false} />)}</div> : <div className="rounded-lg border border-dashed border-white/[0.1] px-3 py-6 text-center text-[11px] text-slate-500">No completed payments on this browser origin.</div>}</div>
+      <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Completed</div>{activity.completed.length > 0 ? <div className="space-y-1.5">{activity.completed.map((payment, index) => <ActivityRow key={`${payment.completedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={false} />)}</div> : <div className="rounded-lg border border-dashed border-white/[0.1] px-3 py-6 text-center text-[11px] text-slate-500">No completed payments on this device yet.</div>}</div>
       {activity.receiving.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Private receiving</div><div className="space-y-1.5">{activity.receiving.map((request) => <ReceivingRow key={request.requestId} request={request} />)}</div></div>}
       {activity.gas.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Gas Station</div><div className="space-y-1.5">{activity.gas.map((receipt, index) => <GasStationRow key={`${receipt.id || receipt.requestedAt}-${index}`} receipt={receipt} />)}</div></div>}
+      {gasless && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Gasless funding</div><GaslessRow response={gasless} /></div>}
     </section>
   );
 }
