@@ -6,9 +6,8 @@ Network and budget: Stellar/Circle Testnets only, $0
 
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
-Status: **CONDITIONAL GO for identity-based reconstruction; TECHNICALLY
-POSSIBLE but unimplemented for encrypted OPFS portability; NO-GO for note-only
-export/import with the pinned public SDK**. The pinned SDK supports
+Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
+PENDING**. The pinned SDK supports
 `Storage.open({ createNew: true })`, `Client.sync()`, privacy-key derivation,
 and note/balance reads with spent-state fields. A new client can therefore
 rebuild state from deployment events when the RPC history is complete or a
@@ -16,11 +15,15 @@ trusted SPP bootnode supplies the missing range. Origin-scoped OPFS is not
 itself a cryptographic impossibility in Tacenda's passphrase-derived key
 scheme, but Tacenda has not implemented an archive boundary. The funded
 identity has not yet been reconstructed in a clean profile, so the recovery
-acceptance criterion remains open. No transaction or browser-storage mutation
-was performed. Full findings are in
+acceptance criterion remains open. The new Vault recovery control refuses a
+populated SPP store, restores only encrypted identities, synchronizes history,
+and refuses registration or financial operations. No transaction or
+browser-storage mutation was performed. Full findings are in
 [`docs/PORTABLE_VAULT_RECOVERY_FEASIBILITY_2026-12-30.md`](docs/PORTABLE_VAULT_RECOVERY_FEASIBILITY_2026-12-30.md).
 
-Next proof: disposable clean-profile Path A reconstruction, explicit
+Implementation checks: `npm run test:spp-recovery` **2/2**, TypeScript and
+production build pass. Next proof: disposable clean-profile Path A
+reconstruction, explicit
 historical-sync/bootnode result and exact comparison of note IDs, amounts,
 ledgers, `pending`, `spent` and spendable balance. Path B is a fallback that
 requires a closed whole-directory encrypted archive and staged integrity

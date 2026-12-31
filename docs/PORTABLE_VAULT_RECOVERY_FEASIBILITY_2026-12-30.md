@@ -1,8 +1,9 @@
 # Tacenda Portable Vault recovery feasibility — 2026-12-30
 
-Status: **CONDITIONAL GO for identity-based reconstruction; TECHNICALLY
-POSSIBLE but unimplemented for encrypted OPFS portability; NO-GO for
-note-only export/import with the pinned public SDK.**
+Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
+PENDING.** Identity-based reconstruction is supported by the pinned SDK;
+encrypted OPFS portability remains technically possible but unimplemented;
+note-only export/import remains NO-GO with the pinned public SDK.
 
 This is a read-only technical reassessment. No wallet state, browser storage,
 on-chain state or funds were changed, and no transaction was submitted.
@@ -37,10 +38,11 @@ The practical recommendation is:
 4. Do not implement Path C against `UserNoteSummary` or raw worker calls. The
    pinned public SDK has no supported note export/import contract.
 
-The acceptance criterion remains unmet: this session has not run the actual
-funded identity through a clean-profile reconstruction and compared the exact
-funded note inventory and spendable balance. The existing funded browser
-profile and Vault remain untouched.
+The implementation is now present in the local application, but the
+acceptance criterion remains unmet: this session has not run the actual funded
+identity through a clean-profile reconstruction and compared the exact funded
+note inventory and spendable balance. The existing funded browser profile and
+Vault remain untouched.
 
 ## Evidence inspected
 
@@ -282,7 +284,19 @@ does not create a trustless or custodial recovery service.
 
 ## Recommendation and next proof
 
-Implement the smallest read-only Path A diagnostic first:
+The smallest read-only Path A implementation is now in
+`frontend/src/lib/spp.ts` and `frontend/src/components/SppVaultPanel.tsx`.
+It exposes **Reconstruct from Stellar history** and:
+
+- accepts only the encrypted SPP identity backup and passphrase;
+- refuses any profile with the existing SPP storage marker;
+- opens a new encrypted SDK store, derives the original privacy keys and
+  explicitly synchronizes history;
+- refuses an unregistered identity without submitting registration; and
+- exposes the recovered note/balance snapshot through the existing Vault/Pay
+  access only after synchronization succeeds.
+
+The remaining live proof is:
 
 1. Create a disposable clean browser profile and a fresh Tacenda SPP storage.
 2. Restore only the encrypted SPP funding identity through the existing
@@ -295,14 +309,16 @@ Implement the smallest read-only Path A diagnostic first:
    read-only snapshot.
 5. Stop before any registration, deposit, withdrawal or transfer.
 
-If this succeeds, identity-based reconstruction is the smallest practical
-recovery implementation. If it fails only because RPC history is unavailable,
+If this succeeds, identity-based reconstruction is live-verified as the
+smallest practical recovery implementation. If it fails only because RPC
+history is unavailable,
 configure a trusted bootnode before concluding that the funds are
 irrecoverable. If no historical source exists, Path B becomes the fallback
 and requires the staged archive work described above.
 
-No new implementation or transaction should proceed from this report without
-approval of that read-only proof boundary.
+No registration, deposit, withdrawal or payment transaction is part of this
+proof boundary. The clean-profile interaction is still required before
+claiming recovery of the actual funded Vault and spending authority.
 
 ## Source references
 

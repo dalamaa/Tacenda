@@ -8,9 +8,8 @@ Network/budget: Testnet only / $0
 
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
-Status: **CONDITIONAL GO for identity-based reconstruction; TECHNICALLY
-POSSIBLE but unimplemented for encrypted OPFS portability; NO-GO for note-only
-export/import with the pinned public SDK**. The pinned SDK supports an empty
+Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
+PENDING**. The pinned SDK supports an empty
 encrypted store, privacy-key derivation, explicit historical synchronization,
 and note/balance reads with `spent`/`pending` state. The real blocker is event
 history availability: a public RPC gap requires the configured SPP bootnode.
@@ -18,12 +17,16 @@ Origin-scoped OPFS is not itself an encryption-boundary blocker because
 Tacenda's current database key is derived from the Vault passphrase and fixed
 context, not the origin. Tacenda still has no archive/export/import feature,
 and the actual funded identity has not yet been reconstructed in a clean
-profile. No transaction or browser-storage mutation was performed. See
+profile. The local implementation refuses populated SPP storage, performs no
+registration, and exposes recovered notes only after explicit synchronization.
+No transaction or browser-storage mutation was performed. See
 [`docs/PORTABLE_VAULT_RECOVERY_FEASIBILITY_2026-12-30.md`](docs/PORTABLE_VAULT_RECOVERY_FEASIBILITY_2026-12-30.md).
 
-The smallest safe next proof is a read-only Path A reconstruction using a
-disposable clean profile, the existing encrypted SPP funding identity, a fresh
-empty store, explicit sync, and exact note/balance comparison. Path B remains
+The implementation checks pass: `npm run test:spp-recovery` **2/2**, TypeScript
+and production build pass. The smallest safe next proof is a read-only Path A
+reconstruction using a disposable clean profile, the existing encrypted SPP
+funding identity, a fresh empty store, explicit sync, and exact note/balance
+comparison. Path B remains
 a technically plausible fallback requiring a quiescent whole-directory
 encrypted archive and staged integrity-checked restore. Path C is unsupported
 without an official SDK note-state export/import API. Focused checks passed:
