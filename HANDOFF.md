@@ -31,18 +31,20 @@ approved.
 
 ## Gasless USDC feasibility — revised prefunded Stellar treasury — 2026-12-30
 
-Read [`docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md`](docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md)
-for the deployed Testnet probes and revised architecture. The recommendation
-is **CONDITIONAL GO for implementation review**: an EIP-3009 escrow/router on
-Arbitrum, a server-side relayer and durable recovery state can collect USDC,
-then a dedicated Stellar XLM treasury can fund the existing Gas Station before
-escrow settlement. This preserves Stellar as the gas-funding core but is not
-cross-chain atomic.
+Read [`docs/GASLESS_USDC_SCOPE_REDUCTION_2026-12-30.md`](docs/GASLESS_USDC_SCOPE_REDUCTION_2026-12-30.md)
+for the final 15-minute scope reduction. The recommended limited proof is
+**CONDITIONAL GO within 4–6 focused engineering hours** using a
+service-controlled EIP-3009 collection wallet, one fixed Arbitrum Sepolia
+refill and the existing Stellar Gas Station. A new escrow router is not
+strictly necessary for this proof, but the flow is custodial and non-atomic.
 
-No router, relayer, treasury executor or live proof exists yet. Dedicated
-treasury working capital and a genuine zero-ETH customer USDC fixture remain
-unverified. Do not implement or execute until the revised architecture is
-explicitly approved.
+The existing Stellar sponsor candidate and funded Arbitrum source can provide
+Testnet working capital without real-money expenditure. The configured EVM
+relayer currently has zero ETH, and the current customer candidate is not a
+zero-ETH USDC fixture, so later Testnet funding transfers and a fresh customer
+address are still required. Do not implement or execute until explicitly
+approved. Portable Vault recovery remains deferred because this reduced proof
+is conditionally feasible rather than NO-GO.
 
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 

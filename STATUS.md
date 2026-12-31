@@ -29,19 +29,20 @@ read-only feasibility investigation; no implementation is authorized.
 
 ## Gasless USDC funding feasibility — revised prefunded Stellar treasury — 2026-12-30
 
-The time-boxed reassessment is in
-[`docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md`](docs/GASLESS_USDC_FEASIBILITY_2026-12-30.md).
-The revised architecture is **CONDITIONAL GO for implementation review**:
-EIP-3009 USDC is escrowed by a server-side Arbitrum relayer, a dedicated
-Stellar XLM treasury funds the existing Gas Station OApp, and delivery is
-reconciled before escrow settlement. This removes per-customer XLM conversion
-but remains a non-atomic cross-chain saga.
+The final scope reduction is in
+[`docs/GASLESS_USDC_SCOPE_REDUCTION_2026-12-30.md`](docs/GASLESS_USDC_SCOPE_REDUCTION_2026-12-30.md).
+The reduced proof is **CONDITIONAL GO within 4–6 focused engineering hours**
+using a dedicated service-controlled EVM collection wallet; a new escrow
+router is not strictly necessary for one fixed Arbitrum Sepolia request. This
+is custodial, non-atomic and Testnet-only, not production-ready.
 
-The current repository has no escrow router, gasless relayer, durable
-cross-component state store or verified dedicated treasury working capital.
-The reviewed Arbitrum customer still had `0 USDC` and `0 ETH`; no live proof is
-available. No implementation, deployment, wallet authorization or transaction
-was started, and explicit approval remains required.
+Current read-only balances show the configured Stellar sponsor candidate has
+`19,945.9613652 XLM`, an existing funded source has `18.547066 USDC` and
+`0.009980996556459 ETH`, and the configured EVM relayer has `0 ETH`. The current
+customer candidate has `0 USDC` and `0.00000371917353 ETH`, so a fresh zero-ETH
+customer fixture and small Testnet funding transfers remain necessary. No
+implementation, authorization or transaction was started; explicit approval
+is still required.
 
 ## Current milestone — Final Gas Station customer acceptance — 2026-12-30
 
