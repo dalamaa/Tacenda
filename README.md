@@ -61,7 +61,7 @@ The first private architecture retained the funding identity in the withdrawal a
 
 ## Verified results
 
-The following are historical Testnet records. They prove the listed executions, not that the current Vercel browser session has been exercised. Full source/destination details, fees, contracts, commits and explorer links are in the [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md).
+The following Testnet records prove the listed executions. The new Fragmented Private #1 graph was completed in the local customer browser and independently reconciled on-chain; the public Vercel browser still cannot access that local wallet/Vault state. Full source/destination details, fees, contracts, commits and explorer links are in the [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md).
 
 | Journey | Result | Evidence status |
 | --- | --- | --- |
@@ -69,12 +69,13 @@ The following are historical Testnet records. They prove the listed executions, 
 | Fragmented Private payment | One connected wallet, Base + Arbitrum → Stellar SPP → Base; exact `0.500000 USDC` credit | [Final mint](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25); recipient was reused, not fresh |
 | Standard payment | Arbitrum CCTP consolidation + Base contribution → one exact public merchant transfer | [Merchant transfer](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86); exact `1.000000 USDC` |
 | Private-only spend | Existing browser-local SPP holdings → fresh payout G → Base; exact `0.490000 USDC` credit | [SPP withdrawal](https://stellar.expert/explorer/testnet/tx/3ab2c316b460dcce15cb326808677f8d8e61b4791b99f13abe338ad16e17d11f) → [Base mint](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) |
+| Corrected Fragmented Private #1 | Base + Ethereum Sepolia → Stellar SPP → Base; exact `1.200000 USDC` credit and exact reviewed source debits | [Reconciliation](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md); [Base mint](https://sepolia.basescan.org/tx/0x1d16ba7a3462b351dd42a7d2d948ba14b6bef9f2b0d02847def4511d67567a98); Ethereum coverage included |
 | Independent receiving | Client A Base deposit and Client B Arbitrum deposit into separate receiving G identities | [Client A deposit](https://stellar.expert/explorer/testnet/tx/2b053993577f14e83437645c5daf016ebdb08e93a4dca5846359266dd7f893f7), [Client B deposit](https://stellar.expert/explorer/testnet/tx/b348656361008721c36b4a08edf36687913820d7216d6ce5468bfcf3274d7239) |
 | Confidential Tokens foundation | Isolated Soroban confidential-token deposit, transfer, withdrawal, proof verification and backing conservation | [Foundation ledger and transactions](TESTING.md); separate from SPP route |
 
 Important corrections remain part of the evidence. The historical `.500000` execution exceeded its exact Base five-percent ceiling by two raw units. Later integer-accounting tests do not rewrite that transaction. The historical final merchant was the same address used by the Standard payment. The Client A/B deposits and `.490000` private-only spend are successful separately, but exact receiving-note lineage into that spend is not proven.
 
-The acceptance counters are capability-based: P1, P2 and private-only are three completed Pay Privately journeys; P2 is not a corrected fragmented-cap pass. Receive Privately has zero complete checkout-to-Vault journeys, corrected fragmented payments have zero qualifying runs, and Ethereum Sepolia needs one live coverage execution rather than three Ethereum payments. The full counters and remaining sequence are in the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) and [handoff](HANDOFF.md).
+The acceptance counters are capability-based: P1, P2, private-only and the new Fragmented Private #1 are four completed Pay Privately journeys; one qualifies for corrected fragmented-cap acceptance. Receive Privately has zero complete checkout-to-Vault journeys, two corrected fragmented runs remain, and Ethereum Sepolia live coverage is now verified by Fragmented Private #1. The full counters and remaining sequence are in the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) and [handoff](HANDOFF.md).
 
 Gas Station evidence is separated by proof type. `c68dc09` is a complete Arbitrum customer refill followed by Standard payment, `0c156a6` is a complete BNB customer refill followed by a native transfer, and `d5129b5` is one limited USDC-funded refill followed by Standard payment. `3ccffed` and `375d799` are contract-level proofs, not customer workflows.
 
@@ -108,13 +109,13 @@ Inspect the linked explorers and Circle Iris records in the transaction ledger. 
 
 Current limitations:
 
-- Testnet only; executable external routes are Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC. Ethereum Sepolia is implemented locally but has no live customer execution in this checkpoint.
+- Testnet only; executable external routes are Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC. Ethereum Sepolia now has one live customer execution through the reconciled Fragmented Private #1 run; this is route coverage, not a three-payment Ethereum quota.
 - The separate BNB native Gas Station route is executable and historically customer-verified; BNB stablecoin Pay/Receive remains unsupported.
 - The SPP browser SDK and confidential-token SDK are experimental and require clean-console browser verification.
 - The old invoice preview has been removed from the primary Receive surface; the new shareable request is unsigned and requires trusted-channel verification. `/receive-test` is a controlled Testnet harness and live customer receiving remains pending browser acceptance.
 - Current Vercel browser, wallet-extension, OPFS and private Vault synchronization remain unverified.
 - Browser-local encrypted identity recovery is verified in an isolated desktop Brave profile, but physical-device, mobile-browser and seed-phrase-only recovery remain untested; see the [mobile compatibility audit](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
-- The historical strict allocation cap failed; adaptive live execution was not used.
+- The historical P2 strict allocation cap failed by two raw units; the new Fragmented Private #1 run matched both reviewed source debits exactly. Adaptive live execution was not used.
 - Public wallet relationships, addresses, amounts, timing, CCTP records, pool activity and merchant history remain correlation risks.
 - EVM gas awareness is implemented locally for the supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid approval, burn and Standard merchant-transfer legs, including Base L1 data fees and fail-closed planner integration. Portfolio discovery also reports classic Stellar XLM above the account reserve, but Soroban resource fees, USDC trustline/future-trustline requirements, SPP fees, generic sponsorship and browser payment verification remain partial or pending.
 - Selective disclosure and genuine invoice support are not implemented current capabilities.

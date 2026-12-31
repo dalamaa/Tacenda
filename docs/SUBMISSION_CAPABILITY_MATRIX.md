@@ -19,13 +19,13 @@ single Pay Privately capability.
 
 | Major capability | Verified journeys | Target | Remaining | Evidence and boundary |
 | --- | ---: | ---: | ---: | --- |
-| **Pay Privately** | 3 | 3 | 0 | P1 single-source, P2 fragmented and the `.490000` private-only settlement each completed a private settlement. P2 is not a corrected-cap pass because Base exceeded its reviewed ceiling by two raw units. |
+| **Pay Privately** | 4 | 3 | 0 | P1, P2, `.490000` private-only and the reconciled `1.200000` Base + Ethereum fragmented payment completed private settlements. P2 remains excluded from corrected-cap acceptance. |
 | **Receive Privately** | 0 | 3 | 3 | Client A/Base and Client B/Arbitrum are independently reconciled deposit graphs, not complete checkout-to-Vault journeys. |
-| **Fragmented payments with verified spending limits** | 0 | 3 | 3 | P2 is excluded from this category. New executions must show exact reviewed per-source caps and actual debits within them. |
+| **Fragmented payments with verified spending limits** | 1 | 3 | 2 | The reconciled `1.200000` Base + Ethereum run matched reviewed debits `0.397090` and `0.803341` exactly. P2 is excluded because its Base debit exceeded its reviewed cap by two raw units. See [`FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md). |
 | **USDC-funded gas refill followed by payment** | 1 | 3 | 2 if practical | `d5129b5` is one limited custodial Testnet workflow: exact USDC collection, fixed ETH refill and subsequent Standard payment. |
 | **XLM-funded gas refill followed by payment** | 2 | 3 | 1 if practical | `c68dc09` is Arbitrum refill + Standard payment; `0c156a6` is BNB refill + native transfer. BNB stablecoin Pay/Receive is not enabled. |
 | **Portable Vault recovery and recovered spending** | Accepted | N/A | 0 | Accepted at `839ea8e` and tag `portable-vault-withdrawal-accepted-2026-12-31`; no three-run quota applies. |
-| **Ethereum Sepolia live coverage** | 0 | 1 | 1 | A live Ethereum route execution is required. This is route coverage, not three Ethereum private payments. |
+| **Ethereum Sepolia live coverage** | 1 | 1 | 0 | The reconciled `0.803341 USDC` Ethereum Sepolia burn and attested Stellar arrival are part of Fragmented Private #1; this is route coverage, not three Ethereum private payments. |
 
 ### Gas Station evidence reconciliation
 

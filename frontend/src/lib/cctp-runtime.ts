@@ -125,6 +125,8 @@ export interface CctpExecutionProgress {
   stage: string;
   label: string;
   requiresWalletAuthorization: boolean;
+  /** Context shown immediately before each customer-controlled wallet request. */
+  authorizationContext?: EvmWalletAuthorizationContext;
   transactionHash?: string;
   transactionState?: EvmTransactionState;
   observationSource?: "configured-public-rpc" | "bound-injected-provider";
@@ -136,6 +138,20 @@ export interface CctpExecutionProgress {
   lastSuccessfulCheckAt?: number | null;
   estimate?: string | null;
   error?: string;
+}
+
+export interface EvmWalletAuthorizationContext {
+  step: "approval" | "burn" | "transfer";
+  stepNumber: number;
+  totalSteps: number;
+  account: string;
+  network: string;
+  purpose: string;
+  amount: string;
+  asset: string;
+  spenderOrDestination: string;
+  nativeFeeWei?: string;
+  note?: string;
 }
 
 export interface RuntimeFailureDetails {
@@ -555,6 +571,20 @@ async function requestEvmProvider(
   });
   try {
     return await Promise.race([request, deadline]);
+  } catch (error) {
+    // Some EIP-1193 wallets reject with a plain `{ code, message, data }`
+    // object. Normalize that boundary so callers do not lose the actual
+    // provider failure behind an `instanceof Error` check.
+    if (error instanceof Error) throw error;
+    const details = describeRuntimeFailure(error);
+    const normalized = new Error(details.message || `The wallet rejected ${operation}.`);
+    normalized.name = details.name || "Eip1193ProviderError";
+    Object.assign(normalized, {
+      ...(details.code !== undefined ? { code: details.code } : {}),
+      ...(details.data !== undefined ? { data: details.data } : {}),
+      providerError: details,
+    });
+    throw normalized;
   } finally {
     if (timeout) clearTimeout(timeout);
   }
@@ -1543,6 +1573,32 @@ async function quoteInboundFee(
   return selectCctpFeeQuote(quotes, true);
 }
 
+async function revalidateEvmCctpAfterApproval(params: {
+  provider: Eip1193Provider;
+  route: EvmTestnetRoute;
+  from: string;
+  burnUnits6: bigint;
+  destinationDomain: number;
+  initialQuote: { minimumFeeBps: number; finalityThreshold: number };
+  reviewedBalanceUnits6?: string;
+  context: string;
+}): Promise<void> {
+  const [balance, refreshedQuote] = await Promise.all([
+    readEvmBalance(params.provider, params.route.usdc, params.from),
+    quoteInboundFee(params.route.domain, params.destinationDomain),
+  ]);
+  if (params.reviewedBalanceUnits6 !== undefined && balance.toString() !== params.reviewedBalanceUnits6) {
+    throw new Error(`${params.context}: the live source balance changed after approval; review the payment again; no burn was submitted.`);
+  }
+  if (balance < params.burnUnits6) {
+    throw new Error(`${params.context}: the live USDC balance is below the reviewed CCTP debit after approval; no burn was submitted.`);
+  }
+  if (refreshedQuote.minimumFeeBps !== params.initialQuote.minimumFeeBps ||
+      refreshedQuote.finalityThreshold !== params.initialQuote.finalityThreshold) {
+    throw new Error(`${params.context}: the live CCTP fee or finality quote changed after approval; review the payment again; no burn was submitted.`);
+  }
+}
+
 export interface CctpInboundRecovery {
   sourceTxHash: string;
   sourceChain: CctpEvmChain;
@@ -1943,8 +1999,7 @@ export async function executeStandardEvmPayment(params: {
   if (liveBalance < targetUnits6) throw new Error("The live USDC balance is below the reviewed Standard payment amount; no transfer was submitted.");
   if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
   const transfer = buildEvmUsdcTransferData({ recipient: params.merchantAddress.trim(), amount: targetUnits6 });
-  assertEvmGasSufficient(
-    await preflightEvmGas([{
+  const transferGas = await preflightEvmGas([{
       id: `standard-transfer:${params.sourceChain}:${params.sourceId || "source"}`,
       chain: params.sourceChain,
       label: `${route.label} merchant transfer`,
@@ -1953,13 +2008,25 @@ export async function executeStandardEvmPayment(params: {
       from,
       to: route.usdc,
       data: transfer,
-    }]),
-    "Standard merchant transfer",
-  );
+    }]);
+  assertEvmGasSufficient(transferGas, "Standard merchant transfer");
   emitProgress(params.onStep, params.onProgress, {
     stage: "wallet-authorization",
-      label: `Awaiting final ${route.label} payment confirmation in your wallet…`,
+    label: `Authorize the ${formatSixDecimalUnits(targetUnits6)} USDC merchant payment on ${route.label}.`,
     requiresWalletAuthorization: true,
+    authorizationContext: {
+      step: "transfer",
+      stepNumber: 1,
+      totalSteps: 1,
+      account: from,
+      network: route.label,
+      purpose: "Send the reviewed USDC payment to the merchant",
+      amount: formatSixDecimalUnits(targetUnits6),
+      asset: `USDC at ${route.usdc}`,
+      spenderOrDestination: params.merchantAddress.trim(),
+      nativeFeeWei: transferGas.legs[0]?.estimatedCostWei.toString(),
+      note: "Verify the merchant address and amount in the wallet before confirming.",
+    },
   });
   const sourceTxHash = await sendEvmTransaction(
     provider,
@@ -1971,14 +2038,14 @@ export async function executeStandardEvmPayment(params: {
     (hash) => emitProgress(params.onStep, params.onProgress, {
       stage: "standard-transfer-submitted",
       label: `USDC transfer submitted on ${route.label}. Waiting for confirmation…`,
-      requiresWalletAuthorization: true,
+      requiresWalletAuthorization: false,
       transactionState: "submitted",
       transactionHash: hash,
     }),
     (observation) => emitProgress(params.onStep, params.onProgress, {
       stage: "standard-transfer-observation",
       label: observation.state === "confirmed" ? `USDC transfer confirmed on ${route.label}.` : `USDC transfer ${observation.state} on ${route.label}.`,
-      requiresWalletAuthorization: observation.state !== "confirmed",
+      requiresWalletAuthorization: false,
       transactionState: observation.state,
       observationSource: observation.source,
       observationError: observation.error,
@@ -2151,16 +2218,32 @@ export async function executeStandardEvmCctp(params: {
       from,
       to: burn.burn.to,
       data: burn.burn.data,
+      ...(currentAllowance < burnUnits6 ? {
+        deferUntilAllowance: true,
+        deferredReason: "The Standard CCTP burn estimate is refreshed after the exact allowance is confirmed.",
+      } : {}),
     });
-    assertEvmGasSufficient(
-      await preflightEvmGas(initialGasLegs),
-      "Standard CCTP funding",
-    );
+    const initialGas = await preflightEvmGas(initialGasLegs);
+    assertEvmGasSufficient(initialGas, "Standard CCTP funding");
     if (currentAllowance < burnUnits6) {
+      const approvalGas = initialGas.legs.find((leg) => leg.id === `standard-cctp-approval:${params.sourceChain}:${params.sourceId || "source"}`);
       emitProgress(params.onStep, params.onProgress, {
         stage: "wallet-authorization",
-        label: `Awaiting ${sourceRoute.label} wallet confirmation for the exact USDC allowance…`,
+        label: `Authorize the exact ${formatSixDecimalUnits(burnUnits6)} USDC allowance on ${sourceRoute.label}.`,
         requiresWalletAuthorization: true,
+        authorizationContext: {
+          step: "approval",
+          stepNumber: 1,
+          totalSteps: 2,
+          account: from,
+          network: sourceRoute.label,
+          purpose: "Approve the exact USDC amount for the Circle CCTP funding burn",
+          amount: formatSixDecimalUnits(burnUnits6),
+          asset: `USDC at ${sourceRoute.usdc}`,
+          spenderOrDestination: sourceRoute.tokenMessenger,
+          nativeFeeWei: approvalGas?.estimatedCostWei.toString(),
+          note: "Some wallet extensions may label a verified third-party contract as Unknown. Never guess, round up, or choose unlimited approval.",
+        },
       });
       approvalHash = await sendEvmTransaction(
         provider,
@@ -2172,7 +2255,7 @@ export async function executeStandardEvmCctp(params: {
         (hash) => emitProgress(params.onStep, params.onProgress, {
           stage: "approval-submitted",
           label: `USDC allowance submitted on ${sourceRoute.label}. Waiting for confirmation…`,
-          requiresWalletAuthorization: true,
+          requiresWalletAuthorization: false,
           transactionState: "submitted",
           transactionHash: hash,
           approvalTxHash: hash,
@@ -2180,7 +2263,7 @@ export async function executeStandardEvmCctp(params: {
         (observation) => emitProgress(params.onStep, params.onProgress, {
           stage: "approval-observation",
           label: `USDC allowance transaction ${observation.state} on ${sourceRoute.label}.`,
-          requiresWalletAuthorization: observation.state !== "confirmed",
+          requiresWalletAuthorization: false,
           transactionState: observation.state,
           observationSource: observation.source,
           observationError: observation.error,
@@ -2191,11 +2274,22 @@ export async function executeStandardEvmCctp(params: {
         `${params.sourceChain}:${params.sourceId || "unknown"}:standard-cctp-approval`,
       );
       const confirmedAllowance = await readEvmAllowance(provider, sourceRoute.usdc, from, sourceRoute.tokenMessenger);
-      if (confirmedAllowance < burnUnits6) throw new Error("The confirmed USDC allowance is below the exact Standard CCTP burn; no burn was submitted.");
+      if (confirmedAllowance !== burnUnits6) {
+        throw new Error(`The confirmed USDC allowance (${confirmedAllowance.toString()} units) does not exactly match the reviewed Standard CCTP amount (${burnUnits6.toString()} units); no burn was submitted. Resolve the allowance and review again.`);
+      }
+      await revalidateEvmCctpAfterApproval({
+        provider,
+        route: sourceRoute,
+        from,
+        burnUnits6,
+        destinationDomain: destinationRoute.domain,
+        initialQuote: quote,
+        reviewedBalanceUnits6: params.approvedBalanceUnits6,
+        context: "Standard CCTP post-approval validation",
+      });
     }
     if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, sourceRoute);
-    assertEvmGasSufficient(
-      await preflightEvmGas([{
+    const finalGas = await preflightEvmGas([{
         id: `standard-cctp-burn-final:${params.sourceChain}:${params.sourceId || "source"}`,
         chain: params.sourceChain,
         label: `${sourceRoute.label} CCTP burn`,
@@ -2204,15 +2298,27 @@ export async function executeStandardEvmCctp(params: {
         from,
         to: burn.burn.to,
         data: burn.burn.data,
-      }]),
-      "Standard CCTP burn",
-    );
+      }]);
+    assertEvmGasSufficient(finalGas, "Standard CCTP burn");
     await simulateEvmTransaction(provider, from, burn.burn.to, burn.burn.data, "Standard CCTP burn");
     emitProgress(params.onStep, params.onProgress, {
       stage: "wallet-authorization",
-      label: `Awaiting ${sourceRoute.label} wallet confirmation for the Standard CCTP burn…`,
+      label: `Authorize the ${formatSixDecimalUnits(burnUnits6)} USDC CCTP funding burn on ${sourceRoute.label}.`,
       requiresWalletAuthorization: true,
       approvalTxHash: approvalHash,
+      authorizationContext: {
+        step: "burn",
+        stepNumber: currentAllowance < burnUnits6 ? 2 : 1,
+        totalSteps: currentAllowance < burnUnits6 ? 2 : 1,
+        account: from,
+        network: sourceRoute.label,
+        purpose: "Move the reviewed USDC to the selected destination through Circle CCTP",
+        amount: formatSixDecimalUnits(burnUnits6),
+        asset: `USDC at ${sourceRoute.usdc}`,
+        spenderOrDestination: burn.burn.to,
+        nativeFeeWei: finalGas.legs[0]?.estimatedCostWei.toString(),
+        note: "This is the reviewed CCTP burn. Verify the network and amount in the wallet before confirming.",
+      },
     });
     sourceTxHash = await sendEvmTransaction(
       provider,
@@ -2225,7 +2331,7 @@ export async function executeStandardEvmCctp(params: {
         emitProgress(params.onStep, params.onProgress, {
           stage: "burn-submitted",
           label: `Standard CCTP funding leg submitted on ${sourceRoute.label}. Waiting for confirmation…`,
-          requiresWalletAuthorization: true,
+          requiresWalletAuthorization: false,
           transactionState: "submitted",
           transactionHash: hash,
           approvalTxHash: approvalHash,
@@ -2241,7 +2347,7 @@ export async function executeStandardEvmCctp(params: {
       (observation) => emitProgress(params.onStep, params.onProgress, {
         stage: "burn-observation",
         label: `Standard CCTP funding leg ${observation.state} on ${sourceRoute.label}.`,
-        requiresWalletAuthorization: observation.state !== "confirmed",
+        requiresWalletAuthorization: false,
         transactionState: observation.state,
         observationSource: observation.source,
         observationError: observation.error,
@@ -2550,17 +2656,33 @@ export async function executeEvmToConfidentialVault(params: {
       from,
       to: burn.burn.to,
       data: burn.burn.data,
+      ...(currentAllowance < burnUnits6 ? {
+        deferUntilAllowance: true,
+        deferredReason: "The private CCTP burn estimate is refreshed after the exact allowance is confirmed.",
+      } : {}),
     });
-    assertEvmGasSufficient(
-      await preflightEvmGas(initialGasLegs),
-      "Private CCTP funding",
-    );
+    const initialGas = await preflightEvmGas(initialGasLegs);
+    assertEvmGasSufficient(initialGas, "Private CCTP funding");
     if (currentAllowance < burnUnits6) {
+      const approvalGas = initialGas.legs.find((leg) => leg.id === `private-cctp-approval:${params.sourceChain}:${params.sourceId || "source"}`);
       emitProgress(params.onStep, params.onProgress, {
         stage: "wallet-authorization",
-        label: "Authorizing exact USDC allowance…",
-          requiresWalletAuthorization: true,
-        });
+        label: `Authorize the exact ${formatSixDecimalUnits(burnUnits6)} USDC allowance on ${route.label}.`,
+        requiresWalletAuthorization: true,
+        authorizationContext: {
+          step: "approval",
+          stepNumber: 1,
+          totalSteps: 2,
+          account: from,
+          network: route.label,
+          purpose: "Approve the exact USDC amount for private settlement through Stellar",
+          amount: formatSixDecimalUnits(burnUnits6),
+          asset: `USDC at ${route.usdc}`,
+          spenderOrDestination: route.tokenMessenger,
+          nativeFeeWei: approvalGas?.estimatedCostWei.toString(),
+          note: "Some wallet extensions may label a verified third-party contract as Unknown. Never guess, round up, or choose unlimited approval.",
+        },
+      });
       if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
       approvalHash = await sendEvmTransaction(
         provider,
@@ -2572,7 +2694,7 @@ export async function executeEvmToConfidentialVault(params: {
         (hash) => emitProgress(params.onStep, params.onProgress, {
           stage: "approval-submitted",
           label: `USDC allowance transaction submitted (${hash.slice(0, 10)}…). Waiting for confirmation…`,
-          requiresWalletAuthorization: true,
+          requiresWalletAuthorization: false,
           transactionState: "submitted",
           transactionHash: hash,
           approvalTxHash: hash,
@@ -2582,7 +2704,7 @@ export async function executeEvmToConfidentialVault(params: {
           label: observation.replacementOf
             ? `MetaMask replacement approval ${observation.hash.slice(0, 10)}… found for obsolete hash ${observation.replacementOf.slice(0, 10)}….`
             : `USDC allowance transaction ${observation.state} (${observation.hash.slice(0, 10)}…).`,
-          requiresWalletAuthorization: true,
+          requiresWalletAuthorization: false,
           transactionState: observation.state,
           observationSource: observation.source,
           observationError: observation.error,
@@ -2598,37 +2720,56 @@ export async function executeEvmToConfidentialVault(params: {
       } catch (error) {
         throw evmExecutionError("CCTP approval post-approval validation", error, approvalHash);
       }
-      if (confirmedAllowance < burnUnits6) {
-        throw new Error(`The confirmed USDC allowance (${confirmedAllowance.toString()} units) is below the exact CCTP burn (${burnUnits6.toString()} units); no burn was submitted.`);
+      if (confirmedAllowance !== burnUnits6) {
+        throw new Error(`The confirmed USDC allowance (${confirmedAllowance.toString()} units) does not exactly match the reviewed private CCTP amount (${burnUnits6.toString()} units); no burn was submitted. Resolve the allowance and review again.`);
       }
-      emitProgress(params.onStep, params.onProgress, {
-        stage: "allowance-confirmed",
-        label: `Allowance confirmed (${approvalHash.slice(0, 10)}…). Authorizing CCTP burn…`,
-        requiresWalletAuthorization: true,
-        transactionHash: approvalHash,
-        approvalTxHash: approvalHash,
+      await revalidateEvmCctpAfterApproval({
+        provider,
+        route,
+        from,
+        burnUnits6,
+        destinationDomain: CCTP_STELLAR_DOMAIN,
+        initialQuote: quote,
+        reviewedBalanceUnits6: params.approvedBalanceUnits6,
+        context: "Private CCTP post-approval validation",
       });
     } else {
-      emitProgress(params.onStep, params.onProgress, {
-        stage: "allowance-confirmed",
-        label: "Existing USDC allowance covers the exact CCTP burn. Authorizing CCTP burn…",
-        requiresWalletAuthorization: true,
-      });
+      // The final burn estimate below is the authoritative read immediately
+      // before the burn authorization, whether allowance was pre-existing or
+      // confirmed in this execution.
     }
+    const finalGas = await preflightEvmGas([{
+      id: `private-cctp-burn-final:${params.sourceChain}:${params.sourceId || "source"}`,
+      chain: params.sourceChain,
+      label: `${route.label} CCTP private funding burn`,
+      provider,
+      rpcUrl: route.rpcUrl,
+      from,
+      to: burn.burn.to,
+      data: burn.burn.data,
+    }]);
+    assertEvmGasSufficient(finalGas, "Private CCTP burn");
+    emitProgress(params.onStep, params.onProgress, {
+      stage: "allowance-confirmed",
+      label: `Allowance confirmed. Authorize the ${formatSixDecimalUnits(burnUnits6)} USDC CCTP burn on ${route.label}.`,
+      requiresWalletAuthorization: true,
+      transactionHash: approvalHash,
+      approvalTxHash: approvalHash,
+      authorizationContext: {
+        step: "burn",
+        stepNumber: currentAllowance < burnUnits6 ? 2 : 1,
+        totalSteps: currentAllowance < burnUnits6 ? 2 : 1,
+        account: from,
+        network: route.label,
+        purpose: "Move the reviewed USDC to Stellar for private settlement",
+        amount: formatSixDecimalUnits(burnUnits6),
+        asset: `USDC at ${route.usdc}`,
+        spenderOrDestination: burn.burn.to,
+        nativeFeeWei: finalGas.legs[0]?.estimatedCostWei.toString(),
+        note: "Verify the network, amount and CCTP contract in the wallet before confirming.",
+      },
+    });
     if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
-    assertEvmGasSufficient(
-      await preflightEvmGas([{
-        id: `private-cctp-burn-final:${params.sourceChain}:${params.sourceId || "source"}`,
-        chain: params.sourceChain,
-        label: `${route.label} CCTP private funding burn`,
-        provider,
-        rpcUrl: route.rpcUrl,
-        from,
-        to: burn.burn.to,
-        data: burn.burn.data,
-      }]),
-      "Private CCTP burn",
-    );
     sourceTxHash = await sendEvmTransaction(
       provider,
       from,
@@ -2639,7 +2780,7 @@ export async function executeEvmToConfidentialVault(params: {
       (hash) => emitProgress(params.onStep, params.onProgress, {
         stage: "burn-submitted",
         label: `CCTP burn transaction submitted (${hash.slice(0, 10)}…). Waiting for confirmation…`,
-        requiresWalletAuthorization: true,
+        requiresWalletAuthorization: false,
         transactionState: "submitted",
         transactionHash: hash,
         approvalTxHash: approvalHash,
@@ -2649,7 +2790,7 @@ export async function executeEvmToConfidentialVault(params: {
           label: observation.replacementOf
             ? `MetaMask replacement burn ${observation.hash.slice(0, 10)}… found for obsolete hash ${observation.replacementOf.slice(0, 10)}….`
             : `CCTP burn transaction ${observation.state} (${observation.hash.slice(0, 10)}…).`,
-          requiresWalletAuthorization: true,
+          requiresWalletAuthorization: false,
           transactionState: observation.state,
           observationSource: observation.source,
           observationError: observation.error,

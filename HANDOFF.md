@@ -1,8 +1,117 @@
 # Tacenda handoff
 
+## Payment reconciliation and contextual authorization UX — 2026-12-31
+
+The live `1.200000 USDC` Base + Ethereum Sepolia fragmented private payment is
+preserved and fully reconciled. The earlier `0.000231 USDC` receipt display was
+incomplete: the reviewed `0.000431 USDC` reserve consists of Circle
+`0.000131`, two SPP deposit fees `0.000200` and SPP withdrawal `0.000100`, with
+no unused reserve. Ethereum's manual `1.300000 USDC` approval left
+`0.496659 USDC`; do not revoke it without separate authorization. Full evidence
+is in [`docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md`](docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md).
+
+The existing payment path now carries contextual authorization instructions,
+requires exact post-approval allowance equality before burn, re-estimates burn
+gas after approval, shows precise native fees, maps progress to customer terms,
+and offers `Recalculate and review` for an unfunded network-change failure.
+Receipt fees are separated into Circle, SPP pool and native wallet gas. Focused
+checks pass: payment UX 3/3, Pay 6/6, UI workflow 11/11, CCTP 10/10, gas
+preflight 10/10, receipt 2/2, TypeScript and diff checks. No new transaction,
+signature, storage mutation, push or deployment occurred. Fresh headless Brave
+capture was attempted but blocked by the Mac compositor; prior 100% screenshot
+evidence remains the rendered layout boundary.
+
+## Fragmented Private #1 live reconciliation — 2026-12-31
+
+The reported `1.200000 USDC` Base + Ethereum Sepolia private payment is now
+independently reconciled without submitting another transaction. Evidence is
+in [`docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md)
+and the new Demo 5 section of the transaction ledger. The graph contains one
+successful approval/burn on each source, exact Stellar arrivals
+`0.3970390` and `0.8032610`, SPP deposits
+`2f4ab538…a677` and `c31336b1…866d`, one outbound private burn
+`f519c973…a29ed`, and one Base merchant mint
+`0x1d16ba7a…67a98` for exactly `1.200000 USDC`.
+
+The reviewed gross debit `1.200431 USDC` equals Base `0.397090` plus Ethereum
+`0.803341` and matches the actual source debits. The complete fee disposition
+is Circle `0.000131`, two SPP deposit fees `0.000200`, SPP withdrawal fee
+`0.000100`, outbound Circle fee `0`; the earlier `0.000231` UI line omitted
+the two deposit fees. Ethereum’s manually entered `1.300000 USDC` approval
+left a confirmed `0.496659 USDC` residual; Base’s bounded approval was fully
+consumed. Do not revoke it without separate authorization.
+
+This run qualifies as corrected fragmented payment #1, Pay Privately and live
+Ethereum route coverage. It does not complete the remaining two corrected-cap
+runs or any Receive checkout quota. The payout G is separate from the funding
+G but is reused from the earlier P2 record; state separate payout signing from
+per-payment fresh identity claims.
+
 Checkpoint: 2026-12-31
 Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Network and budget: Stellar/Circle Testnets only, $0
+
+## Urgent Private Vault reopening incident — 2026-12-31
+
+The original Brave storage disappearance remains unresolved. The approved
+clean-profile reconstruction has completed in the dedicated Brave profile, and
+Vault lock/unlock succeeded. Preserve the existing Chrome and Brave profiles
+and both encrypted backups; do not reconstruct again, modify browser storage,
+create an identity, or submit a transaction without fresh approval.
+
+The pinned `stellar-private-payments@0.5.0` worker was exercised in a
+disposable browser: default encrypted `create → close → open` passed;
+`createNew: true` against an existing DB produced the exact purpose-mismatch
+error; valid `createNew: false` reopen passed; empty directory overrides
+failed. The adapter now classifies the mismatch and fails closed. The approved
+clean-profile reconstruction has now completed in the dedicated Brave profile
+and Vault lock/unlock succeeded. The original storage disappearance remains
+unresolved; reconstruction success is not a claim that the incident was caused
+or fully resolved. See
+[`docs/PRIVATE_VAULT_REOPENING_INCIDENT_2026-12-31.md`](docs/PRIVATE_VAULT_REOPENING_INCIDENT_2026-12-31.md).
+
+## Allowance-aware payment review — 2026-12-31
+
+The live review deadlock was reproduced as a zero-allowance dependency:
+`eth_estimateGas` for the Base and Ethereum CCTP burns reverted with
+`ERC20: transfer amount exceeds allowance` before the approval could be
+authorized. The shared preflight now estimates exact bounded approvals and
+marks dependent burns as deferred. After an approval confirms, the execution
+path rereads allowance and source balance, refreshes the Circle quote/finality,
+and performs the final burn gas estimate before requesting burn authorization.
+Sufficient allowances estimate the burn directly. Standard and Private paths
+share the correction; no transaction was submitted while applying it.
+
+The current raw approval reserves are Base
+`404,928,000,000` wei (`0.000000404928 ETH`) and Ethereum
+`274,379,273` wei (`0.000000000274379273 ETH`) with the current review amounts.
+The former `0 ETH` display was six-decimal truncation. The review now shows
+the precise sub-micro-ETH value and an expandable raw wei view.
+
+The review modal and private-payment preparation modal now use the focused UI
+polish scope: wider desktop layout, side-by-side information,
+viewport-bounded scrollable content, persistent footer, compact spacing,
+expandable technical details, responsive mobile behavior and accessible primary
+actions at 100% and 75% zoom. This polish does not change the authorization
+sequence or financial validation.
+
+## Immediate Pay usability correction — 2026-12-31
+
+The focused modal and interaction correction is now implemented. Preparation,
+readiness, review, retry and start-payment handlers have operation-level guards,
+immediate loading feedback and failure restoration. The Pay workspace uses a
+centered 1120px desktop boundary. The modal has a fixed header/footer, a
+viewport-bounded scroll region, compact summary, aligned funding rows and
+side-by-side EVM authorization cards. Financial logic and authorization
+sequencing are unchanged.
+
+UI workflow 9/9, gas preflight 10/10, payment regression 6/6, TypeScript and
+diff checks pass. Rendered evidence is in
+[`docs/UI_POLISH_ACCEPTANCE_2026-12-31.md`](docs/UI_POLISH_ACCEPTANCE_2026-12-31.md).
+The modal screenshots use an isolated non-transactional session draft and do not
+prove live wallet execution. No transaction was signed or broadcast. The
+production build is pending because the existing development server owns port
+3001 and was intentionally left running.
 
 ## Final responsive/mobile polish checkpoint — 2026-12-31
 
@@ -1877,3 +1986,25 @@ customer acceptance, gasless research, Solana implementation and any new
 route or feature work have not started. Preserve the existing browser state,
 wallet identities, deployed contracts and unrelated dirty worktree changes
 when continuing.
+
+## UI dimensions and payment retry handoff — 2026-12-31
+
+The latest focused correction is documented in
+`docs/UI_DIMENSIONS_AND_RETRY_ACCEPTANCE_2026-12-31.md`. The application now
+uses the mandated responsive width bands and compact 3:2 Pay workspace. The
+review modal has a persistent footer and exact 75vw/1120px/`100dvh - 48px`
+constraints. Full-viewport screenshots were captured at 1280×800, 1440×900,
+1536×864, 360×800 and 390×844 at 100% zoom.
+
+Retry gas is now operation-scoped: failed gas state is cleared before the
+allocator rebuilds the exact plan; one fresh read-only review runs after the
+plan is ready; repeated failure, cancellation, timeout and stale completion
+release all guards. A locked private payment renders the existing saved Vault
+unlock interaction inside Pay and resumes the preserved draft after success.
+
+Verification is green for TypeScript, diff check, UI `11/11`, gas retry `4/4`,
+gas preflight `10/10` and Pay `6/6`. The render used an isolated non-signing
+profile with the 1.200000 USDC private review values. Do not treat it as live
+wallet authorization, mobile transaction execution or proof that the real
+customer passphrase continuation has been exercised. No signatures,
+broadcasts, deployment or push occurred.

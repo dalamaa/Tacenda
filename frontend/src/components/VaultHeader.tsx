@@ -87,7 +87,7 @@ export function VaultHeader({
   return (
     <>
       <header className="sticky top-0 z-30 border-b border-white/[0.08] bg-[#090A0D]/90 backdrop-blur-md">
-        <div className="mx-auto flex min-h-14 max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-0">
+        <div className="mx-auto flex min-h-14 w-[calc(100%_-_32px)] flex-wrap items-center justify-between gap-2 py-2 lg:w-[85vw] sm:flex-nowrap sm:gap-3 sm:py-0 xl:w-[60vw]">
           {/* Brand */}
           <div className="flex items-center gap-2.5">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">

@@ -72,6 +72,45 @@ test("Pay starts clean, preserves locked Vault visibility, and keeps Activity au
   assert.match(activity, /Gas Station/);
 });
 
+test("Pay preparation and review provide guarded feedback in a viewport-bounded modal", () => {
+  assert.match(pay, /preparationOperationRef/);
+  assert.match(pay, /readinessOperationRef/);
+  assert.match(pay, /reviewOperationRef/);
+  assert.match(pay, /retryGasOperationRef/);
+  assert.match(pay, /startPaymentOperationRef/);
+  assert.match(pay, /Prepare identities/);
+  assert.match(pay, /Checking readiness/);
+  assert.match(pay, /Checking live wallet authorizations/);
+  assert.match(pay, /Checking gas/);
+  assert.match(pay, /Preparing payment/);
+  assert.match(pay, /Restoring/);
+  assert.match(pay, /max-h-\[calc\(100dvh-48px\)\]/);
+  assert.match(pay, /w-\[75vw\]/);
+  assert.match(pay, /max-w-\[1120px\]/);
+  assert.match(pay, /overflow-y-auto/);
+  assert.match(pay, /Network authorization/);
+  assert.match(pay, /lg:grid-cols-2/);
+  assert.match(pay, /Exact source plan/);
+});
+
+test("Pay gas retry and locked-Vault continuation retain operation safety", () => {
+  assert.match(pay, /gasRetryRequested/);
+  assert.match(pay, /retryGasTimeoutRef/);
+  assert.match(pay, /setGasRetryRequested\(false\)/);
+  assert.match(pay, /gasPreflightControllerRef\.current\?\.abort\(\)/);
+  assert.match(pay, /reviewRunRef/);
+  assert.match(pay, /SppVaultUnlockForm/);
+  assert.match(pay, /onVaultAccessChange/);
+  assert.match(pay, /vaultUnlockResumeRef\.current = true/);
+  assert.match(pay, /No transaction was submitted/);
+});
+
+test("The workspace uses the approved responsive width bands and compact split", () => {
+  assert.match(page, /w-\[calc\(100%_-_32px\)\].*lg:w-\[85vw\].*xl:w-\[60vw\]/s);
+  assert.match(pay, /gap-3 lg:grid-cols-\[3fr_2fr\]/);
+  assert.match(pay, /sm:w-\[75vw\]/);
+});
+
 test("Connected Wallet Assets scales with grouped filters and explicit fixtures", () => {
   assert.match(assets, /ASSET_NETWORK_GROUP_FIXTURE_COUNTS/);
   assert.ok(assets.includes("[3, 10, 20]"));

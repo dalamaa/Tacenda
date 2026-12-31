@@ -457,7 +457,7 @@ export function SppVaultPanel({
               onChange={(event) => setPassphrase(event.target.value)}
               autoComplete="current-password"
               spellCheck={false}
-              className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 text-sm text-white outline-none focus:border-emerald-400/60"
+              className="mt-1 min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#111318] px-3 text-[13px] text-white outline-none focus:border-emerald-400/60"
             />
             <button type="submit" disabled={busy || !passphrase} className="mt-3 min-h-[40px] rounded-lg bg-emerald-500 px-3.5 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-40">
               {busy ? "Unlocking and synchronizing…" : "Unlock SPP Vault"}

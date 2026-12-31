@@ -90,6 +90,38 @@ Accounting: `.4901000` reviewed source debit = `.4900000` withdrawal/recipient c
 
 Verdict: **LIVE VERIFIED for one historical private-only settlement**. It proves private-only spending and fresh payout signing, but not that specific Client A/B notes funded the withdrawal.
 
+## Demo 5 — Fragmented Private #1, `1.200000 USDC`
+
+Customer journey: one connected wallet with Base Sepolia and Ethereum Sepolia
+balances → Circle CCTP → Stellar CCTP arrivals → two SPP deposits → private
+withdrawal → Stellar CCTP → Base Sepolia merchant. This is the first corrected
+fragmented-cap execution and the first live Ethereum Sepolia customer route
+execution. Full reconciliation, including approval residuals and native fees,
+is in [`FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md).
+
+| Stage | Result | Evidence |
+| --- | --- | --- |
+| Base approval | Exact `0.397090 USDC` approval to TokenMessenger; fully consumed | [`0x294e601d…057706`](https://sepolia.basescan.org/tx/0x294e601db91863bd3d4faad0e716b2ee4c69f9295a2bcd4874d51eaefa057706) |
+| Ethereum approval | Customer manually granted `1.300000 USDC`; `0.803341` consumed and `0.496659` remains | [`0xed7e0c09…1e5eb`](https://sepolia.etherscan.io/tx/0xed7e0c096788283033c943898908bb5b345f4e7abe1a68bc6bc00162d5d1e5eb) |
+| Base source burn | `0.397090` gross; `0.000051` Circle fee; `0.397039` net | [`0xdcf42532…673fb`](https://sepolia.basescan.org/tx/0xdcf42532fff97fa860906122e2baa33420bad844552da9852ec8c0f511c673fb) |
+| Ethereum source burn | `0.803341` gross; `0.000080` Circle fee; `0.803261` net | [`0x3a46f2d4…39fd8`](https://sepolia.etherscan.io/tx/0x3a46f2d4a0e538cff2c9277fd07038290d51fddb4a53ca48266adbf148f39fd8) |
+| Stellar arrivals | `0.3970390` and `0.8032610` credited to the funding G | [`6b3d7fee…120f4`](https://stellar.expert/explorer/testnet/tx/6b3d7feed4820e61209c31530fb707f604d61d49a9818a8ada8599a4718120f4), [`74f8aa29…9c98`](https://stellar.expert/explorer/testnet/tx/74f8aa290c161d54538a657f17096de08558d793201583d23b457f431f439c98) |
+| SPP deposits | Two successful deposits; each incurs the deployed `0.0001000 USDC` pool fee | [`2f4ab538…a677`](https://stellar.expert/explorer/testnet/tx/2f4ab538f07bbc4d4543cc883ace0b0603b600dba5a5c9515713ffc6516ea677), [`c31336b1…866d`](https://stellar.expert/explorer/testnet/tx/c31336b1876fd8c86c524a6a9986b94f42743067b95e7a1d87bd755f14d2866d) |
+| Private withdrawal / outbound burn | One successful `1.200000 USDC` burn from payout G; outbound Circle fee `0` | [`f519c973…a29ed`](https://stellar.expert/explorer/testnet/tx/f519c9736365a300aa1e1a9ec2e254a75cc1d700bb523832782bacb42faa29ed), [Circle Iris](https://iris-api-sandbox.circle.com/v2/messages/27?transactionHash=f519c9736365a300aa1e1a9ec2e254a75cc1d700bb523832782bacb42faa29ed) |
+| Final merchant credit | Exact `1.200000 USDC` to `0xd14f8675…ee71b`; one successful receiveMessage | [`0x1d16ba7a…67a98`](https://sepolia.basescan.org/tx/0x1d16ba7a3462b351dd42a7d2d948ba14b6bef9f2b0d02847def4511d67567a98) |
+
+Accounting: `0.397090 + 0.803341 = 1.200431` gross. Circle inbound fees
+total `0.000131`; two SPP deposit fees total `0.000200`; the SPP withdrawal
+fee is `0.000100`; the outbound Circle fee is zero. The complete fee total is
+therefore `0.000431`, leaving an exact `1.200000` merchant credit. The same
+payout G appears in the earlier P2 record, so this run proves separate payout
+signing but does not prove per-payment identity freshness.
+
+Verdict: **LIVE VERIFIED for one corrected-cap fragmented private execution
+and one Ethereum Sepolia customer route execution**. This run qualifies under
+Pay Privately and corrected fragmented payments. It does not complete either
+three-run category by itself.
+
 ## Recovery evidence — isolated Brave Path A, no new transaction
 
 On 2026-12-31, the encrypted identity backup was imported into a separate

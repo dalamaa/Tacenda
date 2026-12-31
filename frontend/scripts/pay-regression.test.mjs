@@ -115,5 +115,10 @@ test("Pay preserves reviewed provider bindings and shares fragmented funding acr
   assert.match(spendSource, /stage: "checking-payment"/);
   assert.match(runtimeSource, /requestEip6963Providers\(\)/);
   assert.match(runtimeSource, /selected wallet did not respond/);
+  assert.match(runtimeSource, /EIP-1193 wallets reject with a plain/i);
+  assert.match(runtimeSource, /normalized = new Error/);
+  assert.match(spendSource, /sanitizedReviewFailure/);
+  assert.match(spendSource, /read-only authorization review failed/);
+  assert.match(spendSource, /reviewStage = `wallet authorization preparation on/);
   assert.match(discoverySource, /A persisted provider key is an explicit wallet binding/);
 });

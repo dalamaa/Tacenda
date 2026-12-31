@@ -17,6 +17,20 @@ export interface EvmGasLeg {
   data: string;
   /** EVM legs are customer-paid by default. Relayed legs are documented but not charged to this wallet. */
   payer?: "customer" | "relayer";
+  /**
+   * A dependent transaction whose estimate is invalid until a preceding
+   * allowance/approval transaction is confirmed. It is reported to the caller
+   * but deliberately excluded from the initial RPC estimate.
+   */
+  deferUntilAllowance?: boolean;
+  deferredReason?: string;
+}
+
+export interface EvmGasDeferredLeg {
+  id: string;
+  chain: EvmGasChain;
+  label: string;
+  reason: string;
 }
 
 export interface EvmGasLegQuote {
@@ -53,6 +67,7 @@ export interface EvmGasPreflightResult {
   legs: EvmGasLegQuote[];
   chains: EvmGasChainQuote[];
   errors: string[];
+  deferredLegs: EvmGasDeferredLeg[];
 }
 
 export const EVM_GAS_RESERVE_BUFFER_BPS = 12_000;
@@ -282,13 +297,22 @@ export async function preflightEvmGas(
   if (!Number.isInteger(bufferBps) || bufferBps < 10_000 || bufferBps > 50_000) {
     throw new Error("The native gas reserve buffer is invalid.");
   }
-  legs.forEach(validateLeg);
-  if (legs.length === 0) {
-    return { checkedAt: Date.now(), bufferBps, ok: true, status: "ready", legs: [], chains: [], errors: [] };
+  const deferredLegs = legs
+    .filter((leg) => leg.deferUntilAllowance)
+    .map((leg) => ({
+      id: leg.id,
+      chain: leg.chain,
+      label: leg.label,
+      reason: leg.deferredReason || "This transaction will be estimated after the exact allowance is confirmed.",
+    }));
+  const activeLegs = legs.filter((leg) => !leg.deferUntilAllowance);
+  activeLegs.forEach(validateLeg);
+  if (activeLegs.length === 0) {
+    return { checkedAt: Date.now(), bufferBps, ok: true, status: "ready", legs: [], chains: [], errors: [], deferredLegs };
   }
 
   const grouped = new Map<EvmGasChain, EvmGasLeg[]>();
-  for (const leg of legs) {
+  for (const leg of activeLegs) {
     const group = grouped.get(leg.chain) || [];
     group.push(leg);
     grouped.set(leg.chain, group);
@@ -364,13 +388,16 @@ export async function preflightEvmGas(
     legs: allLegQuotes,
     chains,
     errors,
+    deferredLegs,
   };
 }
 
-export function formatNativeWei(value: bigint, decimals = 6): string {
+export function formatNativeWei(value: bigint, decimals = 12): string {
+  if (value === 0n) return "0";
   const whole = value / 1_000_000_000_000_000_000n;
   const fraction = (value % 1_000_000_000_000_000_000n).toString().padStart(18, "0").slice(0, decimals);
-  return `${whole.toString()}.${fraction}`.replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
+  const formatted = `${whole.toString()}.${fraction}`.replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
+  return formatted === "0" ? `<0.${"0".repeat(Math.max(0, decimals - 1))}1` : formatted;
 }
 
 export function assertEvmGasSufficient(result: EvmGasPreflightResult, context: string): void {

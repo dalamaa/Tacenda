@@ -263,7 +263,7 @@ export function GasStationPanel({
       onDone={() => setConfirmationReceipt(null)}
     />}
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[12vh] backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="gas-station-title">
-      <div className="w-full max-w-xl rounded-2xl border border-white/[0.1] bg-[#111318] p-4 shadow-2xl">
+      <div className="max-h-[calc(100dvh-48px)] w-full max-w-[720px] overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#111318] p-3 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-400/10 text-amber-300">

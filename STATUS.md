@@ -1,10 +1,129 @@
 # Tacenda project status
 
+## Payment reconciliation and contextual authorization UX — 2026-12-31
+
+Status: **RECONCILED HISTORICAL PAYMENT PRESERVED; FOCUSED UX CORRECTION VERIFIED; NO NEW TRANSACTION SUBMITTED**. The completed 1.200000 USDC Base + Ethereum Sepolia fragmented private payment is fully reconciled, including the previously omitted two SPP deposit fees and the 0.496659 USDC Ethereum residual allowance. The exact evidence is in [`docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md`](docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md).
+
+The existing payment lifecycle now shows structured wallet authorization context before an actual approval, burn or Standard transfer request; validates that a newly confirmed approval exactly equals the reviewed amount; defers dependent burn gas until allowance confirmation; displays precise native fees; and provides `Recalculate and review` for an unfunded network/account-change failure. Receipt accounting now exposes Circle fees, SPP pool fees, native wallet gas and unused reserve separately. Focused checks pass: payment UX 3/3, Pay 6/6, UI workflow 11/11, CCTP 10/10, gas preflight 10/10, receipt 2/2, TypeScript and diff checks. The prior 100% rendered screenshots remain the layout evidence; a fresh headless Brave screenshot was not produced because the local compositor failed with `CVDisplayLinkCreateWithCGDisplay`.
+
+No browser state, Vault, identity backup, wallet account or live payment record was changed. No transaction was signed or broadcast. No remote push or deployment.
+
+## Fragmented Private #1 live reconciliation — 2026-12-31
+
+Status: **LIVE TESTNET GRAPH RECONCILED; UX correction work follows; no new
+transaction submitted during reconciliation**. The customer-reported Base +
+Ethereum Sepolia private payment to
+`0xd14f8675bbd8bf28f1d160d50dff01aa160ee71b` completed with exact
+`1.200000 USDC` merchant credit. Read-only Base, Ethereum, Circle Iris,
+Horizon and Soroban checks found one approval and burn per source, two exact
+Stellar arrivals, two successful SPP deposits, one `1.200000` outbound private
+burn and one Base destination mint. Source debits matched the reviewed
+`0.397090` + `0.803341` allocation exactly and both stayed inside the strict
+5% ceilings.
+
+The complete evidence and links are in
+[`docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md)
+and [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md).
+The review fee reserve `0.000431 USDC` reconciles to `0.000131` Circle inbound
+fees, `0.000200` two SPP deposit fees and `0.000100` SPP withdrawal fee; the
+previous `0.000231` receipt line omitted the deposit fees. No reserve remains
+unused. Ethereum approval was manually entered as `1.300000 USDC`; `0.803341`
+was consumed and `0.496659 USDC` remains authorized. No revocation was sent.
+
+The payout signer is distinct from the funding identity, but it matches the
+earlier P2 payout G, so the evidence proves separate payout signing rather
+than a newly generated per-payment identity. The capability matrix now counts
+four Pay Privately journeys, one corrected fragmented-cap journey and one live
+Ethereum coverage execution.
+
 Checkpoint date: 2026-12-31
 Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
+
+## Urgent Private Vault reopening incident — 2026-12-31
+
+Status: **ORIGINAL STORAGE INCIDENT UNRESOLVED; DEDICATED PROFILE RECOVERED;
+PAYMENT AUTHORIZATION PENDING**. Brave Profile 1 and the `http_localhost_3001` origin
+identifier match the accepted isolated recovery, but the accepted Brave SPP
+container `File System/005` is no longer present. The current profile instead
+shows a newer `.opfs-sahpool-encrypted` container with only small opaque files,
+and its Local Storage lacks the saved SPP funding-identity marker. Chrome Default
+still contains that marker and the preserved legacy pool. No storage, OPFS
+payload, identity backup or transaction was changed.
+
+The pinned SDK's real browser lifecycle passes `create → close → open`; it
+rejects `createNew: true` against an existing database with the exact reported
+purpose-mismatch error. The application now classifies that mismatch and fails
+closed without replacement or reconstruction. This is a storage-state/mode
+boundary, not evidence that the accepted post-withdrawal database was proven
+corrupt. The accepted withdrawal record remains valid, but post-withdrawal
+lock/reopen was never independently verified. An isolated second browser
+process reopened the same disposable database after a local development-server
+restart with purpose `open`. Full incident evidence is in
+[`docs/PRIVATE_VAULT_REOPENING_INCIDENT_2026-12-31.md`](docs/PRIVATE_VAULT_REOPENING_INCIDENT_2026-12-31.md).
+
+The approved clean-profile reconstruction has now been completed in the
+dedicated Brave profile and Vault lock/unlock succeeded. The original Brave
+storage disappearance remains unresolved; reconstruction success is not being
+presented as a resolution of that incident. Do not reconstruct again or modify
+browser storage without fresh approval. Fragmented Private #1 remains
+authorization-gated and no new transaction has been submitted.
+
+## Allowance-aware payment review — 2026-12-31
+
+Status: **READ-ONLY REVIEW VERIFIED; PAYMENT AUTHORIZATION PENDING**. The
+initial review deadlock was caused by estimating each CCTP burn while its exact
+USDC TokenMessenger allowance was zero. The shared preflight now estimates the
+exact bounded approval, explicitly defers the dependent burn estimate, and
+refreshes allowance, source balance, Circle quote/finality and burn gas after
+approval confirmation before presenting the burn authorization. Sufficient
+allowances continue to skip approval and estimate the burn directly. Standard
+and Private CCTP paths share this behavior; no approval or burn was submitted.
+
+The raw read-only approval checks for the current Base + Ethereum plan are:
+
+- Base Sepolia: `56,240` gas at `6,000,000` wei; approval cost
+  `337,440,000,000` wei; 20% reserve `404,928,000,000` wei
+  (`0.000000404928 ETH`).
+- Ethereum Sepolia: `140,018` gas at `1,633` wei; approval cost
+  `228,649,394` wei; 20% reserve `274,379,273` wei
+  (`0.000000000274379273 ETH`).
+
+The previous `0 ETH` display was precision truncation, not an estimation or
+aggregation failure. The UI now shows sub-micro-ETH values and expandable raw
+wei values. Focused gas-preflight tests pass **10/10**, TypeScript and diff
+checks pass. The live review must still be refreshed and presented for explicit
+customer authorization; no transaction signature or broadcast is authorized.
+
+### UI polish requirements applied in focused correction
+
+The payment-review and private-payment-preparation modals now use a wider
+desktop modal, side-by-side information where appropriate, viewport-bounded
+height, a scrollable content region, persistent action footer, compact spacing,
+expandable technical details, responsive mobile layout and an accessible
+primary action at 100% and 75% zoom. Financial validation remains the
+authorization boundary.
+
+## Immediate Pay usability correction — 2026-12-31
+
+The focused Pay usability correction is implemented and rendered in an isolated
+temporary Brave profile. Preparation, readiness, review, retry and start-payment
+actions now use operation-level duplicate guards and visible state-driven
+feedback. The workspace is centered at a 1120px desktop boundary. The
+preparation/review modal is viewport-bounded with a fixed footer, scrollable
+content, compact summary, aligned funding rows and side-by-side EVM
+authorization sections. The review allocation and financial safeguards were not
+changed.
+
+UI workflow 9/9, gas preflight 10/10, payment regression 6/6, TypeScript and
+diff checks pass. Rendered screenshots and the evidence boundary are in
+[`docs/UI_POLISH_ACCEPTANCE_2026-12-31.md`](docs/UI_POLISH_ACCEPTANCE_2026-12-31.md).
+The screenshots verify layout using an isolated non-transactional session draft;
+they do not claim live wallet execution. No transaction was signed or broadcast.
+The production build remains pending because the existing user development
+server occupies port 3001; it was not stopped.
 
 ## Final acceptance responsive/mobile audit — 2026-12-31
 
@@ -2532,3 +2651,25 @@ Solana implementation, or any further route work. Those remain separate
 future milestones. The current branch still contains unrelated staged and
 unstaged contract, research and implementation changes; they are intentionally
 excluded from this checkpoint.
+
+## Mandatory UI dimensions and retry reliability correction — 2026-12-31
+
+The Pay workspace now follows the approved exact dimensions: 60vw from 1280px,
+85vw from 1024px to 1279px, and 16px CSS margins below 1024px. Header and
+workspace share the same container. Pay uses a 3:2 split with a 12px gap. The
+review modal is 75vw, max 1120px, max-height `calc(100dvh - 48px)`, with one
+desktop summary row, a full-width recipient row, aligned source allocations,
+side-by-side network authorization and a persistent action footer.
+
+Gas retry now clears the failed operation-scoped plan, waits for the allocator
+to restore the exact sources, starts one fresh read-only review, times out
+fail-closed after 45 seconds and releases stale/cancelled guards. Locked private
+payments use the saved Vault unlock interface inside the payment preparation
+modal and resume the same draft after successful unlock without authorization.
+
+Full-viewport 100% screenshots and measured results are recorded in
+`docs/UI_DIMENSIONS_AND_RETRY_ACCEPTANCE_2026-12-31.md`. TypeScript, diff check,
+UI `11/11`, gas retry `4/4`, gas preflight `10/10` and Pay `6/6` pass. The
+isolated render is layout evidence only; no live wallet signature or broadcast
+was performed, and real-passphrase continuation remains unverified in this
+turn.

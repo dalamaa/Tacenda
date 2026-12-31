@@ -44,7 +44,50 @@ test("aggregates all approval and execution legs with a 20% native-gas reserve",
   assert.equal(result.chains[0].estimatedCostWei, 30_000n);
   assert.equal(result.chains[0].bufferedCostWei, 36_000n);
   assert.equal(result.chains[0].nativeBalanceWei, 36_000n);
+  assert.deepEqual(result.deferredLegs, []);
   assert.deepEqual(mock.calls, ["eth_getBalance", "eth_gasPrice", "eth_estimateGas", "eth_estimateGas"]);
+});
+
+test("does not deadlock on a zero or partial USDC allowance", async () => {
+  const calls = [];
+  const mock = {
+    async request({ method, params }) {
+      calls.push({ method, params });
+      if (method === "eth_getBalance") return "0xffff";
+      if (method === "eth_gasPrice") return "0x64";
+      if (method === "eth_estimateGas") {
+        if (params[0].data === "0x1234") {
+          throw new Error("execution reverted: ERC20: transfer amount exceeds allowance");
+        }
+        assert.equal(params[0].to, "0x2222222222222222222222222222222222222222");
+        return "0x64";
+      }
+      throw new Error(`unexpected method ${method}`);
+    },
+  };
+  for (const allowance of [0n, 500_000n]) {
+    const approval = leg(`approval-${allowance}`, mock, "0xabcd");
+    const burn = {
+      ...leg(`burn-${allowance}`, mock),
+      deferUntilAllowance: allowance < 1_000_000n,
+      deferredReason: "The burn estimate will be refreshed after the exact USDC allowance is confirmed.",
+    };
+    const result = await gas.preflightEvmGas([approval, burn]);
+    assert.equal(result.status, "ready");
+    assert.equal(result.legs.length, 1);
+    assert.equal(result.deferredLegs.length, allowance < 1_000_000n ? 1 : 0);
+    if (allowance < 1_000_000n) assert.match(result.deferredLegs[0].reason, /refreshed after/);
+  }
+  assert.equal(calls.filter((call) => call.method === "eth_estimateGas").length, 2);
+});
+
+test("estimates the burn after the allowance stage and skips approval when allowance is sufficient", async () => {
+  const sufficient = provider({ estimates: ["0x12c"] });
+  const result = await gas.preflightEvmGas([leg("burn-after-approval", sufficient)]);
+  assert.equal(result.status, "ready");
+  assert.equal(result.deferredLegs.length, 0);
+  assert.equal(result.legs[0].gasLimit, 0x12cn);
+  assert.deepEqual(sufficient.calls, ["eth_getBalance", "eth_gasPrice", "eth_estimateGas"]);
 });
 
 test("fails closed when the wallet has less than the buffered route reserve", async () => {
@@ -117,6 +160,12 @@ test("zero, insufficient, and sufficient native balances map to explicit readine
   assert.equal(sufficient.chains[0].readiness, "ready");
 });
 
+test("formats sub-micro-ETH gas reserves without displaying valid values as zero", () => {
+  assert.equal(gas.formatNativeWei(404_928_000_000n), "0.000000404928");
+  assert.equal(gas.formatNativeWei(325_961_904n), "0.000000000325");
+  assert.equal(gas.formatNativeWei(1n), "<0.000000000001");
+});
+
 test("portfolio and execution paths keep native-gas checks read-only and shared", async () => {
   const [portfolio, runtime, spend] = await Promise.all([
     readFile(new URL("../src/app/api/portfolio/route.ts", import.meta.url), "utf8"),
@@ -135,4 +184,13 @@ test("portfolio and execution paths keep native-gas checks read-only and shared"
   assert.match(spend, /USDC approval/);
   assert.match(spend, /private funding.*burn/);
   assert.match(spend, /filterGasEligibleSources/);
+  assert.match(runtime, /deferUntilAllowance: true/);
+  assert.match(runtime, /confirmedAllowance/);
+  assert.match(runtime, /revalidateEvmCctpAfterApproval/);
+  assert.match(runtime, /sendEvmTransaction\(/);
+  assert.match(runtime, /CCTP approval post-approval validation/);
+  assert.match(runtime, /live CCTP fee or finality quote changed after approval/);
+  assert.match(runtime, /private-cctp-burn-final/);
+  assert.match(runtime, /Standard CCTP burn/);
+  assert.match(spend, /Burn gas estimate deferred until allowance confirmation/);
 });

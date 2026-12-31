@@ -278,7 +278,7 @@ export default function HomePage() {
         onLinkSolana={() => linkSolanaToSession(session).then(setSession)}
       />
 
-      <main className="mx-auto max-w-6xl px-3 py-3 sm:px-5">
+      <main className="mx-auto w-[calc(100%_-_32px)] py-3 text-[13px] lg:w-[85vw] xl:w-[60vw]">
         <nav aria-label="Primary navigation" className="mb-3 flex items-center justify-between gap-2">
           <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#111318] p-0.5">
             <button
@@ -339,8 +339,9 @@ export default function HomePage() {
             session={session}
             confidentialRuntime={confidentialRuntime}
             sppVaultAccess={sppVaultAccess}
+            onVaultAccessChange={setSppVaultAccess}
+            onVaultBalanceChange={setLiveVaultBalanceUsdc}
             onOpenWalletPicker={() => setPickerOpen(true)}
-            onOpenVault={() => setActiveTab("vault")}
             onOpenGasStation={(requiredWei) => {
               setGasStationRequiredWei(requiredWei || "0");
               setGasStationOpen(true);
