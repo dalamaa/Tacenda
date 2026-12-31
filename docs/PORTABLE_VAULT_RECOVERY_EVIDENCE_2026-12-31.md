@@ -1,13 +1,13 @@
 # Portable Vault reconstruction evidence — 2026-12-31
 
-Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — PERSISTENCE
-VERIFIED — NO NEW TRANSACTION**.
+Status: **ISOLATED PATH A RECONSTRUCTION AND AUTHORIZED TESTNET WITHDRAWAL
+VERIFIED IN BRAVE — ORIGINAL CHROME PRESERVED**.
 
-This milestone was completed in Brave on `http://localhost:3001`, separate from
-the preserved original Chrome profile. The original Chrome OPFS database was
-not opened, copied, renamed, migrated, deleted or overwritten. No identity was
-replaced, no passphrase was changed, and no transaction was signed or
-submitted.
+The reconstruction portion of this milestone was completed in Brave on
+`http://localhost:3001`, separate from the preserved original Chrome profile.
+The original Chrome OPFS database was not opened, copied, renamed, migrated,
+deleted or overwritten. No identity was replaced and no passphrase was
+changed. The later authorized withdrawal is documented separately below.
 
 ## Recovered public identity
 
@@ -138,11 +138,11 @@ pool deposit minimum is `0.0100000 USDC` and deposits are open; that minimum
 does not apply to this withdrawal.
 
 Preflight evidence: [`portable-vault-brave-preflight-2026-12-31.png`](screenshots/portable-vault-brave-preflight-2026-12-31.png).
-No proof, signature, transaction envelope or submission was created. The
-exact Soroban XLM resource fee remains unknown because the pinned SDK's public
-`estimate` exposes only pool transaction count and USDC pool fees. Customer
-authorization is therefore still withheld until an unsigned-envelope
-simulation or equivalent exact XLM fee boundary is available.
+Before authorization, no proof, signature, transaction envelope or submission
+had been created. The exact Soroban XLM resource fee was not exposed because
+the pinned SDK's public `estimate` returns only pool transaction count and
+USDC pool fees; the supported withdrawal path determines the exact fee during
+standard SDK execution.
 
 The recovered Brave Vault was then locked through the visible application Lock
 control without changing browser storage or credentials. The locked-state
@@ -154,6 +154,61 @@ synchronized notes, the same owner/signer suffixes and the same successful
 preflight. The post-reopen screenshot is preserved at
 [`portable-vault-brave-unlocked-reopened-2026-12-31.png`](screenshots/portable-vault-brave-unlocked-reopened-2026-12-31.png).
 The original Chrome profile was not involved.
+
+## Authorized withdrawal and independent reconciliation
+
+The customer explicitly authorized one withdrawal of `0.0000010 USDC` to the
+existing controlled payout signer
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`, acknowledging the
+`0.0001000 USDC` pool fee and the Testnet XLM fee determined inside SDK
+execution. The application used the pinned SDK's standard `withdraw` path;
+it did not construct a custom transaction, use the original external funding
+wallet or modify the original Chrome storage.
+
+The transaction was independently read from Stellar Testnet Horizon and
+Soroban RPC:
+
+| Field | Verified result |
+| --- | --- |
+| Transaction hash | [`5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa`](https://stellar.expert/explorer/testnet/tx/5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa) |
+| Ledger / status | `6,541,060` / Horizon `successful`, Soroban `SUCCESS` |
+| Recipient | `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V` |
+| Recipient public credit | `0.0000010 USDC`; official USDC trustline present |
+| Horizon fee | `9,813,235` stroops = `0.9813235 XLM` |
+| Payout signer XLM | `9,999.5771998` before → `9,998.5958763` after; delta exactly `0.9813235 XLM` |
+
+The private note accounting independently reconciles the before and after
+Vault states:
+
+| State | Private balance | Notes | Spendable | Pending |
+| --- | ---: | ---: | ---: | ---: |
+| Before authorized withdrawal | `0.0097040 USDC` | `10` | `3` | `0` |
+| After confirmed withdrawal | `0.0096030 USDC` | `11` | `2` | `0` |
+
+The submitted preflight selected the `0.0097000 USDC` note. The exact private
+accounting is:
+
+```text
+submitted input                         0.0097000 USDC
+withdrawal                              0.0000010 USDC
+pool fee                                0.0001000 USDC
+new change note                         0.0095990 USDC
+remaining spendable notes               0.0095990 + 0.0000020 + 0.0000020
+                                         = 0.0096030 USDC
+```
+
+The consumed `0.0097000` note is now spent; the new `0.0095990` change note is
+unspent; the two pre-existing `0.0000020` notes remain unspent; and there are
+no pending notes. The after-submit UI immediately recalculated a new
+no-submit preview using `0.0096010` input and `0.0095020` expected remaining;
+that later preview is not part of the submitted transaction. The confirmed
+runtime capture is
+[`portable-vault-brave-withdrawal-confirmed-2026-12-31.png`](screenshots/portable-vault-brave-withdrawal-confirmed-2026-12-31.png).
+
+The original Chrome database and browser storage remain preserved. No
+additional funding or transaction was used. The earlier lock/reopen
+persistence acceptance was verified before spending; post-spend lock/reopen
+was not repeated.
 
 ## Final pre-authorization balance snapshot
 

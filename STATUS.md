@@ -6,10 +6,10 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
-## Portable Vault reconstruction and persistence success — 2026-12-31
+## Portable Vault withdrawal acceptance verified — 2026-12-31
 
-Status: **ISOLATED PATH A RECONSTRUCTION SUCCESSFUL IN BRAVE — ORIGINAL
-CHROME PRESERVED — NO NEW TRANSACTION**. The exact encrypted backup at
+Status: **LIVE TESTNET WITHDRAWAL VERIFIED IN ISOLATED BRAVE VAULT — ORIGINAL
+CHROME PRESERVED**. The exact encrypted backup at
 `~/Downloads/tacenda-spp-identities.encrypted (1).json` was imported in Brave
 on `http://localhost:3001` with the existing recovery passphrase. The isolated
 Vault displayed `0.0097040 USDC`, `10` synchronized notes, protected owner
@@ -63,8 +63,9 @@ change was `0.0095990 USDC`, leaving `0.0096030 USDC` across the inventory.
 The pool's protocol deposit minimum is `0.0100000 USDC`, deposits are open, and
 that minimum does not constrain this withdrawal.
 
-No proof, signature, transaction envelope or network submission was created.
-The no-submit estimate does not expose an exact XLM amount, but the pinned
+Before authorization, no proof, signature, transaction envelope or network
+submission was created. The no-submit estimate did not expose an exact XLM
+amount, but the pinned
 SDK's supported `withdraw` path internally simulates the prepared Soroban
 transaction, applies the resource fee, verifies authorization, then signs,
 submits and confirms. The saved withdrawal signer is the source and pays that
@@ -76,19 +77,50 @@ the lock-state screenshot is preserved at
 The customer-controlled unlock after Lock verified persistence on the same
 isolated Brave origin; no original Chrome data was touched.
 
+### Authorized withdrawal result — 2026-12-31
+
+The customer authorized one `0.0000010 USDC` withdrawal to the saved payout
+signer `GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V`. The standard
+pinned SDK execution path completed successfully without the original external
+funding wallet and without custom transaction construction:
+
+- Transaction: [`5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa`](https://stellar.expert/explorer/testnet/tx/5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa)
+- Ledger: `6,541,060`; Horizon status: `successful`; Soroban status: `SUCCESS`.
+- Recipient public USDC credit: `0.0000010 USDC`; the official USDC trustline was present.
+- Actual charged network fee: `9,813,235` stroops = `0.9813235 XLM`.
+- Withdrawal signer XLM: `9,999.5771998` before → `9,998.5958763` after; the exact delta is `0.9813235 XLM`.
+- Private balance: `0.0097040 USDC` before → `0.0096030 USDC` after.
+- Notes: `10` before → `11` after; `3` spendable / `0` pending before → `2` spendable / `0` pending after.
+
+The submitted input was the preflight-selected `0.0097000 USDC` note. The
+`0.0000010 USDC` withdrawal and `0.0001000 USDC` pool fee produced a new
+`0.0095990 USDC` change note, while the two existing `0.0000020 USDC` dust
+notes remained spendable. The post-submission UI preview (`0.0096010` selected
+input and `0.0095020` expected remaining) was a new no-submit candidate, not
+the submitted transaction. The confirmed withdrawal screenshot is
+[`portable-vault-brave-withdrawal-confirmed-2026-12-31.png`](docs/screenshots/portable-vault-brave-withdrawal-confirmed-2026-12-31.png).
+
+The original Chrome database and browser storage were not modified. No
+additional funding or transaction was used. Post-withdrawal lock/reopen was
+not repeated; the pre-transaction persistence acceptance remains documented
+above.
+
 The deployed pool fee is `1,000` base units (`0.0001000 USDC`) and its deposit
 minimum is `100,000` base units (`0.0100000 USDC`); the recovered balance is
 below the deposit minimum, so no deposit is proposed. Both recovered accounts
 already have ample Testnet XLM (`9,997.7455151` and `9,999.5771998` read-only),
 so no extra native funding is indicated. The smallest customer-input proof
 candidate, `0.000001 USDC`, passed the non-broadcast SDK `checkTransact`/
-`estimate` preflight for the controlled recipient. The exact Soroban XLM fee
-still requires an unsigned-envelope simulation before authorization. No
-transaction may be built, signed or submitted without customer authorization.
+`estimate` preflight for the controlled recipient. At that preauthorization
+stage, the exact XLM amount was not exposed by the no-submit estimate. The
+customer then authorized the supported SDK execution; its actual charged fee
+and successful transaction are recorded above.
 
 Focused checks after the recovery milestone: `npm run test:spp-recovery`
 **4/4**, `npm run test:spp-storage` **6/6**, `npm run test:spp` **7/7**, and
-TypeScript compilation pass. No transaction was submitted.
+TypeScript compilation pass. The preauthorization checks themselves did not
+submit a transaction; the separately authorized withdrawal is independently
+reconciled above.
 
 The final pre-authorization Horizon snapshot was owner `9,997.7455151 XLM`,
 withdrawal signer `9,999.5771998 XLM`, and `0.0000000` public USDC on both

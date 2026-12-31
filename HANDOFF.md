@@ -4,6 +4,32 @@ Checkpoint: 2026-12-31
 Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Portable Vault withdrawal acceptance verified — 2026-12-31
+
+The recovered Brave Vault completed the explicitly authorized Testnet
+withdrawal of `0.0000010 USDC` to
+`GDJG6RFOYMTV7FNVSS4P66WLUFS4HPDNO67WDAQ4DT5AJKSV7E525N6V` through the pinned
+SDK's normal execution path. No original external funding wallet was needed;
+the original Chrome profile and database remain untouched.
+
+Transaction [`5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa`](https://stellar.expert/explorer/testnet/tx/5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa)
+is successful at ledger `6,541,060`. The recipient received exactly
+`0.0000010 USDC` into its official trustline. Horizon charged
+`9,813,235` stroops (`0.9813235 XLM`); the payout signer moved from
+`9,999.5771998` to `9,998.5958763 XLM`, matching that fee exactly.
+
+Private reconciliation: `0.0097040` → `0.0096030 USDC`; `10` → `11` notes;
+`3` → `2` spendable notes; pending remained `0`. The submitted `0.0097000`
+input was consumed, the `0.0001000` pool fee was charged, and a `0.0095990`
+change note was created. The two pre-existing `0.0000020` notes remain
+unspent. The UI's post-submit `0.0096010` selection was a fresh no-submit
+preview, not the submitted input.
+
+Evidence screenshot:
+[`portable-vault-brave-withdrawal-confirmed-2026-12-31.png`](docs/screenshots/portable-vault-brave-withdrawal-confirmed-2026-12-31.png).
+The prior lock/reopen persistence check was verified before spending; a
+post-spend lock/reopen was not performed.
+
 ## Portable Vault reconstruction and persistence success — 2026-12-31
 
 Isolated Path A reconstruction succeeded in Brave at `http://localhost:3001`
@@ -74,12 +100,13 @@ Preflight passed: one SDK pool transaction, `0.0001000 USDC` pool fee,
 expected remaining balance. The protocol deposit minimum is `0.0100000 USDC`
 and deposits are open; it does not constrain withdrawal.
 
-No proof, signature or transaction was created. The pinned SDK's public
+Before authorization, no proof, signature or transaction was created. The pinned SDK's public
 `estimate` does not expose the exact Soroban XLM resource-fee amount, but the
 supported `withdraw` path performs simulation, resource-fee application,
 authorization checking, signing, submission and confirmation internally. The
-withdrawal signer pays the Testnet XLM fee. Customer authorization is now the
-remaining gate.
+withdrawal signer pays the Testnet XLM fee. Customer authorization was the
+remaining gate at that point; the authorized result is recorded at the top of
+this handoff.
 
 The recovered Brave Vault was safely locked through the visible Lock control;
 the lock-state screenshot is preserved at

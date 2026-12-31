@@ -75,6 +75,8 @@ test("SPP withdrawal acceptance preflight uses the pinned SDK without submission
   assert.match(spp, /runtime\.withdrawalPool\.maxSpend\(\)/);
   assert.match(spp, /networkFee: "not-exposed-by-pinned-sdk-estimate"/);
   assert.match(vault, /sppWithdrawalPreflight\(access\.runtime, 10n, access\.payoutIdentity\.address\)/);
+  assert.match(vault, /sppWithdrawToPayout\(access\.runtime, access\.payoutIdentity\.address, 10n\)/);
+  assert.match(vault, /Submit authorized 0\.0000010 USDC withdrawal/);
   assert.match(vault, /No proof, signature or transaction is created/);
   assert.match(vault, /standard SDK withdrawal simulates internally/);
 });

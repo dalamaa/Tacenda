@@ -15,6 +15,8 @@ import {
   openSppRuntime,
   reconstructSppVaultFromIdentity,
   hasSppEncryptedStorage,
+  normalizeSppOperationReceipt,
+  sppWithdrawToPayout,
   sppWithdrawalPreflight,
   sppVaultSnapshot,
   SPP_USDC_POOL_CONTRACT_ID,
@@ -88,6 +90,8 @@ export function SppVaultPanel({
   const [recovering, setRecovering] = useState(false);
   const [preflighting, setPreflighting] = useState(false);
   const [preflight, setPreflight] = useState<SppWithdrawalPreflight | null>(null);
+  const [withdrawalBusy, setWithdrawalBusy] = useState(false);
+  const [withdrawalHash, setWithdrawalHash] = useState<string | null>(null);
   const panelOperationInFlight = useRef(false);
 
   const readCurrentBalance = async (current: SppVaultAccess): Promise<SppVaultAccess> => {
@@ -278,6 +282,28 @@ export function SppVaultPanel({
     }
   };
 
+  const runAuthorizedWithdrawal = async (): Promise<void> => {
+    if (!access || !preflight || panelOperationInFlight.current || withdrawalBusy) return;
+    panelOperationInFlight.current = true;
+    setError(null);
+    setWithdrawalBusy(true);
+    try {
+      const receipt = normalizeSppOperationReceipt(
+        await sppWithdrawToPayout(access.runtime, access.payoutIdentity.address, 10n),
+      );
+      setWithdrawalHash(receipt.hash);
+      const current = await readCurrentBalance(access);
+      onAccessChange(current);
+      onBalanceChange(Number(current.balanceUnits7) / 10_000_000);
+      setPreflight(null);
+    } catch (withdrawalError) {
+      setError(errorMessage(withdrawalError));
+    } finally {
+      setWithdrawalBusy(false);
+      panelOperationInFlight.current = false;
+    }
+  };
+
   useEffect(() => {
     if (access && !preflight && !preflighting) void runWithdrawalPreflight();
     // The read-only preflight is intentionally tied to the current unlocked
@@ -383,7 +409,10 @@ export function SppVaultPanel({
               <div><dt>Protocol minimum deposit</dt><dd className="font-mono text-slate-200">{formatUnits7(preflight.minimumDepositUnits7)} USDC</dd></div>
               <div><dt>Deposit state</dt><dd className="text-slate-200">{preflight.depositsPaused ? "paused" : "open"}</dd></div>
               <div className="sm:col-span-2"><dt>Stellar network fee</dt><dd className="text-sky-200">The estimate does not expose an XLM amount. The standard SDK withdrawal simulates internally, applies the Soroban resource fee, and charges the withdrawal signer in Testnet XLM before signing and submitting.</dd></div>
+              <div className="sm:col-span-2 border-t border-sky-500/15 pt-2"><dt>Authorized execution</dt><dd className="text-slate-200">The approved candidate submits exactly once through the pinned SDK to the saved withdrawal signer. No external funding wallet is used.</dd></div>
+              <div className="sm:col-span-2"><button type="button" onClick={() => void runAuthorizedWithdrawal()} disabled={withdrawalBusy || busy || refreshing || preflighting} className="min-h-[36px] rounded-lg bg-emerald-500 px-3 py-2 text-[11px] font-semibold text-slate-950 hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50">{withdrawalBusy ? "Submitting authorized withdrawal…" : "Submit authorized 0.0000010 USDC withdrawal"}</button></div>
             </dl>}
+            {withdrawalHash && <div className="mt-3 rounded-lg border border-emerald-500/25 bg-emerald-500/[0.05] px-3 py-2 text-[10px] text-emerald-100"><div className="font-medium">SPP withdrawal submitted and confirmed</div><div className="mt-1 break-all font-mono text-emerald-200">{withdrawalHash}</div></div>}
           </div>
           <div className="flex items-center justify-between gap-3 border-t border-white/[0.08] pt-3">
             <span className="text-[11px] text-slate-500">Receive notes and private payments use this same note owner.</span>
