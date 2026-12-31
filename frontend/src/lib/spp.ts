@@ -546,6 +546,48 @@ function storageDiagnosticStack(): string {
   return new Error().stack?.split("\n").slice(2, 8).join("\n") || "unavailable";
 }
 
+async function inspectSppOpfsFile(): Promise<Record<string, unknown>> {
+  const storage = typeof navigator === "undefined" ? null : navigator.storage as unknown as {
+    getDirectory?: () => Promise<unknown>;
+  };
+  if (!storage || typeof storage.getDirectory !== "function") {
+    return { opfsSupported: false };
+  }
+  const directoryName = ".opfs-sahpool-encrypted";
+  const databaseName = "spp.encrypted.db";
+  try {
+    const root = await storage.getDirectory() as {
+      getDirectoryHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown>;
+    };
+    if (typeof root.getDirectoryHandle !== "function") return { opfsSupported: true, directoryPresent: false, databasePresent: false };
+    let directory: {
+      getFileHandle?: (name: string, options?: { create?: boolean }) => Promise<unknown>;
+    };
+    try {
+      directory = await root.getDirectoryHandle(directoryName, { create: false }) as typeof directory;
+    } catch (error) {
+      if (String((error as { name?: unknown })?.name || "") !== "NotFoundError") {
+        return { opfsSupported: true, directoryPresent: false, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+      }
+      return { opfsSupported: true, directoryPresent: false, databasePresent: false };
+    }
+    if (typeof directory.getFileHandle !== "function") {
+      return { opfsSupported: true, directoryPresent: true, databasePresent: false };
+    }
+    try {
+      await directory.getFileHandle(databaseName, { create: false });
+      return { opfsSupported: true, directoryPresent: true, databasePresent: true };
+    } catch (error) {
+      if (String((error as { name?: unknown })?.name || "") !== "NotFoundError") {
+        return { opfsSupported: true, directoryPresent: true, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+      }
+      return { opfsSupported: true, directoryPresent: true, databasePresent: false };
+    }
+  } catch (error) {
+    return { opfsSupported: true, directoryPresent: false, databasePresent: false, probeError: safeStorageDiagnosticError(error) };
+  }
+}
+
 function recordSppStorageDiagnostic(event: Record<string, unknown>): void {
   if (typeof window === "undefined") return;
   const globalWindow = window as unknown as Record<string, unknown>;
@@ -566,6 +608,18 @@ async function openSppStorage(
   const createNew = mode === "fresh";
   const expectedPurpose = createNew ? "create" : "open";
   const callSite = storageDiagnosticStack();
+  const opfsState = await inspectSppOpfsFile();
+  recordSppStorageDiagnostic({
+    event: "opfs-probe",
+    entryPoint,
+    requestedMode,
+    storageMode: mode,
+    createNew,
+    expectedPurpose,
+    requestedDatabaseId: "spp.encrypted.db",
+    ...opfsState,
+    callSite,
+  });
   recordSppStorageDiagnostic({
     event: "open-request",
     entryPoint,

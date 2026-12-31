@@ -16,13 +16,15 @@ initializer in the current implementation.
 The pinned worker's guard makes the reported error specific: an existing
 `spp.encrypted.db` received `create`, or a missing file received `open`. Safe
 runtime telemetry now records the requested mode, actual `createNew`, SDK
-database id, provider purpose, entry point and call site while excluding
-passphrases, keys, notes and addresses. The existing Chrome tab could not be
-inspected through JavaScript automation, so no additional unlock attempt was
-made and OPFS was not touched. The leading explanation for a repeated error
-after a server restart is an already-open tab retaining the pre-fix client
-bundle; the telemetry is ready to distinguish that from a setup/fresh caller
-or any unexpected create request.
+database id, provider purpose, entry point, call site and a read-only boolean
+probe of the SDK OPFS directory/file while excluding passphrases, keys, notes
+and addresses. The existing Chrome tab could not be inspected through
+JavaScript automation, so no additional unlock attempt was made and OPFS was
+not touched. The leading explanation for a repeated error after a server
+restart is an already-open tab retaining the pre-fix client bundle; the
+telemetry is ready to distinguish that from a setup/fresh caller, an
+unexpected create request, or the expected file being absent from the SDK
+directory.
 
 Focused behavioral coverage: `npm run test:spp-storage` **4/4**;
 `npm run test:spp` **6/6**; `npm run test:spp-recovery` **4/4**. Do not begin

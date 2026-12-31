@@ -22,10 +22,11 @@ The pinned SDK worker confirms that this exact error means an existing
 normal Vault path in the served bundle. The remaining runtime possibilities
 are an already-open browser tab still executing the pre-`b36ae6a` bundle, or a
 different explicitly-created/setup path being invoked; the new trace records
-`createNew`, SDK database id, provider purpose, entry point, and a source call
-site without recording secrets. Browser JavaScript inspection is unavailable
-in the current Chrome session, so no new Vault attempt or storage mutation was
-made to manufacture that evidence.
+`createNew`, SDK database id, provider purpose, entry point, source call site,
+and a read-only boolean probe of the SDK OPFS directory/file without recording
+secrets. Browser JavaScript inspection is unavailable in the current Chrome
+session, so no new Vault attempt or storage mutation was made to manufacture
+that evidence.
 
 The focused behavioral test reproduces the pinned SDK mismatch and covers
 existing, fresh, setup, cached-session, and legacy-account separation:

@@ -37,6 +37,8 @@ test("the pinned JS SDK maps the app flag to the exact database purpose and file
   assert.match(sdk, /provider\('spp\.encrypted\.db', createNew \? 'create' : 'open'\)/);
   assert.match(sdk, /WasmStorage\.open\(\{[\s\S]*createNew/);
   assert.match(spp, /requestedDatabaseId: "spp\.encrypted\.db"/);
+  assert.match(spp, /getDirectoryHandle/);
+  assert.match(spp, /databasePresent/);
   assert.match(spp, /actualPurpose: purpose/);
   assert.match(spp, /purposeMatches: purpose === expectedPurpose/);
   assert.match(spp, /event: "open-failure"/);
