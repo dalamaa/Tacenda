@@ -1,11 +1,12 @@
 # Tacenda Portable Vault recovery feasibility — 2026-12-30
 
-Status: **PATH A implementation is present but not executed.** The pinned
-SDK's default encrypted storage lifecycle is browser-verified in a disposable
-profile. The original Vault has a legacy storage-convention blocker, and no
-exported encrypted identity backup artifact is available in the workspace or
-preserved snapshots. Encrypted OPFS portability remains unimplemented;
-note-only export/import remains NO-GO with the pinned public SDK.
+Status: **PATH A was exercised in an isolated clean profile but is blocked on
+the existing recovery passphrase.** The pinned SDK's default encrypted storage
+lifecycle is browser-verified in a disposable profile. The original Vault has
+a legacy storage-convention blocker, while the recommended encrypted identity
+backup is present at the exact Downloads path. Encrypted OPFS portability
+remains unimplemented; note-only export/import remains NO-GO with the pinned
+public SDK.
 
 This is a read-only technical reassessment. No wallet state, browser storage,
 on-chain state or funds were changed, and no transaction was submitted.
@@ -19,8 +20,10 @@ with spent/unspent state. The actual legacy investigation found a
 format/convention boundary: old `.opfs-sahpool` assets identify `spp.db`, while
 the pinned encrypted worker uses `.opfs-sahpool-encrypted/spp.encrypted.db`.
 A runtime directory override cannot create an empty usable pool, so directory
-selection is not a migration. The remaining safe Path A blockers are the
-missing exported identity backup/passphrase and complete history.
+selection is not a migration. The remaining safe Path A blocker is the
+existing backup passphrase. A read-only public-RPC probe returned the
+documented historical pool range, but the SDK's runtime `bootnodeRequired`
+result still needs to be observed during identity-backed reconstruction.
 
 Origin-scoped OPFS is a browser storage boundary, not by itself a cryptographic
 origin binding. Tacenda currently derives its SPP database key from the Vault
@@ -43,11 +46,11 @@ The practical recommendation is:
 4. Do not implement Path C against `UserNoteSummary` or raw worker calls. The
    pinned public SDK has no supported note export/import contract.
 
-The implementation is now present in the local application, but the
-acceptance criterion remains unmet: this session has not run the actual funded
-identity through a clean-profile reconstruction and compared the exact funded
-note inventory and spendable balance. The existing funded browser profile and
-Vault remain untouched.
+The implementation is present and the clean-profile workflow was started, but
+the acceptance criterion remains unmet: the encrypted backup could not be
+decrypted because the existing recovery passphrase was not supplied to this
+agent. The exact file was selected in an empty disposable profile, and the
+existing funded browser profile and Vault remain untouched.
 
 ## Evidence inspected
 
@@ -128,11 +131,34 @@ pinned encrypted `spp.encrypted.db` format. The app now leaves directory
 resolution to the pinned SDK and fails closed on a legacy-only profile.
 
 The original profile's LevelDB contains the public storage marker
-`tacenda:spp-funding-identity:v1`, but no backup file was found in the
-workspace or preserved snapshots. Path A cannot safely proceed without the
-encrypted identity backup and its existing passphrase. No private key,
-passphrase, note content, original OPFS payload or transaction was read or
-changed.
+`tacenda:spp-funding-identity:v1`. The recommended backup is present at
+`~/Downloads/tacenda-spp-identities.encrypted (1).json`; a structural check
+confirmed its funding address matches the documented protected identity.
+Path A cannot safely proceed without the backup's existing passphrase. No
+private key, passphrase, note content, original OPFS payload or transaction was
+read or changed.
+
+## Isolated Path A attempt — 2026-12-31
+
+The disposable profile started with an empty top-level OPFS. The browser
+selected the exact 1,141-byte backup file and retained no passphrase input.
+The reconstruction control remained disabled, so no identity restore, storage
+creation, SDK synchronization, note read, balance read, or registration was
+attempted. The temporary profile was removed after the probe.
+
+The public Stellar Testnet RPC was queried read-only: it reported latest ledger
+6,539,861 and returned 12 events for the deployed pool beginning at ledger
+6,492,267. This is positive evidence for the documented historical range, not
+proof that every note event needed by the wallet is available. The repository
+has no configured `NEXT_PUBLIC_SPP_BOOTNODE_URL`; upstream describes a bootnode
+as an operator-provided historical-event service. Therefore no official public
+compatible bootnode endpoint is available to claim from the current evidence.
+
+Protected identity unlock, reconstructed notes, balance, and spent/pending
+reconciliation remain unverified until the existing passphrase is entered in
+the disposable profile. This is the precise recovery limitation; final product
+verification and submission preparation should proceed without modifying the
+original Vault.
 
 ## Path A — identity-based reconstruction
 

@@ -6,6 +6,42 @@ Base HEAD: current local Git checkpoint
 Hackathon deadline: January 1, 2027, 11:00 AM UTC-6
 Network/budget: Testnet only / $0
 
+## Path A recovery attempt — 2026-12-31
+
+Status: **BLOCKED on the existing recovery passphrase; original Vault and
+browser profile preserved**. Read-only metadata inspection confirmed the exact
+recommended artifact exists at
+`~/Downloads/tacenda-spp-identities.encrypted (1).json` (1,141 bytes). Its
+JSON envelope has version 1, separate funding/payout entries, distinct public
+addresses, and encrypted payload fields. A structural check confirmed that the
+funding entry's public address matches the documented protected identity; no
+encrypted value, private key, note, or passphrase was printed or decrypted.
+
+Path A was exercised in a newly allocated disposable Chrome profile on
+`http://127.0.0.1:3001`. The profile's OPFS root was empty before the backup
+was selected. The exact backup file was attached through the browser file
+input, but reconstruction remained correctly disabled because no recovery
+passphrase was supplied to this agent. No replacement identity was created,
+no original OPFS path was opened or changed, and no transaction was submitted.
+The disposable profile was removed after the probe.
+
+Read-only Stellar Testnet RPC verification reached the live endpoint at ledger
+6,539,861 and returned 12 pool event records beginning at ledger 6,492,267
+for the deployed USDC pool. This establishes that the documented historical
+range is presently queryable from the public RPC; it does not replace the
+SDK's `bootnodeRequired` check during an identity-backed reconstruction. The
+repository environment has no configured `NEXT_PUBLIC_SPP_BOOTNODE_URL`, and
+the official SDK documentation describes a bootnode as an operator-provided
+historical-event service, not a public default. Historical availability is
+therefore not the current blocker, but full note reconstruction remains
+unverified until the passphrase is entered in the disposable profile.
+
+The required acceptance outputs—protected identity unlock, reconstructed note
+inventory, balance, and spent/pending reconciliation—remain **unverified**.
+Do not request another original-Vault unlock attempt. Final product
+verification and submission preparation should proceed with this limitation
+explicitly disclosed.
+
 ## Live runtime and OPFS location follow-up — 2026-12-31
 
 Status: **core regression confirmed; safe local guard implemented; original
@@ -37,10 +73,9 @@ The app no longer passes an arbitrary legacy directory to the worker. Normal
 opens and clean Path A opens use the SDK default; a legacy-only profile fails
 closed with an explicit incompatibility message and never migrates or creates
 a replacement database. The original profile's LevelDB contains the encrypted
-identity marker, but no exported backup artifact is available in the workspace
-or preserved snapshots. Path A therefore still requires that backup, its
-existing passphrase, and a complete historical event source. No private key or
-passphrase was read or emitted.
+identity marker. The recommended encrypted identity backup is now confirmed at
+the exact Downloads path above; Path A still requires its existing passphrase.
+No private key or passphrase was read or emitted.
 
 Verified: `npm run test:spp-storage` **6/6**, `npm run test:spp` **6/6**,
 `npm run test:spp-recovery` **4/4**, `npm run test:spp-storage-browser`
@@ -59,10 +94,12 @@ boundary; neither is being invented or performed here.
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
 Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
-PENDING**. The pinned SDK supports an empty
+BLOCKED on the recovery passphrase**. The pinned SDK supports an empty
 encrypted store, privacy-key derivation, explicit historical synchronization,
-and note/balance reads with `spent`/`pending` state. The real blocker is event
-history availability: a public RPC gap requires the configured SPP bootnode.
+and note/balance reads with `spent`/`pending` state. The current public RPC
+returned the documented historical pool range during the read-only recovery
+attempt. A bootnode remains a conditional requirement if the SDK reports a
+gap during reconstruction, but no compatible bootnode URL is configured here.
 Origin-scoped OPFS is not itself an encryption-boundary blocker because
 Tacenda's current database key is derived from the Vault passphrase and fixed
 context, not the origin. Tacenda still has no archive/export/import feature,

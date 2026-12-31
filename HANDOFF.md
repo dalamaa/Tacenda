@@ -4,6 +4,34 @@ Checkpoint: 2026-12-30
 Branch: `milestone-receive-privately`
 Network and budget: Stellar/Circle Testnets only, $0
 
+## Path A recovery attempt — 2026-12-31
+
+The exact recommended encrypted identity backup exists at
+`~/Downloads/tacenda-spp-identities.encrypted (1).json` (1,141 bytes). A
+read-only structural check found version 1, separate funding/payout entries,
+distinct public addresses, and encrypted payload fields; the funding public
+address matches the documented protected identity. No backup contents,
+ciphertext, private key or passphrase was emitted or decrypted.
+
+An isolated Path A browser run used a newly allocated `127.0.0.1:3001` Chrome
+profile whose OPFS root was empty. The backup was selected in the recovery UI,
+but the reconstruction control stayed disabled because the existing recovery
+passphrase was not available to the agent. The disposable profile was removed;
+the original Chrome profile and OPFS database were not opened or modified.
+
+Read-only public Testnet RPC evidence is positive so far: the endpoint was
+reachable at ledger 6,539,861 and returned 12 deployed-pool events starting at
+ledger 6,492,267. This is not a funded-note reconstruction and does not replace
+the SDK's runtime `bootnodeRequired` result. No `NEXT_PUBLIC_SPP_BOOTNODE_URL`
+is configured. Upstream documents the bootnode as an operator-provided
+historical-event service, so no official public compatible URL can be claimed.
+
+Protected-identity unlock, exact reconstructed notes, balance, and
+spent/pending reconciliation remain unverified pending passphrase entry in the
+disposable profile. Do not make original Vault unlock a prerequisite or ask
+for another original-profile retry. Move to final product verification and
+submission preparation with this blocker disclosed.
+
 ## Live runtime and OPFS location follow-up — 2026-12-31
 
 The running single `localhost:3001` server serves the rebuilt SPP bundle. The
@@ -31,10 +59,11 @@ change or transaction occurred.
 Verified: `npm run test:spp-storage` **6/6**, `npm run test:spp` **6/6**,
 `npm run test:spp-recovery` **4/4**, `npm run test:spp-storage-browser`
 **1/1**, TypeScript, production build, and served-bundle checks. The original
-browser LevelDB contains the encrypted funding-identity marker, but no
-exported backup file is available in the workspace or preserved snapshots.
-Path A is blocked on that backup plus its existing passphrase and a complete
-event source.
+browser LevelDB contains the encrypted funding-identity marker, and the
+recommended encrypted backup is now confirmed at the exact Downloads path
+above. Path A remains blocked on its existing passphrase; the public RPC
+historical range is currently queryable, while a bootnode remains conditional
+and unconfigured.
 
 ## Existing Vault unlock blocker — 2026-12-31
 
@@ -48,7 +77,7 @@ artifact is identified.
 ## Latest feasibility — Portable Vault recovery — 2026-12-30
 
 Status: **PATH A IMPLEMENTED LOCALLY; clean-profile funded-note acceptance
-PENDING**. The pinned SDK supports
+BLOCKED on the recovery passphrase**. The pinned SDK supports
 `Storage.open({ createNew: true })`, `Client.sync()`, privacy-key derivation,
 and note/balance reads with spent-state fields. A new client can therefore
 rebuild state from deployment events when the RPC history is complete or a
