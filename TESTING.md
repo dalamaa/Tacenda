@@ -1,8 +1,20 @@
 # Tacenda Milestone 1B Testing
 
-Checkpoint date: 2026-12-28
+Checkpoint date: 2026-12-31
 Network: Stellar Testnet only
-Status: **PARTIAL — one corrected-cap fragmented SPP cross-chain payment is verified; two-run repeatability remains open**
+Status: **PARTIAL — payment/Vault correction release verified; customer wallet/Vault acceptance and Receive checkout-to-Vault remain open**
+
+## Pay workspace correction verification — 2026-12-31
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Overall operation progress | PASS | Execution-derived operation plan persists and renders `Operation x of y — label` plus internal authorization, submission, confirmation and cross-chain delivery stages. |
+| Recovery diagnostics | PASS | Permanent safe-metadata panel removed from normal Pay; contextual recovery card remains for orphaned/unfinished payments. |
+| Explicit Vault selection | PASS | Fresh drafts exclude `stellar-vault`; unlock/discovery does not mutate selection; active reviewed snapshots preserve excluded sources and caps. |
+| Focused correction checks | PASS — 31/31 | Pay, lifecycle, persistence and UI workflow checks. |
+| Full frontend regression bundle | PASS — 162/162 | Includes live read-only Testnet pre-signing envelope and disposable SPP browser storage; no signature or broadcast. |
+| TypeScript / production build | PASS | `tsc --noEmit --incremental false` and `npm run build`; only the existing Freighter deprecation warning. |
+| Preserved customer browser | PARTIAL | Existing Tacenda `localhost:3001` tab and server response verified the corrected Pay surface; no storage/identity/transaction mutation. Rendered 100%/75% capture remains pending. |
 
 ## Final local reliability verification — 2026-12-31
 

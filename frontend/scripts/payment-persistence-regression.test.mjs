@@ -33,14 +33,32 @@ test("active payout metadata without an exact payment binding blocks new prepara
   assert.match(diagnostics, /matches-active-fields/);
 });
 
-test("diagnostics expose lifecycle metadata only and explicitly avoid on-chain inference", () => {
+test("diagnostics remain contextual and explicitly avoid on-chain inference", () => {
   assert.match(diagnostics, /deliberately never decrypts identity[\s\S]+records/);
   assert.match(diagnostics, /not-read-by-this-diagnostic/);
   assert.match(diagnostics, /requiresWalletAuthorization/);
-  assert.match(spend, /Payment recovery status \(safe metadata\)/);
-  assert.match(spend, /Draft link/);
-  assert.match(spend, /None recorded.*not proof that no on-chain transaction exists/s);
+  assert.doesNotMatch(spend, /Payment recovery status \(safe metadata\)/);
+  assert.doesNotMatch(spend, /<summary[^>]*>Payment recovery status/);
+  assert.match(spend, /data-testid="payment-recovery-card"/);
   assert.match(diagnostics, /An orphaned payout is a recovery warning, not an Activity record/);
+});
+
+test("customer progress uses an execution-derived overall operation plan", () => {
+  assert.match(spend, /function buildPaymentOperationPlan/);
+  assert.match(spend, /function PaymentProgressIndicator/);
+  assert.match(spend, /Operation \{Math\.min\(currentIndex \+ 1, operations\.length\)\} of \{operations\.length\}/);
+  assert.match(spend, /operationPlan/);
+  assert.match(spend, /Overall payment operations/);
+  assert.match(spend, /Current operation progress/);
+});
+
+test("Vault discovery is not Vault funding consent", () => {
+  assert.match(spend, /const DEFAULT_DISABLED_SOURCE_IDS = \["stellar-vault"\]/);
+  assert.match(spend, /useState<string\[\]>\(DEFAULT_DISABLED_SOURCE_IDS\)/);
+  assert.match(spend, /setDisabledSourceIds\(DEFAULT_DISABLED_SOURCE_IDS\)/);
+  assert.match(spend, /setDisabledSourceIds\(existing\.disabledSourceIdsSnapshot \|\| \[\]\)/);
+  assert.match(spend, /onClick=\{\(\) => lockedVault/);
+  assert.match(spend, /disabledSourceIds\.includes\(source\.id\)/);
 });
 
 test("Pay and Activity share one recovery projection and expose customer actions", () => {

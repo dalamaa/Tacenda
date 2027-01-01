@@ -1,6 +1,6 @@
 # Tacenda handoff
 
-## Verified post-cancellation payment checkpoint — 2026-12-31
+## Verified post-cancellation payment checkpoint — published 2026-12-31
 
 The preserved Brave profile records historical Payment #2
 (`1798760188181`) as cancelled and a subsequent completed customer payment
@@ -12,13 +12,15 @@ Arbitrum `0.122649`, with total debit `0.500364 USDC`. Do not describe it as a
 Base/Arbitrum-only payment. See
 [`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
 
-The application checkpoint for the next corrections is `e1a957e`. The
-evidence commit and tag are intentionally separate from the progress,
-diagnostic-cleanup and explicit-Vault-selection correction commits. Preserve
-the unrelated dirty worktree listed by `git status`; only the reviewed
-application/evidence files are publication candidates.
+The application rollback reference before the next corrections is `e1a957e`.
+The evidence checkpoint `f335f9d` and tag
+`checkpoint-post-cancellation-private-payment-accepted-2026-12-31` are now
+published to `dalamaa/Tacenda` `main`. Preserve the unrelated dirty worktree
+listed by `git status`; only the reviewed application, test and documentation
+files are publication candidates. The correction evidence is in
+[`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
 
-## Current customer lifecycle checkpoint — 2026-12-31
+## Current customer lifecycle and Pay UX checkpoint — 2026-12-31
 
 The payment lifecycle correction is implemented locally. Pay and Activity now
 share a real read-only reconciliation boundary before cancellation. The
@@ -39,19 +41,20 @@ approval. If the verifier finds funding, authorization, pending nonce or an
 unknown state, it leaves the payment unresolved and explains the exact blocker.
 
 Active operation snapshots now restore the original payment ID, destination,
-recipient, amount, sources and funding preferences after reload. Unsubmitted
-form inputs are temporary and are cleared on full reload when no active
-operation exists; Vault preparation within the same browser session can still
-retain its non-secret draft. The disposable browser acceptance reached Pay
-review with the expected wallet-connect boundary and Receive’s live
-.500000 -> .500065 payer debit / .4999000 Vault credit quote. No wallet,
-Vault identity, storage record or Testnet transaction was authorized or
-changed.
+recipient, amount, sources, funding preferences, excluded sources and the
+execution-derived operation plan after reload. Pay presents monotonic overall
+operation progress with internal stages, keeps recovery diagnostics contextual,
+and excludes the Vault from a fresh draft until explicitly selected. Existing
+reviewed snapshots are preserved. The preserved browser tab loaded the
+corrected local Pay response without changing wallet, Vault identity, storage
+or Testnet transaction state. Visual 100%/75% inspection remains pending; full
+details are in [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
 
-Focused lifecycle/persistence/Pay/UI regressions pass 29/29, TypeScript passes,
-the production build passes, and git diff --check passes. The local server
-was stopped before the build. Review the publication diff before committing or
-push any branch; no push or deployment is authorized.
+Focused lifecycle/persistence/Pay/UI regressions pass 31/31; the full frontend
+bundle passes 162/162; TypeScript, production build and `git diff --check` pass.
+The local server was stopped before the build. The evidence checkpoint is
+already published; the correction release remains a separate local commit
+pending deployment verification.
 
 ## Payment #2 read-only reconciliation — 2026-12-31
 

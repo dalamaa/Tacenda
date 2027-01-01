@@ -125,6 +125,16 @@ export interface CctpExecutionProgress {
   stage: string;
   label: string;
   requiresWalletAuthorization: boolean;
+  /** The monotonic overall operation currently being executed. */
+  operation?: {
+    index: number;
+    total: number;
+    key: string;
+    sourceId?: string;
+    label: string;
+    network: string;
+    purpose: string;
+  };
   /** Context shown immediately before each customer-controlled wallet request. */
   authorizationContext?: EvmWalletAuthorizationContext;
   transactionHash?: string;

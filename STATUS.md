@@ -1,9 +1,9 @@
 # Tacenda project status
 
-## Post-cancellation private payment evidence checkpoint — 2026-12-31
+## Post-cancellation private payment evidence checkpoint — published 2026-12-31
 
-Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE CHECKPOINT READY FOR
-PUBLICATION; THREE NARROW UX CORRECTIONS NOT YET STARTED**.
+Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE CHECKPOINT PUBLISHED;
+THREE NARROW PAY CORRECTIONS IMPLEMENTED LOCALLY**.
 
 The preserved Brave profile contains the cancelled Payment #2 Activity record
 (`1798760188181`) and a subsequent completed payment (`1798772061625`) to the
@@ -17,14 +17,17 @@ only. Full hashes, balances, fees and the selection defect are in
 [`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
 
 Application rollback reference before the follow-up UX corrections:
-`e1a957e`. The evidence-only commit and checkpoint tag are created separately
-from the correction commits. No new transaction or wallet authorization was
-performed during reconciliation.
+`e1a957e`. The evidence commit `f335f9d` and annotated tag
+`checkpoint-post-cancellation-private-payment-accepted-2026-12-31` are
+published to `dalamaa/Tacenda` `main`. The correction evidence is in
+[`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
+No new transaction or wallet authorization was performed during reconciliation
+or correction verification.
 
-## Customer payment lifecycle correction — 2026-12-31
+## Customer payment lifecycle and Pay workspace correction — 2026-12-31
 
-Status: **IMPLEMENTED; READ-ONLY VERIFIER AND DISPOSABLE-BROWSER ACCEPTANCE
-PASSED; CUSTOMER CANCELLATION CONFIRMATION REMAINS REQUIRED**.
+Status: **IMPLEMENTED; FOCUSED 31/31 AND FULL 162/162 REGRESSIONS PASSED;
+PRODUCTION BUILD PASSED; CUSTOMER WALLET/Vault ACCEPTANCE REMAINS OPEN**.
 
 The Pay/Activity recovery path now performs an actual read-only reconciliation
 before cancellation. Payment #2 is bound to its immutable public identity and
@@ -45,13 +48,16 @@ pending-nonce or verifier failures leave the payment and identity unresolved.
 No customer cancellation was executed in this pass.
 
 Active payments now snapshot destination, recipient, amount, selected sources,
-funding preferences and excluded source IDs. An unsubmitted draft is cleared
-on a full reload when no unfinished operation exists; an active operation
-restores its durable snapshot. Focused lifecycle/persistence/Pay/UI checks pass
-29/29, TypeScript passes, the production build passes, and a disposable real
-browser reached Pay review and Receive quote without wallet authorization or a
-transaction. The preserved customer profile and all identities remain
-untouched.
+funding preferences, excluded source IDs and an execution-derived operation
+plan. The Pay workspace renders monotonic `Operation x of y — label` progress
+with internal authorization/submission/confirmation/delivery stages. Permanent
+safe-metadata diagnostics were removed from normal Pay; orphan recovery remains
+contextual. Fresh drafts exclude the Vault until the customer selects it, while
+active reviewed snapshots remain unchanged. Focused Pay/lifecycle/persistence/UI
+checks pass 31/31, the full frontend bundle passes 162/162, TypeScript passes,
+and the production build passes. The preserved browser tab loaded the corrected
+local Pay response without storage, identity, wallet or transaction mutation;
+rendered 100%/75% screenshot inspection remains pending.
 
 ## Payment #2 read-only reconciliation — 2026-12-31
 

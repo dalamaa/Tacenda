@@ -2,7 +2,15 @@
 
 Audit date: 2026-12-31
 Scope: final local acceptance checkpoint, repository evidence, historical Testnet transactions and read-only public verification
-Network policy: Testnet only; no transaction, deployment, dependency, browser-storage or application change was performed by this audit
+Network policy: Testnet only; no customer transaction, browser-storage reset, identity replacement or financial broadcast was performed by this audit
+
+The post-cancellation evidence checkpoint `f335f9d` and tag
+`checkpoint-post-cancellation-private-payment-accepted-2026-12-31` are published
+to `dalamaa/Tacenda` `main`. The follow-up Pay correction evidence is in
+[`PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](PAY_WORKSPACE_CORRECTIONS_2026-12-31.md):
+focused checks `31/31`, full frontend regression `162/162`, TypeScript and
+production build passed. The preserved local Tacenda tab served the corrected
+Pay response; rendered 100%/75% visual capture remains pending.
 
 This package is the factual record for the submission. It separates a successful historical transaction from proof that the current public deployment has been exercised in a real browser. A capability is not described as fully working merely because source code and tests exist.
 
@@ -20,11 +28,11 @@ Detailed supporting records:
 
 | Item | Verified value | Evidence / consequence |
 | --- | --- | --- |
-| Current branch | `checkpoint/bnb-customer-acceptance-2026-12-30` | Read from the local repository. No remote update or deployment was performed in this acceptance phase. |
-| Current commit | `a1ad85c` plus pending local worktree changes | `a1ad85c` is the local HEAD for this audit. The working tree remains dirty; no remote update, commit or push was performed by this pass. |
-| GitHub `main` | Not used as current acceptance evidence | Remote state is not a substitute for this local checkpoint and was not changed. |
-| Remote feature branch | Not evaluated as current release evidence | No push was performed. |
-| Vercel deployment | Historical public availability only | Public HTTP availability does not prove the current local acceptance matrix, wallet session, browser storage or live transaction execution. |
+| Current branch | `checkpoint/bnb-customer-acceptance-2026-12-30` | Read from the local repository. The evidence checkpoint was fast-forward published; correction work remains local until its release commit is published. |
+| Current commit | `f335f9d` published checkpoint plus pending correction work | The evidence checkpoint is published; the working tree contains only the intended local correction/docs changes plus unrelated pre-existing dirty paths. |
+| GitHub `main` | `f335f9d` | Fast-forward publication to `dalamaa/Tacenda` `main`; no force push. |
+| Remote feature branch | Not evaluated as current release evidence | Publication target is `main`; no force push or unrelated branch update was performed. |
+| Vercel deployment | Pending correction deployment verification | Public HTTP availability does not prove the current local acceptance matrix, wallet session, browser storage or live transaction execution. |
 | Public application | HTTP reachable | [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/) and [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) returned HTTP 200 HTML. This is availability evidence, not live browser or wallet-flow verification. |
 | Working tree | Dirty, with unrelated source/research edits and final acceptance documentation under review | Existing contract/payment-intent, route, test and research edits are preserved. The final acceptance-document edits are being reviewed locally and will be committed without staging unrelated work. |
 | Existing tags | `milestone-7b-standard-payments-verified` → `e60e8bca4d90762df82cfeaab8bc0669acb4d3d1`; `pay-privately-fragmented-checkpoint-2026-12-27` → `7b2c27215e3d72d9afe78b419920deca63f20935`; `pay-privately-strict-allocation-final-2026-12-27` → `55e4f30b6a120ba7ca53dfd046da33a9c94b3534` | These tags preserve earlier implementation/evidence boundaries. |

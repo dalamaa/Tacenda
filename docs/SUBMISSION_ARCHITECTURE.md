@@ -24,6 +24,21 @@ flowchart LR
 
 The final destination mint is an external-chain public event. “Private” refers to the confidential settlement state and signer/ownership separation, not to total invisibility of the payment graph.
 
+## Pay customer-state boundary
+
+The reviewed execution plan is the source of customer progress. Each selected
+source becomes one ordered operation, followed by private settlement or merchant
+delivery as applicable. The Pay UI persists that order and exposes the current
+operation plus internal authorization, submission, confirmation and
+cross-chain-delivery stages. Recovery resumes the saved plan and does not invent
+a new stage sequence.
+
+Unlocking the private Vault is separate from authorizing it as a funding source:
+fresh Pay drafts exclude the Vault until the customer selects it, while active
+reviewed plans retain their exact source snapshot and utilization caps. Recovery
+metadata is shown only for an unfinished or orphaned payment, not as a permanent
+diagnostic panel in the normal workspace.
+
 ## Standard route
 
 ```mermaid

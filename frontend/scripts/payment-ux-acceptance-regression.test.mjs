@@ -25,7 +25,7 @@ test("Pay exposes the contextual instruction, safe recalculation, and customer p
   assert.match(pay, /Recalculate and review/);
   assert.match(pay, /activePaymentHasNoSubmittedStage/);
   assert.match(pay, /Waiting for cross-chain confirmation/);
-  assert.match(pay, /Fund payment/);
+  assert.match(pay, /Operation \{Math\.min\(currentIndex \+ 1, operations\.length\)\} of \{operations\.length\}/);
   assert.match(pay, /Merchant delivery/);
   assert.match(pay, /Burn gas estimate not verified/);
   assert.match(pay, /formatNativeWei\(.*18\)/s);

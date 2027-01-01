@@ -11,6 +11,19 @@ Tacenda is an everyday crypto payment application for consumers, freelancers, re
 
 These examples illustrate the problem; they are not claims of measured market demand.
 
+### Current release checkpoint — 2026-12-31
+
+The published evidence checkpoint is `f335f9d`, tagged
+`checkpoint-post-cancellation-private-payment-accepted-2026-12-31`. The current
+Pay correction release presents execution-derived `Operation x of y — label`
+progress, keeps recovery metadata contextual to an unfinished/orphaned payment,
+and requires an explicit Vault funding-source selection after unlock. Existing
+reviewed plans retain their source snapshots and strict utilization caps. The
+read-only reconciliation and correction verification are documented in
+[`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md)
+and [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
+No new Testnet transaction was required for this release.
+
 ## The product
 
 Tacenda presents three current customer actions:
@@ -137,8 +150,8 @@ The official rubric categories are Working product, Innovation, Market fit and C
 
 ## Frozen checkpoint
 
-- Local application checkpoint: `a1ad85c` plus the reviewed pending worktree changes
-- Final local verification: 158/158 regression tests, TypeScript, production build and diff check passed; no wallet signature or broadcast
+- Published evidence checkpoint: `f335f9d`, tag `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`
+- Correction verification: 162/162 regression tests, TypeScript, production build and diff check passed; no wallet signature or broadcast
 - Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 - Public deployment: [Vercel deployment](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ)
 - Network and budget: Stellar Testnet and approved EVM Testnets; $0 budget
