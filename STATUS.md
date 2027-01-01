@@ -1,5 +1,26 @@
 # Tacenda project status
 
+## Post-cancellation private payment evidence checkpoint — 2026-12-31
+
+Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE CHECKPOINT READY FOR
+PUBLICATION; THREE NARROW UX CORRECTIONS NOT YET STARTED**.
+
+The preserved Brave profile contains the cancelled Payment #2 Activity record
+(`1798760188181`) and a subsequent completed payment (`1798772061625`) to the
+Arbitrum Sepolia merchant `0xC50E5C1B7f5915F96852e50Eb6Ad52C8880A475A`.
+Read-only Base, Arbitrum, Circle Iris, Stellar Horizon and SPP checks confirm
+the exact `0.500000 USDC` merchant mint and the full transaction graph. The
+reconciled payment used the Private Vault (`0.000480`), Base (`0.377235`) and
+Arbitrum (`0.122649`) sources, for a total reviewed debit of `0.500364 USDC`.
+It must be described as a mixed Vault/Base/Arbitrum payment, not Base/Arbitrum
+only. Full hashes, balances, fees and the selection defect are in
+[`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
+
+Application rollback reference before the follow-up UX corrections:
+`e1a957e`. The evidence-only commit and checkpoint tag are created separately
+from the correction commits. No new transaction or wallet authorization was
+performed during reconciliation.
+
 ## Customer payment lifecycle correction — 2026-12-31
 
 Status: **IMPLEMENTED; READ-ONLY VERIFIER AND DISPOSABLE-BROWSER ACCEPTANCE

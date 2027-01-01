@@ -1,5 +1,23 @@
 # Tacenda handoff
 
+## Verified post-cancellation payment checkpoint — 2026-12-31
+
+The preserved Brave profile records historical Payment #2
+(`1798760188181`) as cancelled and a subsequent completed customer payment
+(`1798772061625`) to Arbitrum Sepolia. Public read-only reconciliation confirms
+the Base and Arbitrum source burns, Circle-attested Stellar arrivals, two SPP
+deposits, outbound Stellar burn and exact `0.500000 USDC` merchant mint. The
+actual reviewed plan was mixed: Private Vault `0.000480`, Base `0.377235` and
+Arbitrum `0.122649`, with total debit `0.500364 USDC`. Do not describe it as a
+Base/Arbitrum-only payment. See
+[`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
+
+The application checkpoint for the next corrections is `e1a957e`. The
+evidence commit and tag are intentionally separate from the progress,
+diagnostic-cleanup and explicit-Vault-selection correction commits. Preserve
+the unrelated dirty worktree listed by `git status`; only the reviewed
+application/evidence files are publication candidates.
+
 ## Current customer lifecycle checkpoint — 2026-12-31
 
 The payment lifecycle correction is implemented locally. Pay and Activity now
