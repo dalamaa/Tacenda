@@ -24,7 +24,7 @@ Tacenda is not a mainnet product and does not claim anonymity, production readin
 
 | 30-second overview | 5-minute tour | Detailed review |
 | --- | --- | --- |
-| [What it is](#30-second-overview) · [What Tacenda brings](#what-tacenda-brings-to-the-stellar-ecosystem) · [Try it](https://tacenda-theta.vercel.app/) · [Why Stellar](#why-stellar-is-essential) | [Pay](#pay) · [Receive](#receive) · [Private Vault](#private-vault) · [Gas Station](#gas-station) · [For the judges](#for-the-judges) | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md) · [Transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) · [Architecture](docs/SUBMISSION_ARCHITECTURE.md) · [Engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md) · [Run locally](#run-locally) |
+| [What it is](#30-second-overview) · [What Tacenda brings](#what-tacenda-brings-to-the-stellar-ecosystem) · [Try it](https://tacenda-theta.vercel.app/) · [Why Stellar](#why-stellar-is-essential) | [Pay](#pay) · [Receive](#receive) · [Private Vault](#private-vault) · [Gas Station](#gas-station) · [For the judges](#for-the-judges) | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md) · [Transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) · [Independent findings response](docs/SUBMISSION_INDEPENDENT_FINDINGS_RESPONSE_2027-01-01.md) · [Architecture](docs/SUBMISSION_ARCHITECTURE.md) · [Engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md) · [Run locally](#run-locally) |
 
 ## 30-second overview
 
@@ -105,6 +105,23 @@ These are customer journeys, not counts of individual approvals, burns, mints or
 | Receive Privately | Client A and B are complete deposit graphs. Receive #1 now has a verified Base burn, Circle attestation and Stellar arrival for `0.050000 USDC`; shielding is still pending. | **Partial.** Complete checkout-to-Vault journeys: **0**. |
 | Private Vault | Portable encrypted-backup reconstruction in a separate Brave context and a verified `0.0000010 USDC` withdrawal. | **Accepted Testnet milestone.** Seed-only recovery and universal browser compatibility are not claimed. |
 | Gas Station | Customer-funded XLM and customer-funded USDC both converge on Stellar-funded LayerZero delivery: exact native ETH/tBNB reaches the destination, with one bounded USDC-funded Arbitrum refill followed by Standard Pay. | **Verified in bounded Testnet scope.** The USDC path is custodial and non-atomic; BNB stablecoin Pay/Receive remains unsupported. |
+
+## Judge-verifiable contract identifiers
+
+These are the public Testnet identifiers used by the demonstrated routes. The
+full transaction-by-transaction configuration table is in the [transaction
+ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md).
+
+| Component | Network | Identifier |
+| --- | --- | --- |
+| Stellar Gas Station source OApp | Stellar Testnet | `CBX6IHOABFLGZFIH2ZSVEDYCZ3BMHW44VAVUYQ52GE2VVA4FTEEP4CYW` |
+| Gas Station receiver | Arbitrum Sepolia | `0xac83db8225735b98fbaaefe8a4d69c66cab55bbe` |
+| Gas Station receiver | BNB Chain Testnet | `0x370915a84465069bdC3F9E506dFE3BA95353f407` |
+| Native USDC | Base Sepolia | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` |
+| Native USDC | Arbitrum Sepolia | `0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d` |
+| CCTP TokenMessenger | Base/Arbitrum/Ethereum Sepolia | `0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA` |
+| Stellar USDC SAC | Stellar Testnet | `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` |
+| SPP USDC pool | Stellar Testnet | `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX` |
 
 ## Five-minute product tour
 

@@ -346,18 +346,26 @@ the standalone native-gas workflow rather than a BNB stablecoin payment.
 5. Confirm Arbitrum remains unchanged and no BNB stablecoin Pay/Receive control
    appears as supported.
 
-## Acceptance classification
+## Historical pre-reconciliation browser checkpoint — superseded
+
+The following table is retained as a dated checkpoint from before the later
+ordinary-customer Arbitrum and BNB acceptance evidence above was reconciled.
+It is not the current route classification. The current classification is the
+**PASS** stated at the top of this document: XLM-funded Arbitrum and BNB native
+routes plus bounded-USDC Arbitrum acceptance are complete within the recorded
+Testnet scope.
 
 | Route | Protocol/native delivery | Local workflow | Ordinary customer/browser | Status |
 |---|---|---|---|---|
-| Arbitrum Sepolia | Exact native-value proof, GUID consumed | Automated pass | Freighter + contextual Pay + rendered browser pending | **PARTIAL** |
-| BNB Chain Testnet | Exact native-value proof, GUID consumed | Automated pass | Freighter + standalone browser pending | **PARTIAL** |
-| Combined milestone | Existing routes preserved | Local checks pass | Browser session/customer authorization unavailable here | **PARTIAL** |
+| Arbitrum Sepolia | Exact native-value proof, GUID consumed | Automated pass | Freighter + contextual Pay + rendered browser pending at this checkpoint | **PARTIAL — historical** |
+| BNB Chain Testnet | Exact native-value proof, GUID consumed | Automated pass | Freighter + standalone browser pending at this checkpoint | **PARTIAL — historical** |
+| Combined milestone | Existing routes preserved | Local checks pass | Browser session/customer authorization unavailable at this checkpoint | **PARTIAL — historical** |
 
-Portable encrypted Vault recovery has **not started**. It remains the next
-major milestone only after the browser acceptance steps above are completed and
-recorded; no Vault, Receive or payment architecture changes belong in this
-checkpoint.
+At that historical checkpoint, portable encrypted Vault recovery had **not
+started**. It was the next milestone only after the browser acceptance steps
+were completed and recorded; no Vault, Receive or payment architecture changes
+belonged in that checkpoint. Later Vault recovery evidence is documented
+separately and does not change this preserved chronology.
 
 ## Repeated authorization error — confirmed XDR type mismatch
 

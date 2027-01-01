@@ -15,4 +15,11 @@ Date: 2027-01-01. Scope: non-financial repository checks only. No wallet signatu
 
 ## Evidence boundary
 
+The totals above are intentionally scoped: the full bundle and focused suites
+are different commands and checkpoints. Earlier records such as `162/162` and
+`31/31` remain historical results; they are not contradictory to the later
+`34/34` focused run or the later `165/167` full snapshot. The latter is the
+published full-suite result for this snapshot and retains both environment
+failures rather than relabeling them as passes.
+
 Automated tests verify source behavior and controlled fixtures. They do not prove that the current public deployment can connect to a wallet, access a browser-local Vault, or complete an unrecorded financial journey. Historical Fragmented Private #1 includes one reconciled live Ethereum Sepolia customer execution; that does not claim a current public-browser replay. The current Receive #1 chain evidence is independently reconciled through Stellar arrival; shielding into the recipient Vault remains pending.

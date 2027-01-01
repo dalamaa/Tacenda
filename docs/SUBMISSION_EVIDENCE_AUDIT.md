@@ -39,6 +39,7 @@ Detailed supporting records:
 - [Gas-awareness audit](SUBMISSION_GAS_AUDIT.md)
 - [Rubric evidence map](SUBMISSION_RUBRIC.md)
 - [Demo script and screenshot requirements](SUBMISSION_DEMO.md)
+- [Independent findings response](SUBMISSION_INDEPENDENT_FINDINGS_RESPONSE_2027-01-01.md)
 
 ## 1. Authoritative checkpoint
 

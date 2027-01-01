@@ -148,12 +148,19 @@ stroops. The final receipt used the same cap; the actual resource fee was
 customer-facing raw-stroops formatting and the earlier factor-of-ten report
 remain documented as UI/documentation cleanup items.
 
-The customer-facing gasless review currently prints the raw value as
+The pre-acceptance customer-facing gasless review printed the raw value as
 `4652134 stroops XLM`. Final UI cleanup must show `0.4652134 XLM` in the
 primary review and retain the exact `4,652,134` stroops value in expandable
 technical details.
 
-## Expired authorization incident and timing correction
+## Historical pre-acceptance incidents and corrections — superseded by Live acceptance above
+
+The following incident records describe unsigned or failed requests before the
+successful request in the Live acceptance section. They remain useful for the
+engineering history and fail-closed behavior, but their pending status must not
+be read as the status of the later accepted request.
+
+### Expired authorization incident and timing correction
 
 The first customer signature attempt used request
 `gasless-myazcg7t-a2ec5576a24e9`. Its server-issued EIP-3009 window was
@@ -195,7 +202,7 @@ The fresh post-reconciliation request is `gasless-myb03wqj-aee254c46f2a` with
 `4,652,174` stroops (`0.4652174 XLM`). It has no signature, collection hash or
 Stellar transaction yet.
 
-## Invalid-signature incident and correction
+### Invalid-signature incident and correction
 
 The next authorization attempt for `gasless-myb03wqj-aee254c46f2a` reached the
 server, but the read-only `receiveWithAuthorization` preflight returned
@@ -262,9 +269,16 @@ storage, wallets and credentials must not be cleared.
 - Negative quote check against the existing nonzero-ETH customer correctly
   failed closed before creating a request or transaction.
 
-Rendered browser inspection and live EIP-3009 authorization remain pending.
+Rendered browser inspection and live EIP-3009 authorization were pending at
+this pre-acceptance checkpoint. They were superseded for the bounded Testnet
+journey by the Live acceptance record at the top of this document, which has
+the collection, Stellar source and exact delivery hashes. A separate fresh
+browser rendering replay is still not claimed.
 
-## Acceptance blockers and limitations
+## Historical pre-acceptance blockers and persistent limitations
+
+The first two bullets below describe the pre-acceptance proof setup. The
+remaining bullets are persistent boundaries of the accepted Testnet design.
 
 - No fresh zero-ETH customer address has been selected or funded.
 - Relayer funding and customer USDC funding require the customer’s explicit

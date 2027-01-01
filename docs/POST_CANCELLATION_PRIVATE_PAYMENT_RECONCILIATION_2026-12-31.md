@@ -1,7 +1,7 @@
 # Post-cancellation private payment reconciliation — 2026-12-31
 
 Status: **LIVE TESTNET PAYMENT RECONCILED; CUSTOMER ACCEPTANCE RECORDED;
-VAULT-SELECTION CORRECTION REQUIRED**.
+HISTORICAL VAULT-SELECTION DEFECT CORRECTED IN PUBLISHED SOURCE**.
 
 This document preserves the successful customer journey observed in the
 dedicated Brave profile after historical Payment #2 was cancelled. All chain
@@ -36,6 +36,13 @@ adaptive increase off, and Ethereum funding excluded. The Vault contribution
 is a preserved application receipt fact; it is not a new on-chain external
 funding leg. This is the exact behavior the follow-up selection correction
 must prevent unless the customer explicitly selects the Vault.
+
+This receipt preserves the historical behavior and is not retroactively
+changed. Published commit `f3c594289564a56a92ca34cb500f50310672fa71` now
+starts a new Pay draft with the Stellar Vault source disabled until the
+customer explicitly selects it, persists that selection in the reviewed plan
+and covers the boundary with the payment-persistence regression. No corrected
+live replay is claimed in this reconciliation document.
 
 ## Reconciled transaction graph
 
