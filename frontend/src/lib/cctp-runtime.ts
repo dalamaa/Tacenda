@@ -1814,38 +1814,130 @@ async function readStellarNonceUsage(nonce: string): Promise<boolean> {
   return simulated.result.retval.b();
 }
 
-async function findConfirmedStellarMintByCredit(
+type HorizonInboundCreditEffect = {
+  type?: string;
+  account?: string;
+  asset_type?: string;
+  asset_code?: string;
+  asset_issuer?: string;
+  amount?: string;
+  _links?: { operation?: { href?: string } };
+};
+
+type HorizonOperationRecord = {
+  type?: string;
+  transaction_hash?: string;
+  parameters?: Array<{ type?: string; value?: string }>;
+};
+
+type HorizonTransactionRecord = {
+  hash?: string;
+  successful?: boolean;
+};
+
+function decodeHorizonScValBytes(value: string): string | undefined {
+  try {
+    const decoded = xdr.ScVal.fromXDR(value, "base64");
+    if (decoded.switch().name !== "scvBytes") return undefined;
+    return Array.from(decoded.bytes() as Uint8Array, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}
+
+function decodeHorizonScValSymbol(value: string): string | undefined {
+  try {
+    const decoded = xdr.ScVal.fromXDR(value, "base64");
+    if (decoded.switch().name !== "scvSymbol") return undefined;
+    return decoded.sym().toString();
+  } catch {
+    return undefined;
+  }
+}
+
+export function isAuthenticatedStellarMintOperation(
+  operation: HorizonOperationRecord,
+  expectedCctpMessage: string,
+): boolean {
+  if (operation.type !== "invoke_host_function" || !Array.isArray(operation.parameters)) return false;
+  const expectedMessage = expectedCctpMessage.replace(/^0x/i, "").toLowerCase();
+  if (!/^[0-9a-f]+$/.test(expectedMessage)) return false;
+  const hasMintAndForward = operation.parameters.some((parameter) =>
+    parameter.type === "Sym" &&
+    typeof parameter.value === "string" &&
+    decodeHorizonScValSymbol(parameter.value) === "mint_and_forward",
+  );
+  const hasExactCctpMessage = operation.parameters.some((parameter) =>
+    parameter.type === "Bytes" &&
+    typeof parameter.value === "string" &&
+    decodeHorizonScValBytes(parameter.value) === expectedMessage,
+  );
+  return hasMintAndForward && hasExactCctpMessage;
+}
+
+export async function findConfirmedStellarMintByCredit(
   recipient: string,
   amountUnits7: bigint,
+  expectedCctpMessage: string,
 ): Promise<string | undefined> {
-  const response = await fetch(
-    `${HORIZON_TESTNET}/accounts/${encodeURIComponent(recipient)}/effects?order=desc&limit=200`,
-    { cache: "no-store" },
-  );
-  if (!response.ok) throw new Error("Stellar could not locate the existing inbound USDC credit.");
-  const data = await response.json() as {
-    _embedded?: { records?: Array<{
-      type?: string;
-      account?: string;
-      asset_type?: string;
-      asset_code?: string;
-      asset_issuer?: string;
-      amount?: string;
-      transaction_hash?: string;
-    }> };
-  };
   const expectedAmount = formatSevenDecimalUnits(amountUnits7);
-  const match = data._embedded?.records?.find((effect) =>
-    effect.type === "account_credited" &&
-    effect.account === recipient &&
-    effect.asset_type === "credit_alphanum4" &&
-    effect.asset_code === "USDC" &&
-    effect.asset_issuer === CCTP_STELLAR_TESTNET.usdcIssuer &&
-    effect.amount === expectedAmount &&
-    typeof effect.transaction_hash === "string" &&
-    /^[0-9a-f]{64}$/i.test(effect.transaction_hash),
-  );
-  return match?.transaction_hash;
+  const expectedIssuer = CCTP_STELLAR_TESTNET.usdcIssuer;
+  const candidateOperations = new Map<string, string>();
+  let nextUrl: string | undefined =
+    `${HORIZON_TESTNET}/accounts/${encodeURIComponent(recipient)}/effects?order=desc&limit=200`;
+
+  // Horizon effects omit transaction_hash for contract-generated credits. Follow
+  // the linked operation instead of treating that omission as missing evidence.
+  // The bounded pagination prevents a broken Horizon cursor from creating an
+  // unbounded recovery request while still covering a long-lived receiver.
+  for (let page = 0; nextUrl && page < 20; page += 1) {
+    const response = await fetch(nextUrl, { cache: "no-store" });
+    if (!response.ok) throw new Error("Stellar could not locate the existing inbound USDC credit.");
+    const data = await response.json() as {
+      _embedded?: { records?: HorizonInboundCreditEffect[] };
+      _links?: { next?: { href?: string } };
+    };
+    for (const effect of data._embedded?.records || []) {
+      if (
+        effect.type !== "account_credited" ||
+        effect.account !== recipient ||
+        effect.asset_type !== "credit_alphanum4" ||
+        effect.asset_code !== "USDC" ||
+        effect.asset_issuer !== expectedIssuer ||
+        effect.amount !== expectedAmount
+      ) continue;
+      const operationUrl = effect._links?.operation?.href;
+      if (typeof operationUrl === "string" && operationUrl.length > 0) {
+        candidateOperations.set(operationUrl, operationUrl);
+      }
+    }
+    const following = data._links?.next?.href;
+    nextUrl = typeof following === "string" && following !== nextUrl ? following : undefined;
+  }
+
+  const confirmedMints = new Set<string>();
+  for (const operationUrl of candidateOperations.values()) {
+    const operationResponse = await fetch(operationUrl, { cache: "no-store" });
+    if (!operationResponse.ok) continue;
+    const operation = await operationResponse.json() as HorizonOperationRecord;
+    if (!isAuthenticatedStellarMintOperation(operation, expectedCctpMessage)) continue;
+    const transactionHash = operation.transaction_hash;
+    if (typeof transactionHash !== "string" || !/^[0-9a-f]{64}$/i.test(transactionHash)) continue;
+
+    const transactionResponse = await fetch(
+      `${HORIZON_TESTNET}/transactions/${encodeURIComponent(transactionHash)}`,
+      { cache: "no-store" },
+    );
+    if (!transactionResponse.ok) continue;
+    const transaction = await transactionResponse.json() as HorizonTransactionRecord;
+    if (transaction.successful !== true || transaction.hash?.toLowerCase() !== transactionHash.toLowerCase()) continue;
+    confirmedMints.add(transactionHash.toLowerCase());
+  }
+
+  if (confirmedMints.size > 1) {
+    throw new Error("Multiple confirmed Stellar mints match this CCTP message; recovery is blocked to prevent ambiguous credit.");
+  }
+  return [...confirmedMints][0];
 }
 
 /**
@@ -1986,7 +2078,7 @@ export async function recoverCctpInboundBurn(params: {
 
   const nonceUsed = await readStellarNonceUsage(nonce);
   const stellarMintTxHash = nonceUsed
-    ? await findConfirmedStellarMintByCredit(params.expectedStellarRecipient, actual.netUnits6 * 10n)
+    ? await findConfirmedStellarMintByCredit(params.expectedStellarRecipient, actual.netUnits6 * 10n, String(message.message || ""))
     : undefined;
   if (nonceUsed && !stellarMintTxHash) {
     throw new Error("The CCTP nonce is already consumed, but the confirmed Stellar mint could not be located. No duplicate mint was attempted.");
@@ -2917,7 +3009,7 @@ export async function executeEvmToConfidentialVault(params: {
       throw new Error("Circle returned no usable CCTP nonce for safe Stellar mint recovery.");
     }
     if (await readStellarNonceUsage(nonce)) {
-      mintHash = await findConfirmedStellarMintByCredit(stellarRecipient, actual.netUnits6 * 10n);
+      mintHash = await findConfirmedStellarMintByCredit(stellarRecipient, actual.netUnits6 * 10n, String(attestation.message || ""));
       if (!mintHash) {
         throw new Error("The CCTP nonce is already consumed, but the confirmed Stellar mint could not be located. No duplicate mint was attempted.");
       }
