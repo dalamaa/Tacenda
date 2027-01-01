@@ -2,14 +2,12 @@
 
 ## Payment #2 profile and desktop recovery audit — 2026-12-31
 
-The exact browser-state discrepancy is now identified. The dedicated
-acceptance context used during the prior inspection is
-`~/Library/Application Support/Tacenda Acceptance Profile/Default`, display
-name `Personal`, origin `http://localhost:3001`. The ordinary running Brave
-installation is the separate `~/Library/Application Support/BraveSoftware/Brave-Browser/`
-user-data directory; its last-used profile is `Profile 1` / `A001`. This is a
-profile/origin inventory, not a claim that the customer selected the wrong
-profile.
+The exact browser-state discrepancy is now identified. The customer independently
+verified through `brave://version` that the dedicated Tacenda context is
+`/Users/michaeltemmy/Library/Application Support/Tacenda Acceptance Profile/Default`,
+display name `Personal`, origin `http://localhost:3001`. The ordinary Brave
+user-data directory is separate, but wrong-profile use is ruled out and the
+profile investigation must not be reopened.
 
 The dedicated context's LevelDB history contains Payment #2
 `1798760188181` and payout `GBSDPU…ZH4J`, then a delete write for
@@ -28,16 +26,74 @@ Payment #2 record. The Pay recovery surface now sits above an inner
 remain right on desktop.
 
 Focused checks pass: payment persistence 5/5, payment lifecycle 5/5, SPP payout
-lifecycle 3/3, UI workflow 11/11, TypeScript and diff checks. The layout
-detector reports no findings. Interactive browser verification is still
-outstanding because the screenshot runner could not launch Chrome/Chromium.
+lifecycle 3/3, UI workflow 11/11, TypeScript and diff checks. The customer
+provided a screenshot confirming that the desktop two-column layout is restored.
+The screenshot runner could not launch Chrome/Chromium for an independent Codex
+capture; Payment #2 continuation remains unverified.
 
-Next exact customer action: open Pay in the dedicated Tacenda context and
-select `Reconcile payment record`. If Payment #2 is still unavailable, stop;
-do not prepare identities, create a replacement or authorize a transaction.
-The next session must either use the context containing the authoritative
-Payment #2 record or receive explicit approval for a read-only source-chain and
-Stellar reconciliation implementation.
+Next exact customer action: do not click `Prepare identities` and do not
+authorize a transaction. Payment #2 requires a read-only source-chain/Stellar
+reconciliation of `1798760188181` and `GBSDPU…ZH4J` before the original record
+can be restored or safely cancelled. Preserve the encrypted payout identity,
+draft and browser storage.
+
+## Final submission handoff — 2026-12-31
+
+### Verified workflow inventory
+
+The full stage-by-stage hashes, receipts, contract addresses and explorer links
+remain in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md).
+The reconciled inventory is:
+
+| Workflow | Evidence and actual result | Classification |
+| --- | --- | --- |
+| P1 `.130000` private payment | Arbitrum burn `0x891acb89…bb23`, Stellar forward `6bad974c…ce9d`, SPP deposit `d5d5cac1…d9f8`, withdrawal `b0984a74…508a`, outbound burn `04fea03c…adfc`, Base mint `0x49f44a…5370`; exact `.130000 USDC`, Circle inbound fee `.000016`, SPP pool fee `.000100`. | Completed live Testnet private journey. |
+| P2 `.500000` fragmented private payment | Base/Arbitrum burns `0x92f3402f…d6b0a` / `0x7a28c8c7…d70e8`, Stellar forwards `4a2f44ae…b417` / `3064bc01…c48b`, SPP deposits `ccb3d062…18fc` / `fb004811…25e1`, withdrawal `b9be3240…c380`, outbound burn `6087d46e…9f15`, Base mint `0x84a4c219…ba25`; exact `.500000 USDC`, gross `.500366`, Circle fees `.000064`; historical strict-cap failure by 2 raw units and reused recipient. | Completed private journey; excluded from corrected-cap acceptance. |
+| Standard `1.000000` payment | Arbitrum burn `0x6139bc59…2d1a`, Base mint `0x856203a0…0e35`, merchant transfer `0x33669c70…8a86`; gross `1.000075`, Circle fee `.000075`, exact merchant credit. | Completed public Standard journey; no SPP. |
+| Private-only `.490000` spend | SPP withdrawal `3ab2c316…7d11f`, SAC allowance `a870558a…9bfd`, outbound burn `55f9f1d3…ba31`, Base mint `0xfaba5d75…27dd`; SPP fee `.000100`, exact `.490000 USDC`. | Completed private-only journey; note-level funding lineage unproven. |
+| Fragmented Private #1 `1.200000` | Base/Ethereum approvals `0x294e601d…057706` / `0xed7e0c09…1e5eb`; burns `0xdcf42532…673fb` / `0x3a46f2d4…39fd8`; arrivals `6b3d7fee…120f4` / `74f8aa29…9c98`; deposits `2f4ab538…a677` / `c31336b1…866d`; outbound burn `f519c973…a29ed`; Base mint `0x1d16ba7a…67a98`; gross `1.200431`, actual USDC fees `.000431`, exact merchant credit. | Completed corrected-cap private journey and live Ethereum Sepolia coverage. |
+| Receive Client A / B | Base burn `0xbdf133c7…d602` → forward `61a04f0b…6f8a` → deposit `2b053993…93f7`; Arbitrum burn `0x641c2f5a…c8c4` → forward `d41f5668…5b99` → deposit `b3486563…7239`; `.200000` and `.300000` public arrivals with `.000100` SPP fees each. | Two completed deposit graphs, not independent checkout-to-Vault customer journeys. |
+| Gas Station `c68dc09` | Stellar source `b0c81188…08cc`, Arbitrum delivery `0x19050b25…96b`; exact `.000005 ETH`, actual XLM expenditure `.9942448`, then merchant payment `0x468ee9c0…33ef` with `.00000128082647 ETH` gas and exact `.250000 USDC`. | Completed XLM-funded Arbitrum customer workflow. |
+| Gas Station `0c156a6` | Stellar source `df03f8f8…565f`, BNB delivery `0xf3214937…97a4`; exact `.00001 tBNB`, actual refill expenditure `1.3961265 XLM`, then native transfer `0xefc62ee8…477e` with `.00000252 BNB` gas. | Completed XLM-funded BNB native workflow; not BNB USDC Pay/Receive. |
+| Gas Station `d5129b5` | USDC collection `0xa20c0761…abba43`, Stellar source `8e8764b9…4e079`, Arbitrum delivery `0x99afae66…c1a328`; exact `.001000 USDC` collection and `.000005 ETH` delivery, followed by Standard transfer `0xcbb63930…f5d0d9`. | Completed limited custodial, non-atomic, Testnet-only USDC-funded workflow. |
+| Portable Vault acceptance | Withdrawal `5008e17e…66efa`; accepted at `839ea8e` / `portable-vault-withdrawal-accepted-2026-12-31`; `.0000010 USDC` withdrawal, Horizon fee `9,813,235` stroops. | Accepted recovery/recovered-spending milestone; no three-run quota. |
+
+Common verified contracts are listed in the ledger: Base native USDC
+`0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Arbitrum native USDC
+`0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d`, EVM TokenMessenger
+`0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`, MessageTransmitter
+`0xE737e5cebeeba77EFE34d4AA090756590b1CE275`, Stellar USDC SAC
+`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, and SPP pool
+`CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`. Gas Station
+receiver/OApp addresses and contract-level proofs remain in
+[`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md).
+
+### Publication boundary and remaining work
+
+`29ea76f` is the safest application checkpoint. Its recovery changes preserve
+active payment records for fresh recalculation, use one lifecycle projection
+for Pay/Activity decisions, and fail closed for an orphaned payout. Focused
+regressions pass, but they do not repair the historical Payment #2 record or
+prove current browser continuation. The current worktree contains unrelated
+experimental source changes, deleted experimental files, research documents and
+compiled `poc/layerzero-gas-station` artifacts. They are not publication-ready.
+No staged changes are present; no wallet, seed, encrypted identity or private
+key file is tracked or untracked by the filename audit. Stage only reviewed
+publication files after a final secret/content review.
+
+Priority for the fresh session:
+
+1. Resolve genuine release blockers, beginning with read-only Payment #2
+   source-chain/Stellar reconciliation; do not invent or silently cancel it.
+2. Publish the verified application and documentation checkpoint locally only.
+3. Complete high-priority Receive and Gas Station evidence only where feasible
+   and explicitly authorized; do not count component proofs as journeys.
+4. Finalize README, submission description, screenshots, rubric mapping,
+   Stellar attribution and the language/claims audit. Reconcile the stale
+   evidence-audit counters before publication.
+5. Verify the deployment, labeling HTTP checks separately from rendered or
+   wallet-backed browser evidence.
+6. Submit. Do not push until explicitly authorized.
 
 ## Payment reconciliation and contextual authorization UX — 2026-12-31
 

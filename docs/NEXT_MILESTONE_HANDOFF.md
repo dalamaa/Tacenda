@@ -6,6 +6,97 @@
 **Deadline:** January 1, 2027, 11:00 AM UTC-6
 **Budget and network policy:** $0 budget; Testnet only; no mainnet activity
 
+## Fresh-session submission handoff — 2026-12-31
+
+Application checkpoint: `29ea76f` (`Reconcile orphaned payment state and
+restore Pay grid`). The customer independently verified the dedicated Tacenda
+profile through `brave://version` at
+`/Users/michaeltemmy/Library/Application Support/Tacenda Acceptance Profile/Default`.
+Wrong-profile use is ruled out. Do not reopen profile investigation, reset
+storage, create a replacement identity or start another speculative Payment #2
+patch cycle.
+
+### Payment #2 — unresolved historical orphan
+
+Payment #2 is `1798760188181`; payout identity metadata remains bound to
+`GBSDPU…ZH4J`, while the authoritative `tacenda:cctp:active-payment:v1` record
+was deleted by the pre-`6bdd042` recalculation path's
+`persistActivePayment(null)`. The draft, encrypted payout identity and evidence
+must be preserved. The current code prevents this deletion for fresh payments,
+but it cannot recreate the historical record from a draft alone.
+
+Exact remaining reconciliation gate:
+
+1. Read source-chain approval/burn history for the payment's reviewed payer,
+   networks, amounts and Circle TokenMessenger; check CCTP attestations and
+   destination mints.
+2. Read Stellar CCTP arrivals, SPP deposits/withdrawal, confidential burn and
+   payout-side evidence bound to the preserved identity.
+3. If no submitted operation exists, reconstruct the authoritative record only
+   through the supported lifecycle using the original payout identity, source
+   selections and preferences. If an operation exists, restore recovery from
+   its durable receipt state. Offer cancellation only after proving it is safe.
+4. Verify through the ordinary UI that reload, Activity discovery, Continue,
+   refreshed review and the first required authorization all use the original
+   identity. No transaction is authorized by this handoff.
+
+The customer screenshot confirms that the desktop Pay two-column layout is
+restored. It does not prove Payment #2 continuation or transaction execution;
+the Codex screenshot runner could not launch Chrome/Chromium.
+
+### Completed live Testnet evidence inventory
+
+The full stage-level hashes, receipts, contract addresses and explorer links
+remain authoritative in [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md).
+The completed workflows are:
+
+| Workflow | Primary receipts and reconciled outcome | Classification |
+| --- | --- | --- |
+| P1 `.130000` private | `0x891acb89…bb23`, `6bad974c…ce9d`, `d5d5cac1…d9f8`, `b0984a74…508a`, `04fea03c…adfc`, `0x49f44a…5370`; exact `.130000 USDC`; Circle `.000016`, SPP `.000100`. | One completed private journey. |
+| P2 `.500000` fragmented private | `0x92f3402f…d6b0a`, `0x7a28c8c7…d70e8`, `4a2f44ae…b417`, `3064bc01…c48b`, `ccb3d062…18fc`, `fb004811…25e1`, `b9be3240…c380`, `6087d46e…9f15`, `0x84a4c219…ba25`; exact `.500000`, gross `.500366`, Circle `.000064`. | Completed private journey, but strict cap failed by 2 raw units and the recipient was reused. |
+| Standard `1.000000` | `0x6139bc59…2d1a`, `0x856203a0…0e35`, `0x33669c70…8a86`; gross `1.000075`, Circle `.000075`, exact merchant credit. | Completed public Standard journey. |
+| Private-only `.490000` | `3ab2c316…7d11f`, `a870558a…9bfd`, `55f9f1d3…ba31`, `0xfaba5d75…27dd`; SPP `.000100`, exact `.490000`. | Completed private-only journey; note lineage not proven. |
+| Fragmented Private #1 `1.200000` | `0x294e601d…057706`, `0xed7e0c09…1e5eb`, `0xdcf42532…673fb`, `0x3a46f2d4…39fd8`, `6b3d7fee…120f4`, `74f8aa29…9c98`, `2f4ab538…a677`, `c31336b1…866d`, `f519c973…a29ed`, `0x1d16ba7a…67a98`; gross `1.200431`, actual USDC fees `.000431`, exact merchant credit. | Completed corrected-cap private journey and live Ethereum Sepolia coverage. |
+| Receive Client A / B | `0xbdf133c7…d602` → `61a04f0b…6f8a` → `2b053993…93f7`; `0x641c2f5a…c8c4` → `d41f5668…5b99` → `b3486563…7239`; `.200000` and `.300000` arrivals, `.000100` SPP fee each. | Two deposit graphs, not checkout-to-Vault acceptance. |
+| XLM Gas Station `c68dc09` | `b0c81188…08cc` → `0x19050b25…96b`, exact `.000005 ETH`, actual `.9942448 XLM`; payment `0x468ee9c0…33ef`, exact `.250000 USDC`, `.00000128082647 ETH` gas. | Completed Arbitrum customer workflow. |
+| XLM Gas Station `0c156a6` | `df03f8f8…565f` → `0xf3214937…97a4`, exact `.00001 tBNB`, actual `1.3961265 XLM`; transfer `0xefc62ee8…477e`, `.00000252 BNB` gas. | Completed BNB native workflow, not BNB USDC Pay/Receive. |
+| USDC Gas Station `d5129b5` | `0xa20c0761…abba43`, `8e8764b9…4e079`, `0x99afae66…c1a328`, then `0xcbb63930…f5d0d9`; exact `.001000 USDC` collection and `.000005 ETH` delivery. | Completed limited custodial/non-atomic Testnet workflow. |
+| Portable Vault | `5008e17e…66efa`; accepted at `839ea8e` / `portable-vault-withdrawal-accepted-2026-12-31`; `.0000010 USDC`, Horizon fee `9,813,235` stroops. | Accepted milestone; no three-run quota. |
+
+Common route contracts: Base USDC
+`0x036CbD53842c5426634e7929541eC2318f3dCF7e`, Arbitrum USDC
+`0x75faf114eafb1BDbe2F0316DF893fd58CE46AA4d`, EVM TokenMessenger
+`0x8FE6B999Dc680CcFDD5Bf7EB0974218be2542DAA`, MessageTransmitter
+`0xE737e5cebeeba77EFE34d4AA090756590b1CE275`, Stellar USDC SAC
+`CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, and SPP pool
+`CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`. Gas Station
+receiver/OApp addresses and the separate `3ccffed` / `375d799` contract proofs
+remain in [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md).
+
+### Publication safety and priority
+
+`29ea76f` is the safest application code state. Its focused lifecycle,
+persistence, UI and TypeScript checks pass; recent recovery changes protect
+fresh recalculation/reconnection paths, separately from the unresolved
+historical orphan. The worktree also contains unrelated experimental source
+changes, deleted experiments, research documents and compiled LayerZero
+artifacts. No staged changes are present and the filename audit found no wallet,
+seed, encrypted identity or private-key file to publish. Stage only reviewed
+publication files after a final secret/content scan.
+
+Next session priorities, in order:
+
+1. Resolve genuine release blockers, without speculative Payment #2 repair.
+2. Publish the verified code and documentation locally; do not push.
+3. Complete high-priority Receive and Gas Station evidence only where feasible
+   and explicitly authorized.
+4. Finalize README, submission description, screenshots, rubric mapping,
+   Stellar attribution and language/claims audit; reconcile stale counters in
+   `SUBMISSION_EVIDENCE_AUDIT.md` with the ledger and capability matrix.
+5. Verify deployment, separating HTTP availability from rendered and
+   wallet-backed browser evidence.
+6. Submit.
+
 > The approved documentation package was committed as `a1061b5f5ead79377d32dc82964b9af4d4f4b364`. The submission tag is created on the following metadata-cleanup commit, which retains that package. The application source checkpoint being packaged is `2a7727bc46e60218a0812f6f73bc924e9c41406f`.
 
 ## Custom OApp deployment result — 2026-12-29

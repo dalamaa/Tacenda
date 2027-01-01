@@ -3,14 +3,16 @@
 # Payment #2 profile and desktop recovery audit — 2026-12-31
 
 Status: **ROOT CAUSE IDENTIFIED; SAFE RECOVERY REMAINS BLOCKED BY MISSING
-AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION IMPLEMENTED**. The
-dedicated acceptance context is `~/Library/Application Support/Tacenda Acceptance
-Profile/Default` (`Personal`) on `http://localhost:3001`. Its LevelDB history
-contains Payment #2 `1798760188181`, followed by a delete of the active payment
-key while `GBSDPU…ZH4J` payout metadata remained active. The pre-`6bdd042`
-recalculation path performed that delete. The current code preserves active
-payments during recalculation, but cannot safely restore a record already
-removed from the browser's authoritative store.
+AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION CUSTOMER-CONFIRMED**. The
+customer independently verified the dedicated Tacenda profile through
+`brave://version`: `/Users/michaeltemmy/Library/Application Support/Tacenda Acceptance Profile/Default`.
+Its display name is `Personal` and its origin is `http://localhost:3001`.
+Wrong-profile use is ruled out and this investigation is closed. Its LevelDB
+history contains Payment #2 `1798760188181`, followed by a delete of the active
+payment key while `GBSDPU…ZH4J` payout metadata remained active. The
+pre-`6bdd042` recalculation path performed that delete. The current code
+preserves active payments during recalculation, but cannot safely restore a
+record already removed from the browser's authoritative store.
 
 Pay and Activity now report orphaned payout metadata as a missing Activity
 record, show one reconciliation surface, and refuse replacement identities or
@@ -20,9 +22,34 @@ and estimate columns. Details are in
 [`docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md`](docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md).
 
 Focused payment persistence, lifecycle, SPP payout lifecycle and UI checks,
-TypeScript and diff checks pass. Interactive browser verification remains
-outstanding because the available screenshot runner could not launch
-Chrome/Chromium; no live browser acceptance claim is made.
+TypeScript and diff checks pass. The screenshot runner was unavailable to Codex,
+so the screenshot is customer-provided evidence of layout only; it is not proof
+that Payment #2 can continue or that a transaction was submitted.
+
+## Fresh-session submission handoff
+
+- Preserve the orphaned payout identity, non-secret draft and all evidence. Do
+  not reconstruct, replace, cancel, reset storage or authorize a transaction.
+- Reconcile Payment #2 only from source-chain and Stellar evidence: locate any
+  approval, CCTP burn, attestation, Stellar arrival, SPP deposit/withdrawal and
+  destination mint; then restore the original payment record or establish safe
+  cancellation eligibility. Missing local hashes are not proof of no funding.
+- Treat `29ea76f` as the safest application checkpoint. Its recalculation path
+  preserves active records for fresh payments and focused regressions cover the
+  lifecycle; that does not repair the historical orphan.
+- The completed evidence inventory is authoritative in
+  [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md),
+  [`docs/SUBMISSION_CAPABILITY_MATRIX.md`](docs/SUBMISSION_CAPABILITY_MATRIX.md)
+  and [`docs/SUBMISSION_EVIDENCE_AUDIT.md`](docs/SUBMISSION_EVIDENCE_AUDIT.md).
+  Reconcile their stale counters before publication: the current ledger/matrix
+  record four private journeys, one corrected-cap fragmented journey and one
+  live Ethereum Sepolia route; the older evidence-audit counters still say
+  zero for the latter two.
+- Next priority order: resolve genuine blockers; publish only reviewed code and
+  documentation; complete feasible Receive/Gas Station evidence with explicit
+  authorization; finish README/submission/rubric/screenshot work; verify the
+  deployment; submit. Do not spend the remaining time on speculative Payment #2
+  patches.
 
 ## Payment reconciliation and contextual authorization UX — 2026-12-31
 

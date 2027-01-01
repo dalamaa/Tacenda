@@ -1,14 +1,15 @@
 # Payment #2 profile, lifecycle and desktop layout audit — 2026-12-31
 
 Status: **ROOT CAUSE IDENTIFIED; SAFE RECOVERY REMAINS BLOCKED BY MISSING
-AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION IMPLEMENTED**.
+AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION CUSTOMER-CONFIRMED**.
 
 No browser storage, identity, Vault, wallet, transaction or encrypted backup
 was changed. No transaction was signed or broadcast.
 
 ## Browser and origin inventory
 
-The dedicated acceptance context used during the previous inspection is:
+The customer independently verified the dedicated acceptance context through
+`brave://version`. It is:
 
 `~/Library/Application Support/Tacenda Acceptance Profile/`
 
@@ -22,10 +23,10 @@ The running ordinary Brave installation uses the latter user-data directory.
 Its `Local State` reports `Profile 1` as last used with display name `A001`.
 `Profile 1` also has a `http://localhost:3001` Session Storage context and the
 non-secret Pay draft marker, but its Local Storage scan does not contain the
-Payment #2 active record or the `GBSDPU…ZH4J` payout metadata. This inventory
-does not conclude that the customer selected the wrong profile; it establishes
-that the two browser storage contexts are distinct and cannot share local
-payment state.
+Payment #2 active record or the `GBSDPU…ZH4J` payout metadata. Wrong-profile
+use is ruled out. Do not reopen profile selection as an explanation for the
+missing record. The two browser storage contexts remain distinct and cannot
+share local payment state.
 
 ## Evidence and root cause
 
@@ -92,16 +93,19 @@ Passed locally:
 - `git diff --check`;
 - Impeccable layout detector: no findings.
 
-Rendered browser verification was not available in this session. The bounded
-capture command could not launch Chrome/Chromium, so 100% browser-zoom layout,
-actual Activity discovery and the Pay continuation journey remain unverified.
-No claim of live browser acceptance is made from source checks alone.
+The customer-provided browser screenshot confirms that the desktop two-column
+layout is restored at the accepted context. The bounded capture command could
+not launch Chrome/Chromium for an independent Codex capture. That screenshot
+does not prove Activity discovery, Payment #2 continuation or any transaction;
+the historical orphan remains unresolved.
 
 ## Next customer action
 
-Open Pay in the dedicated Tacenda context and select `Reconcile payment record`.
-If it reports that Payment #2 is unavailable, stop there: do not select
-`Prepare identities`, create a replacement identity or authorize a transaction.
-Payment #2 requires the original authoritative record or a separately approved
-read-only source-chain/Stellar reconciliation before it can be safely restored
-or cancelled.
+Do not reopen the profile investigation or start another patch cycle. Preserve
+the draft, encrypted payout identity and evidence. Payment #2 requires a
+read-only source-chain/Stellar reconciliation of `1798760188181` and
+`GBSDPU…ZH4J`: locate any source approval/burn, Circle attestation, Stellar
+arrival, SPP deposit/withdrawal and destination mint; restore the original
+record if those durable facts support it; or offer cancellation only after
+proving no submitted operation exists. Do not select `Prepare identities`,
+create a replacement identity or authorize a transaction before that gate.
