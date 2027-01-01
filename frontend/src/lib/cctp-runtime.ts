@@ -30,6 +30,7 @@ import {
 import { submitPublicContractCall } from "./smartAccountAdapter";
 import {
   CCTP_EVM_TESTNET_ROUTES,
+  CCTP_DEPOSIT_FOR_BURN_TOPIC0,
   CCTP_ATTESTATION_ESTIMATES,
   CCTP_IRIS_SANDBOX,
   CCTP_STANDARD_FINALITY,
@@ -49,6 +50,7 @@ import {
   normalizeCctpSourceTransactionHash,
   parseAttestedAmount,
   selectCctpFeeQuote,
+  validateCctpDepositForBurnEvent,
   waitForCctpAttestation,
 } from "./cctp.mjs";
 import {
@@ -1633,8 +1635,6 @@ export interface CctpInboundRecovery {
   stellarMintTxHash?: string;
 }
 
-const CCTP_DEPOSIT_FOR_BURN_TOPIC0 = "0x0c8c1cbdc5190613ebd485511d4e2812cfa45eecb79d845893331fedad5130a5";
-
 export type StandardRecoveryBurnState = "not-submitted" | "pending" | "confirmed" | "reverted" | "unknown";
 
 export interface StandardRecoveryInspection {
@@ -1904,12 +1904,7 @@ export async function recoverCctpInboundBurn(params: {
   if (!response.ok) throw new Error("The source-chain receipt could not be read.");
   const transactionData = await response.json();
   const transaction = transactionData?.result;
-  if (!transaction || String(transaction.to).toLowerCase() !== route.tokenMessenger.toLowerCase()) {
-    throw new Error("The confirmed hash is not a transaction to the configured Circle TokenMessenger.");
-  }
-  if (params.expectedPayerAddress && String(transaction.from).toLowerCase() !== params.expectedPayerAddress.toLowerCase()) {
-    throw new Error("The confirmed replacement burn was signed by a different payer than the reviewed EVM identity.");
-  }
+  if (!transaction) throw new Error("The confirmed source-chain transaction could not be read.");
   if (!/^0x[0-9a-f]+$/i.test(String(transaction.nonce || ""))) {
     throw new Error("The confirmed replacement burn has no usable source-chain nonce.");
   }
@@ -1919,25 +1914,74 @@ export async function recoverCctpInboundBurn(params: {
     body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "eth_getTransactionReceipt", params: [params.sourceTxHash] }),
   });
   const receiptData = await receiptResponse.json();
-  if (receiptData?.result?.status !== "0x1") throw new Error("The confirmed source burn receipt is not successful.");
-  const burnEvent = (receiptData?.result?.logs || []).find((log: { address?: unknown; topics?: unknown }) =>
+  const receipt = receiptData?.result;
+  if (receipt?.status !== "0x1" || !Array.isArray(receipt.logs)) throw new Error("The confirmed source burn receipt is not successful.");
+  const burnEvents = receipt.logs.filter((log: { address?: unknown; topics?: unknown }) =>
     String(log.address || "").toLowerCase() === route.tokenMessenger.toLowerCase() &&
     Array.isArray(log.topics) && String(log.topics[0] || "").toLowerCase() === CCTP_DEPOSIT_FOR_BURN_TOPIC0,
   );
-  if (!burnEvent) throw new Error("The confirmed source burn receipt contains no CCTP DepositForBurn event.");
-  const input = String(transaction.input || "");
-  if (input.slice(0, 10).toLowerCase() !== "0x779b432d") throw new Error("The confirmed transaction is not a CCTP depositForBurnWithHook call.");
+  if (burnEvents.length === 0) throw new Error("The confirmed source burn receipt contains no CCTP DepositForBurn event from the configured Circle TokenMessenger.");
   const forwarderBytes32 = stellarBytes32(CCTP_STELLAR_TESTNET.forwarder).slice(2).toLowerCase();
-  if (
-    BigInt(`0x${calldataWord(input, 0)}`) !== actual.grossUnits6 ||
-    BigInt(`0x${calldataWord(input, 1)}`) !== BigInt(CCTP_STELLAR_DOMAIN) ||
-    calldataWord(input, 2) !== forwarderBytes32 ||
-    calldataWord(input, 3) !== evmAddressToBytes32(route.usdc).slice(2).toLowerCase() ||
-    calldataWord(input, 4) !== forwarderBytes32 ||
-    BigInt(`0x${calldataWord(input, 6)}`) !== BigInt(decoded?.minFinalityThreshold) ||
-    decodeForwardRecipient(input) !== params.expectedStellarRecipient
-  ) {
-    throw new Error("The confirmed source calldata does not match the attested CCTP message.");
+  const expectedDepositor = String(body?.messageSender || "");
+  const expectedMaxFee = String(body?.maxFee || "");
+  if (!/^0x[0-9a-f]{40}$/i.test(expectedDepositor) || !/^\d+$/.test(expectedMaxFee)) {
+    throw new Error("Circle returned no usable CCTP payer or fee binding.");
+  }
+  const expectedEvent = {
+    tokenMessenger: route.tokenMessenger,
+    burnToken: route.usdc,
+    depositor: expectedDepositor,
+    amount: actual.grossUnits6,
+    destinationDomain: CCTP_STELLAR_DOMAIN,
+    destinationTokenMessenger: stellarBytes32(CCTP_STELLAR_TESTNET.tokenMessengerMinter),
+    mintRecipient: `0x${forwarderBytes32}`,
+    destinationCaller: `0x${forwarderBytes32}`,
+    maxFee: BigInt(expectedMaxFee),
+    minFinalityThreshold: Number(decoded?.minFinalityThreshold),
+    hookData: body?.hookData,
+  };
+  const matchingBurnEvents = burnEvents.filter((log: EvmRpcLog) => {
+    try {
+      validateCctpDepositForBurnEvent(log, expectedEvent);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  if (matchingBurnEvents.length !== 1) {
+    if (matchingBurnEvents.length > 1) {
+      throw new Error("The confirmed source receipt contains multiple matching CCTP burns; recovery is blocked to prevent ambiguous or duplicate credit.");
+    }
+    const candidate = burnEvents[0] as EvmRpcLog;
+    validateCctpDepositForBurnEvent(candidate, expectedEvent);
+    throw new Error("The confirmed source receipt CCTP event does not match the attested payment.");
+  }
+  const burnEvent = matchingBurnEvents[0] as EvmRpcLog;
+  const depositor = String((burnEvent.topics as unknown[])[2]).slice(-40);
+  if (params.expectedPayerAddress && `0x${depositor}`.toLowerCase() !== params.expectedPayerAddress.toLowerCase()) {
+    throw new Error("The confirmed burn was emitted for a different payer than the reviewed EVM identity.");
+  }
+
+  // Direct EOA calls retain calldata verification. Wrapped or delegated wallet
+  // calls are verified from the authenticated TokenMessenger event above;
+  // their outer `to` and selector describe the wallet executor, not the burn.
+  const input = String(transaction.input || "");
+  if (String(transaction.to || "").toLowerCase() === route.tokenMessenger.toLowerCase()) {
+    if (String(transaction.from || "").toLowerCase() !== `0x${depositor}`.toLowerCase()) {
+      throw new Error("The direct CCTP burn transaction sender does not match the authenticated depositor.");
+    }
+    if (input.slice(0, 10).toLowerCase() !== "0x779b432d") throw new Error("The confirmed direct transaction is not a CCTP depositForBurnWithHook call.");
+    if (
+      BigInt(`0x${calldataWord(input, 0)}`) !== actual.grossUnits6 ||
+      BigInt(`0x${calldataWord(input, 1)}`) !== BigInt(CCTP_STELLAR_DOMAIN) ||
+      calldataWord(input, 2) !== forwarderBytes32 ||
+      calldataWord(input, 3) !== evmAddressToBytes32(route.usdc).slice(2).toLowerCase() ||
+      calldataWord(input, 4) !== forwarderBytes32 ||
+      BigInt(`0x${calldataWord(input, 6)}`) !== BigInt(decoded?.minFinalityThreshold) ||
+      decodeForwardRecipient(input) !== params.expectedStellarRecipient
+    ) {
+      throw new Error("The confirmed direct source calldata does not match the attested CCTP message.");
+    }
   }
 
   const nonceUsed = await readStellarNonceUsage(nonce);
@@ -2759,6 +2803,7 @@ export async function executeEvmToConfidentialVault(params: {
       data: burn.burn.data,
     }]);
     assertEvmGasSufficient(finalGas, "Private CCTP burn");
+    await simulateEvmTransaction(provider, from, burn.burn.to, burn.burn.data, "Private CCTP burn");
     emitProgress(params.onStep, params.onProgress, {
       stage: "allowance-confirmed",
       label: `Allowance confirmed. Authorize the ${formatSixDecimalUnits(burnUnits6)} USDC CCTP burn on ${route.label}.`,

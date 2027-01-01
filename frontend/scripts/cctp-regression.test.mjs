@@ -8,6 +8,7 @@ import {
   CCTP_STANDARD_ATTESTATION_TIMEOUT_MS,
   CCTP_STANDARD_FINALITY,
   CCTP_STELLAR_TESTNET,
+  CCTP_DEPOSIT_FOR_BURN_TOPIC0,
   buildCctpApproveData,
   buildEvmDepositForBurn,
   buildEvmDepositForBurnWithHook,
@@ -19,7 +20,60 @@ import {
   grossUpForBps,
   parseAttestedAmount,
   selectCctpFeeQuote,
+  validateCctpDepositForBurnEvent,
 } from "../src/lib/cctp.mjs";
+
+const RECEIVE_RECIPIENT = "GDGP7TZ4PS3ANGQ7IN3BFLHOPOI6K2K7YMIEZF2K3WEGD2WSH52YSXTM";
+const RECEIVE_PAYER = "0xbAf228755E5D97112F6EfBf79E03d179eE534fdA";
+const STELLAR_FORWARDER_BYTES32 = "0x3de86ac50b47eaf2840fe23e48179551660fd1072fba6f445d4a6bd7af4ab93e";
+const STELLAR_TOKEN_MESSENGER_BYTES32 = "0xda6f9ee0786c812344d82817ef19b648b4af120f8bd10bf658e6b99eacff24b8";
+
+function eventWord(value) {
+  return BigInt(value).toString(16).padStart(64, "0");
+}
+
+function actualReceiveDepositForBurnEvent(overrides = {}) {
+  const hookData = overrides.hookData ?? buildStellarForwarderHook(RECEIVE_RECIPIENT);
+  const hook = hookData.slice(2);
+  const route = CCTP_EVM_TESTNET_ROUTES.base;
+  return {
+    address: overrides.address ?? route.tokenMessenger,
+    topics: [
+      CCTP_DEPOSIT_FOR_BURN_TOPIC0,
+      overrides.burnTokenTopic ?? evmAddressToBytes32(route.usdc),
+      overrides.depositorTopic ?? evmAddressToBytes32(RECEIVE_PAYER),
+      overrides.finalityTopic ?? `0x${eventWord(1000)}`,
+    ],
+    data: overrides.data ?? `0x${[
+      eventWord(overrides.amount ?? 50006),
+      STELLAR_FORWARDER_BYTES32.slice(2),
+      eventWord(27),
+      STELLAR_TOKEN_MESSENGER_BYTES32.slice(2),
+      STELLAR_FORWARDER_BYTES32.slice(2),
+      eventWord(6),
+      eventWord(224),
+      eventWord(hook.length / 2),
+      hook.padEnd(Math.ceil(hook.length / 64) * 64, "0"),
+    ].join("")}`,
+  };
+}
+
+function actualReceiveDepositExpectation() {
+  const route = CCTP_EVM_TESTNET_ROUTES.base;
+  return {
+    tokenMessenger: route.tokenMessenger,
+    burnToken: route.usdc,
+    depositor: RECEIVE_PAYER,
+    amount: 50006n,
+    destinationDomain: 27,
+    destinationTokenMessenger: STELLAR_TOKEN_MESSENGER_BYTES32,
+    mintRecipient: STELLAR_FORWARDER_BYTES32,
+    destinationCaller: STELLAR_FORWARDER_BYTES32,
+    maxFee: 6n,
+    minFinalityThreshold: 1000,
+    hookData: buildStellarForwarderHook(RECEIVE_RECIPIENT),
+  };
+}
 
 test("CCTP route metadata uses the official Testnet domains and native USDC contracts", () => {
   assert.equal(CCTP_EVM_TESTNET_ROUTES["eth-sepolia"].domain, 0);
@@ -63,6 +117,28 @@ test("actual EVM ABI data encodes approve and CCTP V2 depositForBurnWithHook", (
   assert.match(route.burn.data, /000000000000000000000000000000000000000000000000000000000000001b/);
   assert.match(route.burn.data, /00000000000000000000000000000000000000000000000000000000000007d0/);
   assert.ok(route.burn.data.endsWith(Buffer.from("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF").toString("hex")) || route.burn.data.includes(Buffer.from("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF").toString("hex")));
+});
+
+test("authenticated DepositForBurn evidence accepts the actual MetaMask wrapper receipt", async () => {
+  const event = actualReceiveDepositForBurnEvent();
+  const decoded = validateCctpDepositForBurnEvent(event, actualReceiveDepositExpectation());
+  assert.equal(decoded.depositor, RECEIVE_PAYER.toLowerCase());
+  assert.equal(decoded.amount, 50006n);
+  assert.equal(decoded.destinationDomain, 27n);
+  assert.equal(decoded.hookData, buildStellarForwarderHook(RECEIVE_RECIPIENT).toLowerCase());
+
+  const runtime = await readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8");
+  assert.match(runtime, /validateCctpDepositForBurnEvent/);
+  assert.doesNotMatch(runtime, /String\(transaction\.to\)\.toLowerCase\(\) !== route\.tokenMessenger\.toLowerCase\(\)/);
+  assert.match(runtime, /multiple matching CCTP burns/);
+});
+
+test("authenticated DepositForBurn evidence rejects contract, payer, amount and hook substitutions", () => {
+  const expected = actualReceiveDepositExpectation();
+  assert.throws(() => validateCctpDepositForBurnEvent(actualReceiveDepositForBurnEvent({ address: "0xdb9b1e94b5b69df7e401ddbede43491141047db3" }), expected), /configured Circle TokenMessenger/);
+  assert.throws(() => validateCctpDepositForBurnEvent(actualReceiveDepositForBurnEvent({ depositorTopic: evmAddressToBytes32("0x0000000000000000000000000000000000000001") }), expected), /different payer/);
+  assert.throws(() => validateCctpDepositForBurnEvent(actualReceiveDepositForBurnEvent({ amount: 50007 }), expected), /amount does not match/);
+  assert.throws(() => validateCctpDepositForBurnEvent(actualReceiveDepositForBurnEvent({ hookData: buildStellarForwarderHook("GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF") }), expected), /request-bound Stellar recipient/);
 });
 
 test("Standard EVM consolidation uses no-hook depositForBurn calldata", () => {

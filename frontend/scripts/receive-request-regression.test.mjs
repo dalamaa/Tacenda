@@ -46,6 +46,10 @@ test("main Receive is receiver-only and uses only the supported EVM receiving re
   assert.doesNotMatch(component, /value="(?:solana|bnb|tron|polygon)"/i);
   assert.match(checkout, /unsigned public transport data/);
   assert.match(checkout, /executeEvmToStellarReceiving/);
+  assert.doesNotMatch(checkout, /function isEip7702DelegatedAccountCode/);
+  assert.doesNotMatch(checkout, /method: "eth_getCode"/);
+  assert.match(runtime, /simulateEvmTransaction\(provider, from, burn\.burn\.to, burn\.burn\.data, "Private CCTP burn"\)/);
+  assert.match(checkout, /Retry is paused until the same wallet, network and request are revalidated/);
   assert.doesNotMatch(checkout, /openSpp|sppVaultAccess|unlock.*Vault/i);
   assert.match(runtime, /stopAfterStellarArrival/);
   assert.match(runtime, /executeEvmToStellarReceiving/);

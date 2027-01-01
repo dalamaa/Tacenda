@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, ExternalLink, ShieldCheck, Wallet } from "lu
 import {
   CCTP_EVM_TESTNET_ROUTES,
   CCTP_STELLAR_DOMAIN,
+  describeRuntimeFailure,
   executeEvmToStellarReceiving,
   fetchCctpFees,
   grossUpForBps,
@@ -19,7 +20,16 @@ import { decodePublicReceivingRequest, type PublicReceivingRequest } from "@/lib
 
 type Quote = { feeBps: number; finalityThreshold: number; expectedGrossUsdc: string; maximumGrossUsdc: string; cctpFeeUsdc: string };
 
-function errorMessage(error: unknown): string { return error instanceof Error ? error.message : "The payment checkout could not continue."; }
+function errorMessage(error: unknown): string {
+  const details = describeRuntimeFailure(error);
+  const message = details.message.trim();
+  const suffix = [
+    details.code !== undefined ? `wallet/RPC code ${String(details.code)}` : "",
+    details.transactionHash ? `transaction ${details.transactionHash}` : "",
+  ].filter(Boolean).join("; ");
+  if (message && message !== "[object Object]") return suffix ? `${message} (${suffix})` : message;
+  return "The payment checkout could not continue. The wallet did not provide a usable error; no retry was submitted.";
+}
 function formatSixDecimalUnits(units: bigint): string { return `${units / 1_000_000n}.${(units % 1_000_000n).toString().padStart(6, "0")}`; }
 function formatSevenDecimalUnits(units: bigint): string { return `${units / 10_000_000n}.${(units % 10_000_000n).toString().padStart(7, "0")}`; }
 function formatFeePercent(feeBps: number): string { return `${(feeBps / 100).toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}%`; }
@@ -41,6 +51,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
   const [progress, setProgress] = useState<CctpExecutionProgress | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [authorizationBlocked, setAuthorizationBlocked] = useState(false);
 
   useEffect(() => {
     try {
@@ -86,6 +97,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
       if (typeof result !== "string" || !/^0x[0-9a-f]+$/i.test(result)) throw new Error("The payer wallet returned no usable native USDC balance.");
       const review: EvmSourceReview = { provider, providerIdentity: selection.identity, payerAddress, chainId: route.chainId, usdcContract: route.usdc, balanceUnits6: BigInt(result).toString(), grossDebitUnits6: parseSixDecimalUnits(quote.expectedGrossUsdc).toString() };
       setPayerReview(review); setPayerBalance(formatSixDecimalUnits(BigInt(review.balanceUnits6))); setValidated(false);
+      setAuthorizationBlocked(false);
     } catch (nextError) { setError(errorMessage(nextError)); }
     finally { setBusy(null); }
   };
@@ -95,8 +107,8 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
     setBusy("validate"); setError(null);
     try {
       await validateReviewedEvmSource({ sourceChain: request.sourceChain, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, walletProvider: "metamask", walletProviderKey: payerReview.providerIdentity.stableKey });
-      setValidated(true);
-    } catch (nextError) { setError(errorMessage(nextError)); }
+      setValidated(true); setAuthorizationBlocked(false);
+    } catch (nextError) { setValidated(false); setAuthorizationBlocked(true); setError(errorMessage(nextError)); }
     finally { setBusy(null); }
   };
 
@@ -106,7 +118,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
     try {
       const next = await executeEvmToStellarReceiving({ sourceChain: request.sourceChain, sourceId: request.requestId, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, receivingStellarAddress: request.receivingAddress, walletProvider: "metamask", walletProviderKey: payerReview.providerIdentity.stableKey, onProgress: setProgress });
       setReceipt(next);
-    } catch (nextError) { setError(errorMessage(nextError)); }
+    } catch (nextError) { setValidated(false); setAuthorizationBlocked(true); setError(errorMessage(nextError)); }
     finally { setBusy(null); }
   };
 
@@ -127,6 +139,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
         {quote && <div className="mt-4 rounded-lg border border-sky-400/15 bg-sky-400/[0.04] p-3 text-[11px] text-slate-300"><div className="flex items-center justify-between"><span>Fresh quote</span><span className="text-sky-200">{quote.finalityThreshold === 2000 ? "Standard" : "Fast"} · {formatFeePercent(quote.feeBps)}</span></div><div className="mt-2 grid gap-1 sm:grid-cols-2"><span>Expected total debit <strong className="font-mono text-white">{quote.expectedGrossUsdc} USDC</strong></span><span>Maximum authorized debit <strong className="font-mono text-white">{quote.maximumGrossUsdc} USDC</strong></span><span>CCTP fee reserve <strong className="font-mono text-white">{quote.cctpFeeUsdc} USDC</strong></span><span>Expected Vault credit <strong className="font-mono text-white">{expectedVaultCredit} USDC</strong></span></div><p className="mt-2 text-[10px] text-slate-500">Native EVM gas is separate and is paid by your connected wallet. The quote is refreshed and checked again immediately before authorization.</p></div>}
         {quoteError && <div role="alert" className="mt-3 flex gap-2 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] p-3 text-[11px] text-amber-200"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{quoteError}</div>}
         {!receipt && <div className="mt-4 space-y-3"><button type="button" onClick={() => void reviewPayer()} disabled={busy !== null || !quote} className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-sky-400/30 px-3 text-xs font-semibold text-sky-100 hover:bg-sky-400/10 disabled:opacity-40"><Wallet className="h-4 w-4" />{busy === "review" ? "Reading wallet without signing…" : "Connect wallet and review"}</button>{payerReview && quote && <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-[11px] text-slate-400"><div className="flex justify-between gap-3"><span>Connected wallet</span><span className="font-mono text-slate-200">{shortAddress(payerReview.payerAddress)}</span></div><div className="mt-1 flex justify-between gap-3"><span>Live native USDC</span><span className="font-mono text-white">{payerBalance} USDC</span></div><div className="mt-1 flex justify-between gap-3"><span>Required debit</span><span className="font-mono text-white">{quote.expectedGrossUsdc} USDC</span></div><button type="button" onClick={() => void validatePayer()} disabled={busy !== null} className="mt-3 min-h-[40px] w-full rounded-lg border border-emerald-400/30 px-3 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-400/10 disabled:opacity-40">{busy === "validate" ? "Rechecking balance and quote…" : validated ? "Validated — revalidate" : "Validate payment without signing"}</button>{validated && <button type="button" onClick={() => void authorizePayment()} disabled={busy !== null} className="mt-2 min-h-[44px] w-full rounded-lg bg-sky-400 px-3 text-[11px] font-semibold text-slate-950 hover:bg-sky-300 disabled:opacity-40">{busy === "authorize" ? "Waiting for explicit wallet authorization…" : "Authorize payment"}</button>}</div>}</div>}
+        {authorizationBlocked && <div role="status" className="mt-3 rounded-lg border border-amber-400/20 bg-amber-400/[0.05] p-3 text-[11px] leading-5 text-amber-100">Retry is paused until the same wallet, network and request are revalidated. No new approval or burn authorization will be requested from this failed state.</div>}
         {progress && <div className="mt-4 rounded-lg border border-white/[0.08] bg-[#090A0D] p-3 text-[11px] text-slate-300"><div className="font-medium text-sky-100">{progress.label}</div><div className="mt-2 flex justify-between gap-3 text-slate-500"><span>Stage</span><span className="font-mono text-slate-300">{progress.stage}</span></div><div className="mt-1 flex justify-between gap-3 text-slate-500"><span>Wallet authorization</span><span className="text-slate-300">{progress.requiresWalletAuthorization ? "required" : "none pending"}</span></div></div>}
         {receipt && <div className="mt-4 rounded-lg border border-emerald-400/20 bg-emerald-400/[0.05] p-3 text-[11px] text-emerald-100"><div className="flex items-center gap-2 font-semibold"><CheckCircle2 className="h-4 w-4" />Payment reached the receiver’s Stellar address</div><p className="mt-2 leading-5 text-emerald-100/80">The public funding leg is complete. The receiver must import the source burn hash in their own browser before shielding the arrival into their Private Vault.</p><div className="mt-3 space-y-1.5 font-mono text-[10px] text-slate-300"><a className="flex items-center justify-between gap-2 hover:text-white" href={`${CCTP_EVM_TESTNET_ROUTES[request.sourceChain].explorerTx}${receipt.sourceTxHash}`} target="_blank" rel="noreferrer"><span>Source burn</span><span className="truncate">{receipt.sourceTxHash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a>{receipt.destinationTxHash && <a className="flex items-center justify-between gap-2 hover:text-white" href={`https://stellar.expert/explorer/testnet/tx/${receipt.destinationTxHash}`} target="_blank" rel="noreferrer"><span>Stellar arrival</span><span className="truncate">{receipt.destinationTxHash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a>}</div></div>}
         {error && <div role="alert" className="mt-3 flex gap-2 rounded-lg border border-rose-400/20 bg-rose-400/[0.05] p-3 text-[11px] text-rose-200"><AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</div>}

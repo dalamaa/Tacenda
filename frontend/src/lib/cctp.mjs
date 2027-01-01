@@ -11,6 +11,7 @@ export const CCTP_STELLAR_DOMAIN = 27;
 export const CCTP_FAST_FINALITY = 1000;
 export const CCTP_STANDARD_FINALITY = 2000;
 export const CCTP_STANDARD_ATTESTATION_TIMEOUT_MS = 30 * 60 * 1000;
+export const CCTP_DEPOSIT_FOR_BURN_TOPIC0 = "0x0c8c1cbdc5190613ebd485511d4e2812cfa45eecb79d845893331fedad5130a5";
 
 // Circle's published averages are source-chain attestation times, not
 // guarantees. Keep these labels close to the route metadata so the UI never
@@ -248,6 +249,113 @@ export function buildEvmReceiveMessage(params) {
   const attestation = String(params.attestation || "");
   const encoded = encodeStaticAndDynamic("0x57ecfd28", [], [message, attestation]);
   return { to: assertAddress(params.messageTransmitter, "message transmitter"), data: encoded };
+}
+
+function eventWord(data, index) {
+  const clean = String(data || "").replace(/^0x/i, "").toLowerCase();
+  const word = clean.slice(index * 64, index * 64 + 64);
+  if (word.length !== 64 || !/^[0-9a-f]+$/.test(word)) {
+    throw new Error("The confirmed CCTP DepositForBurn event data is incomplete.");
+  }
+  return word;
+}
+
+function eventAddressTopic(address, label) {
+  const normalized = assertAddress(address, label);
+  return `0x${wordAddress(normalized)}`;
+}
+
+function eventBytes32(value, label) {
+  return assertHex(value, 32, label);
+}
+
+/**
+ * Validate the authenticated TokenMessengerV2 DepositForBurn event.
+ *
+ * The outer EVM transaction may be a wallet executor or another wrapper. The
+ * event is the contract-authenticated evidence of the actual CCTP invocation.
+ * Every field that binds this request is checked here so accepting a wrapper
+ * transaction does not weaken source, amount, destination, fee, or hook
+ * verification.
+ */
+export function validateCctpDepositForBurnEvent(log, expected) {
+  const topics = Array.isArray(log?.topics) ? log.topics.map((topic) => String(topic || "").toLowerCase()) : [];
+  const address = String(log?.address || "").toLowerCase();
+  if (address !== assertAddress(expected.tokenMessenger, "TokenMessenger")) {
+    throw new Error("The confirmed source receipt event was not emitted by the configured Circle TokenMessenger.");
+  }
+  if (topics[0] !== CCTP_DEPOSIT_FOR_BURN_TOPIC0 || topics.length < 4) {
+    throw new Error("The confirmed source receipt contains no valid CCTP DepositForBurn event.");
+  }
+  const expectedBurnTokenTopic = eventAddressTopic(expected.burnToken, "burn token");
+  if (topics[1] !== expectedBurnTokenTopic) {
+    throw new Error("The confirmed CCTP burn event used a different native USDC contract.");
+  }
+  if (!/^0x[0-9a-f]{64}$/.test(topics[2]) || !/^0x[0-9a-f]{64}$/.test(topics[3])) {
+    throw new Error("The confirmed CCTP burn event has malformed indexed fields.");
+  }
+  const depositor = `0x${topics[2].slice(-40)}`;
+  if (expected.depositor && depositor !== assertAddress(expected.depositor, "CCTP depositor")) {
+    throw new Error("The confirmed CCTP burn event was emitted for a different payer than the attested message.");
+  }
+  const minFinalityThreshold = BigInt(`0x${topics[3].slice(2)}`);
+  if (minFinalityThreshold !== BigInt(expected.minFinalityThreshold)) {
+    throw new Error("The confirmed CCTP burn event has a different finality threshold than the attestation.");
+  }
+
+  const amount = BigInt(`0x${eventWord(log?.data, 0)}`);
+  if (amount !== BigInt(expected.amount)) {
+    throw new Error("The confirmed CCTP burn event amount does not match the attested burn.");
+  }
+  const mintRecipient = eventBytes32(`0x${eventWord(log?.data, 1)}`, "mint recipient");
+  if (mintRecipient !== eventBytes32(expected.mintRecipient, "expected mint recipient")) {
+    throw new Error("The confirmed CCTP burn event targets a different Stellar mint recipient.");
+  }
+  const destinationDomain = BigInt(`0x${eventWord(log?.data, 2)}`);
+  if (destinationDomain !== BigInt(expected.destinationDomain)) {
+    throw new Error("The confirmed CCTP burn event targets a different destination domain.");
+  }
+  const destinationTokenMessenger = eventBytes32(`0x${eventWord(log?.data, 3)}`, "destination TokenMessenger");
+  if (destinationTokenMessenger !== eventBytes32(expected.destinationTokenMessenger, "expected destination TokenMessenger")) {
+    throw new Error("The confirmed CCTP burn event targets a different destination TokenMessenger.");
+  }
+  const destinationCaller = eventBytes32(`0x${eventWord(log?.data, 4)}`, "destination caller");
+  if (destinationCaller !== eventBytes32(expected.destinationCaller, "expected destination caller")) {
+    throw new Error("The confirmed CCTP burn event has a different destination caller.");
+  }
+  const maxFee = BigInt(`0x${eventWord(log?.data, 5)}`);
+  if (maxFee !== BigInt(expected.maxFee)) {
+    throw new Error("The confirmed CCTP burn event fee does not match the attested fee.");
+  }
+  const hookOffset = Number(BigInt(`0x${eventWord(log?.data, 6)}`));
+  if (!Number.isSafeInteger(hookOffset) || hookOffset % 32 !== 0 || hookOffset < 224) {
+    throw new Error("The confirmed CCTP burn event hook offset is malformed.");
+  }
+  const cleanData = String(log?.data || "").replace(/^0x/i, "").toLowerCase();
+  const hookLengthWord = cleanData.slice(hookOffset * 2, hookOffset * 2 + 64);
+  if (hookLengthWord.length !== 64 || !/^[0-9a-f]+$/.test(hookLengthWord)) {
+    throw new Error("The confirmed CCTP burn event hook length is malformed.");
+  }
+  const hookLength = Number(BigInt(`0x${hookLengthWord}`));
+  const hookStart = hookOffset * 2 + 64;
+  const hookData = cleanData.slice(hookStart, hookStart + hookLength * 2);
+  if (!Number.isSafeInteger(hookLength) || hookData.length !== hookLength * 2 || !/^[0-9a-f]*$/.test(hookData)) {
+    throw new Error("The confirmed CCTP burn event hook data is malformed.");
+  }
+  if (hookData !== String(expected.hookData || "").replace(/^0x/i, "").toLowerCase()) {
+    throw new Error("The confirmed CCTP burn event hook does not match the request-bound Stellar recipient.");
+  }
+  return {
+    depositor,
+    amount,
+    minFinalityThreshold,
+    mintRecipient: `0x${mintRecipient}`,
+    destinationDomain,
+    destinationTokenMessenger: `0x${destinationTokenMessenger}`,
+    destinationCaller: `0x${destinationCaller}`,
+    maxFee,
+    hookData: `0x${hookData}`,
+  };
 }
 
 export function buildCctpForwarderMintArgs(message, attestation) {
