@@ -10,7 +10,7 @@ Tacenda brings those frustrations into one reviewed payment workspace. Use suppo
 
 The workflows below are demonstrated with real Testnet transactions. They do not claim anonymity or production readiness.
 
-[Open the live application](https://tacenda-theta.vercel.app/) · [Browse the source](https://github.com/dalamaa/Tacenda) · [Open the official hackathon page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
+[Open the live application](https://tacenda-theta.vercel.app/) · [Browse the source](https://github.com/dalamaa/Tacenda) · [Read the license](LICENSE) · [Open the official hackathon page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
 ![Tacenda Pay workspace](docs/screenshots/ui-final-workspace-1440x900-100.png)
 
@@ -227,6 +227,30 @@ Material current limitations:
 ## Submission requirements checklist
 
 See the [requirements checklist](docs/SUBMISSION_REQUIREMENTS_CHECKLIST.md) for the official event requirements, evidence status and the remaining external submission actions. The current package includes the public repository, clear README, live Testnet application, contract identifiers, transaction hashes, run commands, architecture/evidence links and explicit unfinished/mock boundaries. No video is linked because no accessible verified recording is included.
+
+## License and third-party notices
+
+The root [MIT License](LICENSE) applies only to Tacenda-authored source code,
+documentation, configuration and tests. It does not relicense or replace the
+license for an upstream SDK, protocol implementation, circuit, generated file,
+vendored file or other bundled artifact that carries its own notice.
+
+The repository preserves the relevant notice boundaries in the files that ship
+those materials:
+
+- The SPP circuit bundles include `NOTICE.txt` files and source archives whose
+  license texts identify the upstream Apache-2.0 material and the
+  LGPL-3.0/GPL-3.0 circomlib obligations.
+- The bundled confidential-computation workers retain their generated
+  `*.LICENSE.txt` notices for MIT, BSD-3-Clause, Zlib and Apache-2.0 components.
+- The Stellar SDK and OpenZeppelin Stellar Contracts remain upstream
+  dependencies with their own license terms; their presence does not make
+  those upstream works Tacenda-authored.
+
+When redistributing the repository or an extracted bundle, retain the relevant
+upstream copyright, attribution and license notices alongside the files they
+cover. The [submission checklist](docs/SUBMISSION_REQUIREMENTS_CHECKLIST.md)
+records the compatibility review and its remaining audit boundaries.
 
 ## Frozen documentation boundary
 

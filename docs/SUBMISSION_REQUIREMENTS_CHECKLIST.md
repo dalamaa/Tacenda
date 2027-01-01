@@ -6,7 +6,7 @@ Checked: 2027-01-01. Source: the [official Stellar Hacks: Full Orbit event page]
 
 | Requirement | Status | Evidence / next action |
 | --- | --- | --- |
-| Public open-source repository with full source and clear README | **READY FOR CODE/EVIDENCE; LICENSE PENDING** | [GitHub repository](https://github.com/dalamaa/Tacenda), this README, source under `frontend/` and `contracts/`. A root `LICENSE` file still requires the owner's decision. |
+| Public open-source repository with full source and clear README | **READY — LICENSE ADDED** | [GitHub repository](https://github.com/dalamaa/Tacenda), this README, [`LICENSE`](../LICENSE), source under `frontend/` and `contracts/`. The root MIT license covers Tacenda-authored material only. |
 | Something that runs on Stellar Testnet or Mainnet | **READY — Testnet** | Stellar Testnet SPP/contract IDs and verified transaction hashes are in the [ledger](SUBMISSION_TRANSACTION_LEDGER.md). Mainnet is not claimed. |
 | Contract IDs or transaction hashes judges can verify | **READY** | [Journey index](SUBMISSION_JOURNEY_INDEX.md), [transaction ledger](SUBMISSION_TRANSACTION_LEDGER.md), [Stellar attribution](SUBMISSION_STELLAR_ATTRIBUTION.md). |
 | Clear setup/run instructions | **READY** | [Run locally](../README.md#run-locally), `frontend/.env.example`, and the single-server `npm run dev` command. |
@@ -36,18 +36,43 @@ Checked: 2027-01-01. Source: the [official Stellar Hacks: Full Orbit event page]
 - [ ] Confirm the final DoraHacks Build submission and any external form fields.
 - [ ] Add a real demo video only if an accessible recording is produced and reviewed.
 
-## License decision — requires owner approval
+## License decision — owner approved and published
 
 The Full Orbit rules do not prescribe one particular software license; the
-entrant retains ownership and chooses the open-source license. No `LICENSE`
-file is currently present in this repository, so this remains an owner decision
-and a genuine submission hygiene blocker.
+entrant retains ownership and chooses the open-source license. The owner
+approved MIT for Tacenda-authored code and documentation, and the root
+[`LICENSE`](../LICENSE) now records that grant.
 
-**Recommendation for approval:** use the MIT License for Tacenda-authored code
-and documentation, subject to a final dependency/license inventory. Do not
-relicense upstream or vendored code. Preserve each upstream copyright and
-license notice, including the Apache-2.0 Stellar packages and the MIT-licensed
-dependencies already identified in the repository/package metadata. This pass
-does not add a `LICENSE` file or select the license on the owner's behalf.
+The compatibility review covered the repository's declared direct dependencies,
+the tracked `NOTICE.txt` and generated worker license files, the SPP circuit
+source-bundle license texts, and the upstream license boundaries named by the
+submission documentation. The MIT grant is limited to original Tacenda
+material. It does not relicense upstream SDKs, protocol implementations,
+circuits, generated artifacts or vendored files.
+
+Preserved upstream boundaries include:
+
+- Apache-2.0 Stellar SDK/protocol material and the SPP attribution notices.
+- MIT-licensed OpenZeppelin Stellar Contracts and other upstream MIT material
+  where the upstream notice applies.
+- SPP circuit artifacts and source bundles carrying Apache-2.0, LGPL-3.0 and
+  GPL-3.0 texts for the included circomlib-derived material.
+- Generated confidential-computation worker notices identifying MIT,
+  BSD-3-Clause, Zlib and Apache-2.0 components.
+
+This is a repository-level compatibility review, not a legal opinion. Remaining
+concerns are limited and explicit:
+
+1. The npm lockfiles do not carry license metadata for every transitive package,
+   and dependencies are not installed in this worktree, so a complete
+   machine-generated transitive license report was not produced in this change.
+   A future commercial redistribution should run a license scanner against the
+   exact installed tree.
+2. The SPP `NOTICE.txt` files refer to sibling `LICENSE.txt`/`licenses/` paths,
+   while the included source archives contain those license texts internally.
+   If the compiled artifacts are redistributed unpacked, those sibling paths
+   should be normalized before distribution.
+3. The `LICENSE` copyright line uses `Michael Temmy`; change it before a future
+   release if a different legal copyright holder should be named.
 
 Repeatability targets in Tacenda's internal constitution are engineering goals, not additional official competition requirements. Do not delay an accurate submission solely to imply that an internal three-run target has been met.
