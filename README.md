@@ -20,7 +20,10 @@ Pay correction release is `f3c5942` on `main` and presents execution-derived
 progress, keeps recovery metadata contextual to an unfinished/orphaned payment,
 and requires an explicit Vault funding-source selection after unlock. Existing
 reviewed plans retain their source snapshots and strict utilization caps. The
-read-only reconciliation and correction verification are documented in
+independent on-chain reconciliation of the successful `0.500000 USDC` journey
+is documented in
+[`docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
+The read-only reconciliation and correction verification are also documented in
 [`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md)
 and [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
 No new Testnet transaction was required for this release.

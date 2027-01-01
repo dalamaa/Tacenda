@@ -26,6 +26,9 @@ The follow-up Pay correction release is also published at `f3c5942` on
 `/receive-test` returned HTTP 200 and served a page bundle containing the
 correction markers; this was a read-only HTTP/bundle check, not wallet or
 transaction execution.
+The independent reconciliation report for successful payment
+`1798772061625` is now in
+[`docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
 No new transaction or wallet authorization was performed during reconciliation
 or correction verification.
 

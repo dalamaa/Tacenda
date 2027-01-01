@@ -2,8 +2,11 @@
 
 All links below are Testnet explorers or Circle Iris. The ledger records historical executions; it does not imply that the current Vercel deployment was exercised in the same browser session. No transaction was submitted while preparing this document.
 
+The independent reconciliation of the successful `0.500000 USDC` private
+payment is recorded in
+[`SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
 The latest read-only reconciliation of the preserved customer payment and the
-Pay workspace correction verification are recorded separately in
+Pay workspace correction verification are also recorded separately in
 [`POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md)
 and [`PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
 Those records do not add a transaction count or change any historical receipt.

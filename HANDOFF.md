@@ -20,6 +20,9 @@ listed by `git status`; only the reviewed application, test and documentation
 files are publication candidates. The correction evidence is in
 [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
 The follow-up Pay correction release is published at `f3c5942` on `main`.
+The independent on-chain reconciliation of successful payment
+`1798772061625` is in
+[`docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
 
 ## Current customer lifecycle and Pay UX checkpoint — 2026-12-31
 
