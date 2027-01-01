@@ -1,5 +1,7 @@
 # Payment Recovery Release Blocker — 2026-12-31
 
+> Superseded by [`PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md`](PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md), which records the exact browser contexts, deletion evidence, current fail-closed recovery behavior and desktop grid correction.
+
 Status: **IMPLEMENTED BUT UNVERIFIED IN AN INTERACTIVE BROWSER**. No wallet
 authorization, signature, broadcast, storage reset or identity replacement was
 performed.
@@ -19,7 +21,9 @@ records disappeared from the current Brave profile.
 The application cannot safely import a payment or encrypted identity from a
 different origin automatically. Doing so would risk binding submitted funds to
 the wrong browser state. Cross-origin migration remains intentionally outside
-this fix.
+this fix. The later audit established that the dedicated context's LevelDB
+history contained the active Payment #2 record and then a delete write from the
+pre-`6bdd042` recalculation path; the missing current record remains unresolved.
 
 ## State ownership correction
 
@@ -53,22 +57,22 @@ recovery stage.
 
 When an active payout marker exists without a visible payment, Pay and Activity
 show a reconciliation card instead of offering a replacement identity. It
-states that the original payment is not visible on this origin, offers a
-refresh, and directs the customer to the recovery surface. It does not infer
-that no funds moved.
+states that the original payment is not visible on this origin and provides a
+reconciliation action. It does not infer that no funds moved. Cancellation is
+not offered until a supported source-chain and Stellar no-submission proof is
+available.
 
-Safe cancellation is available only for an intact payment with no recorded
-approval, burn, transfer, withdrawal or receipt stage. Submitted or partially
-submitted payments remain recoverable and cannot be discarded. Cancellation
-retires the bound fresh payout marker while preserving the cancelled activity
-record.
+The current UI does not expose cancellation because local absence of hashes is
+not on-chain reconciliation. Submitted or partially submitted payments remain
+recoverable and cannot be discarded. The lifecycle helper accepts cancellation
+only with an explicit supported no-submission proof.
 
 ## Verification
 
 Focused checks passed locally:
 
 - payment persistence regression: 5/5;
-- payment lifecycle regression: 4/4;
+- payment lifecycle regression: 5/5;
 - SPP payout lifecycle regression: 3/3;
 - UI workflow regression: 11/11;
 - TypeScript `tsc --noEmit --incremental false`;

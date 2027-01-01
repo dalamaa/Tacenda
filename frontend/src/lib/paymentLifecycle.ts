@@ -17,6 +17,8 @@ export type PaymentLifecycleBinding =
   | "active-payout-without-active-payment"
   | "invalid-persisted-state";
 
+export type PaymentCancellationEligibility = "unknown" | "eligible" | "ineligible";
+
 export interface PaymentLifecycleSnapshot {
   active: PaymentLifecycleRecord | null;
   activeValid: boolean;
@@ -36,6 +38,7 @@ export interface PaymentLifecycleSnapshot {
     paymentId: string | null;
     canContinue: boolean;
     canCancel: boolean;
+    cancellationEligibility: PaymentCancellationEligibility;
     hasSubmittedStage: boolean;
   };
 }
@@ -113,6 +116,7 @@ function emptySnapshot(): PaymentLifecycleSnapshot {
       paymentId: null,
       canContinue: false,
       canCancel: false,
+      cancellationEligibility: "unknown",
       hasSubmittedStage: false,
     },
   };
@@ -177,7 +181,11 @@ export function readPaymentLifecycle(): PaymentLifecycleSnapshot {
       kind: recoveryKind,
       paymentId: activeUnfinished && typeof active?.startedAt === "number" ? String(active.startedAt) : null,
       canContinue: activeUnfinished,
-      canCancel: activeUnfinished && !hasSubmittedStage,
+      // Absence of locally recorded hashes is not an on-chain reconciliation.
+      // Keep cancellation fail-closed until a supported read-only verifier has
+      // established that no customer funds or authorization stage exists.
+      canCancel: false,
+      cancellationEligibility: "unknown",
       hasSubmittedStage,
     },
   };
@@ -200,13 +208,17 @@ function paymentHistoryKey(value: PaymentLifecycleRecord): string {
 }
 
 /**
- * Cancellation is available only for an intact, unfunded payment. Submitted
- * or partially submitted records remain recoverable and cannot be discarded.
+ * Cancellation is available only after a supported read-only verifier proves
+ * that an intact payment has no submitted stage. Local metadata alone is not
+ * sufficient because a browser record can be stale or incomplete.
  */
-export function cancelPersistedPaymentIfSafe(): { ok: true } | { ok: false; reason: string } {
+export function cancelPersistedPaymentIfSafe(reconciliation?: { status: "no-submission-confirmed"; checkedAt: number }): { ok: true } | { ok: false; reason: string } {
   const state = readPaymentLifecycle();
   const active = state.active;
   if (!active || active.completedAt) return { ok: false, reason: "No unfinished payment is available to cancel." };
+  if (!reconciliation || reconciliation.status !== "no-submission-confirmed" || !Number.isFinite(reconciliation.checkedAt)) {
+    return { ok: false, reason: "Cancellation remains unavailable until the payment is reconciled against its source chains and Stellar settlement state." };
+  }
   if (state.recovery.hasSubmittedStage) {
     return { ok: false, reason: "This payment has a submitted or confirmed stage. Reconcile and continue it; cancellation cannot discard recoverable funds." };
   }

@@ -1,5 +1,44 @@
 # Tacenda handoff
 
+## Payment #2 profile and desktop recovery audit — 2026-12-31
+
+The exact browser-state discrepancy is now identified. The dedicated
+acceptance context used during the prior inspection is
+`~/Library/Application Support/Tacenda Acceptance Profile/Default`, display
+name `Personal`, origin `http://localhost:3001`. The ordinary running Brave
+installation is the separate `~/Library/Application Support/BraveSoftware/Brave-Browser/`
+user-data directory; its last-used profile is `Profile 1` / `A001`. This is a
+profile/origin inventory, not a claim that the customer selected the wrong
+profile.
+
+The dedicated context's LevelDB history contains Payment #2
+`1798760188181` and payout `GBSDPU…ZH4J`, then a delete write for
+`tacenda:cctp:active-payment:v1` while the payout metadata remained active.
+The root cause is the pre-`6bdd042` recalculation path, which called
+`persistActivePayment(null)`. The current path preserves the active record, but
+the deleted record cannot be reconstructed safely from the remaining draft and
+payout metadata. Local absence is not proof that no on-chain operation exists.
+
+The shared lifecycle projection now reports the orphan accurately: it is not an
+Activity payment. Pay and Activity show a reconciliation card; no replacement
+identity or local cancellation is offered. The card's `Reconcile payment
+record` action rereads state and explains the blocker rather than fabricating a
+Payment #2 record. The Pay recovery surface now sits above an inner
+`lg:grid-cols-[3fr_2fr]` split so Pay remains left and wallet assets/estimate
+remain right on desktop.
+
+Focused checks pass: payment persistence 5/5, payment lifecycle 5/5, SPP payout
+lifecycle 3/3, UI workflow 11/11, TypeScript and diff checks. The layout
+detector reports no findings. Interactive browser verification is still
+outstanding because the screenshot runner could not launch Chrome/Chromium.
+
+Next exact customer action: open Pay in the dedicated Tacenda context and
+select `Reconcile payment record`. If Payment #2 is still unavailable, stop;
+do not prepare identities, create a replacement or authorize a transaction.
+The next session must either use the context containing the authoritative
+Payment #2 record or receive explicit approval for a read-only source-chain and
+Stellar reconciliation implementation.
+
 ## Payment reconciliation and contextual authorization UX — 2026-12-31
 
 The live `1.200000 USDC` Base + Ethereum Sepolia fragmented private payment is
@@ -2011,33 +2050,29 @@ broadcasts, deployment or push occurred.
 
 ## Release blocker — customer-facing payment recovery — 2026-12-31
 
-The known Payment #2 metadata (`1798760188181`) and payout marker
-(`GBSDPU…ZH4J`) were found in the separate `Tacenda Acceptance Profile`
-storage, while the Brave profile directories inspected read-only contained no
-matching active-payment marker. The prior matching-state report was therefore
-profile-local evidence from a different origin than the current Brave
-screenshots. The underlying disappearance remains unresolved; do not describe
-it as withdrawal corruption, browser corruption or user deletion.
+This section is superseded by
+[`docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md`](docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md).
+The dedicated acceptance context is
+`~/Library/Application Support/Tacenda Acceptance Profile/Default` (`Personal`)
+on `http://localhost:3001`; the ordinary Brave installation is a separate
+user-data directory. Its LevelDB history contains Payment #2
+`1798760188181`, then a delete of `tacenda:cctp:active-payment:v1` while
+`GBSDPU…ZH4J` payout metadata remained active. The pre-`6bdd042` recalculation
+path caused that delete. This is evidence of application state divergence, not
+proof of withdrawal corruption, browser corruption or user deletion.
 
-The recovery correction is implemented but not interactively accepted. The
-shared lifecycle projection is
-[`frontend/src/lib/paymentLifecycle.ts`](frontend/src/lib/paymentLifecycle.ts).
-Pay, Activity and the persistence diagnostics now derive recovery decisions from
-that projection. An unfinished payment is visible in both surfaces with
-Continue payment, Refresh payment status and safe cancellation only when no
-approval, burn, transfer, withdrawal or receipt stage is recorded. An orphaned
-active payout marker renders a reconciliation card and never creates a
-replacement identity. No cross-origin import, storage reset, identity change or
-transaction occurred.
+The current shared projection reports the orphan as a missing Activity record.
+Pay and Activity show a reconciliation card; no cross-origin import, storage
+reset, identity change, local cancellation or transaction occurred. Cancellation
+now requires an explicit supported no-submission reconciliation proof and is
+not offered by the current UI. The recovery card is outside the Pay split grid,
+so desktop Pay remains left with wallet assets and estimate on the right.
 
-Focused local verification: payment persistence 5/5, payment lifecycle 4/4,
-SPP payout lifecycle 3/3, UI workflow 11/11, TypeScript and diff checks passed.
-These are source/regression checks, not browser acceptance.
+Focused local verification: payment persistence 5/5, payment lifecycle 5/5,
+SPP payout lifecycle 3/3, UI workflow 11/11, TypeScript, layout detector and
+diff checks passed. The screenshot runner could not launch Chrome/Chromium, so
+these are not browser acceptance.
 
-Next required customer check in the profile containing the original durable
-record: reload `http://localhost:3001`, confirm the recovery card in Pay, open
-Activity and confirm the same payment, select Continue payment, verify the
-original 0.50 USDC Base + Arbitrum draft and reach the refreshed review without
-signing. If the current Brave profile still lacks the record, preserve it and
-continue from the profile that contains the original record; do not prepare a
-replacement identity. No live transaction is authorized by this checkpoint.
+Next customer action: open Pay in the dedicated Tacenda context and select
+`Reconcile payment record`. If Payment #2 is unavailable, stop; do not prepare
+a replacement identity or authorize a transaction.

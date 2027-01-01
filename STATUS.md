@@ -1,26 +1,28 @@
 # Tacenda project status
 
-# Payment recovery release blocker — 2026-12-31
+# Payment #2 profile and desktop recovery audit — 2026-12-31
 
-Status: **RECOVERY PROJECTION IMPLEMENTED; INTERACTIVE BROWSER ACCEPTANCE
-OUTSTANDING**. Read-only storage inspection found Payment #2 (`1798760188181`)
-and its `GBSDPU…ZH4J` payout marker in the separate `Tacenda Acceptance
-Profile` storage, but not in the Brave profile directories inspected. The
-previous matching-state report therefore came from a different browser-local
-origin than the current Brave screenshots. This is profile/origin divergence
-evidence only; the original disappearance remains unresolved.
+Status: **ROOT CAUSE IDENTIFIED; SAFE RECOVERY REMAINS BLOCKED BY MISSING
+AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION IMPLEMENTED**. The
+dedicated acceptance context is `~/Library/Application Support/Tacenda Acceptance
+Profile/Default` (`Personal`) on `http://localhost:3001`. Its LevelDB history
+contains Payment #2 `1798760188181`, followed by a delete of the active payment
+key while `GBSDPU…ZH4J` payout metadata remained active. The pre-`6bdd042`
+recalculation path performed that delete. The current code preserves active
+payments during recalculation, but cannot safely restore a record already
+removed from the browser's authoritative store.
 
-Pay, Activity and persistence diagnostics now consume the shared lifecycle
-projection in [`frontend/src/lib/paymentLifecycle.ts`](frontend/src/lib/paymentLifecycle.ts).
-Unfinished payments and orphaned active payout markers render customer-facing
-recovery/reconciliation cards with Continue, Refresh and safe-cancellation
-actions where eligible. Submitted stages remain non-cancellable and no
-replacement identity is created. Focused payment persistence, lifecycle, SPP
-payout lifecycle and UI checks pass; TypeScript and diff checks pass. Browser
-reload/Activity/Continue/review acceptance remains unverified because no
-interactive browser-control tool was available. Full details and the exact
-customer verification action are in
-[`docs/PAYMENT_RECOVERY_RELEASE_BLOCKER_2026-12-31.md`](docs/PAYMENT_RECOVERY_RELEASE_BLOCKER_2026-12-31.md).
+Pay and Activity now report orphaned payout metadata as a missing Activity
+record, show one reconciliation surface, and refuse replacement identities or
+local cancellation without source-chain/Stellar reconciliation. The recovery
+surface is outside the Pay split grid, restoring the desktop Pay / wallet-assets
+and estimate columns. Details are in
+[`docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md`](docs/PAYMENT_RECOVERY_PROFILE_AND_LAYOUT_AUDIT_2026-12-31.md).
+
+Focused payment persistence, lifecycle, SPP payout lifecycle and UI checks,
+TypeScript and diff checks pass. Interactive browser verification remains
+outstanding because the available screenshot runner could not launch
+Chrome/Chromium; no live browser acceptance claim is made.
 
 ## Payment reconciliation and contextual authorization UX — 2026-12-31
 

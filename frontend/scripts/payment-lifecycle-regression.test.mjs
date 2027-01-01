@@ -27,13 +27,21 @@ test("recalculation keeps the active payment and exact selected funding sources"
   assert.doesNotMatch(spend, /const handleRecalculatePayment = \(\): void => \{[\s\S]*?persistActivePayment\(null\);[\s\S]*?setActivePayment\(null\);/);
 });
 
-test("submitted stages cannot be cancelled, while a zero-stage cancellation retires the payout signer", () => {
+test("cancellation remains fail-closed until a supported no-submission reconciliation exists", () => {
   assert.match(lifecycle, /paymentHasSubmittedStage/);
   assert.match(lifecycle, /if \(state\.recovery\.hasSubmittedStage\)/);
+  assert.match(lifecycle, /canCancel: false/);
+  assert.match(lifecycle, /Cancellation remains unavailable until the payment is reconciled/);
   assert.match(lifecycle, /retireFreshPayoutIdentity\(\{/);
   assert.match(spend, /cancelPersistedPaymentIfSafe\(\)/);
   assert.match(identities, /status: "retired"/);
   assert.match(identities, /export function retireFreshPayoutIdentity/);
+});
+
+test("desktop recovery surfaces sit outside the Pay split grid", () => {
+  assert.match(spend, /<div className="min-w-0 space-y-3">/);
+  assert.match(spend, /<div className="grid min-w-0 gap-3 lg:grid-cols-\[3fr_2fr\]">/);
+  assert.match(spend, /Reconcile payment record/);
 });
 
 test("Vault unlock treats prepared/active signers as current and completed/retired signers as historical", () => {

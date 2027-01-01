@@ -39,6 +39,7 @@ test("diagnostics expose lifecycle metadata only and explicitly avoid on-chain i
   assert.match(spend, /Payment recovery status \(safe metadata\)/);
   assert.match(spend, /Draft link/);
   assert.match(spend, /None recorded.*not proof that no on-chain transaction exists/s);
+  assert.match(diagnostics, /An orphaned payout is a recovery warning, not an Activity record/);
 });
 
 test("Pay and Activity share one recovery projection and expose customer actions", () => {

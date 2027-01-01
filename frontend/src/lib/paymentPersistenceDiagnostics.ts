@@ -194,6 +194,7 @@ export function readPaymentPersistenceDiagnostics(): PaymentPersistenceDiagnosti
   result.payout.storageKeyHint = storageKeyHint(lifecycle.payout.storageKey);
   result.payout.encryptedRecordPresent = lifecycle.payout.encryptedRecordPresent;
   result.binding = lifecycle.binding;
-  result.activityRecordVisible = result.activityRecordVisible || lifecycle.recovery.kind === "orphaned-payout";
+  // An orphaned payout is a recovery warning, not an Activity record. Do not
+  // report the identity metadata as though the missing payment were visible.
   return result;
 }
