@@ -13,7 +13,7 @@ not require Stellar, and links each claim to the evidence that supports it.
 | What Tacenda does | Tacenda plans exact source fragments from one connected wallet, transports supported USDC through Circle CCTP, and lets the customer choose Standard public settlement or Private settlement. |
 | What Stellar makes possible | Stellar is the settlement layer where the selected Private route reaches SPP private notes, performs the private withdrawal and uses a fresh payout G for the public exit. CCTP is transport; it is not the privacy layer. |
 | What the customer gains | The merchant receives the requested USDC, while the primary note owner is not reused as the merchant-facing payout signer. This reduces one deterministic signer edge; it does not promise anonymity or unlinkability. |
-| Verified evidence | [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md), [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md), the `.130000`, `.500000`, `.490000` and corrected `1.200000` Testnet reconciliations, and the [Stellar attribution matrix](SUBMISSION_STELLAR_ATTRIBUTION.md). |
+| Verified evidence | [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md), [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md), the `.130000`, historical P2 `.500000`, distinct post-cancellation `.500000`, `.490000` and corrected `1.200000` Testnet reconciliations, and the [Stellar attribution matrix](SUBMISSION_STELLAR_ATTRIBUTION.md). |
 
 ## Private Receive
 
@@ -21,7 +21,7 @@ not require Stellar, and links each claim to the evidence that supports it.
 | --- | --- |
 | Everyday problem | A customer wants to receive stablecoins without handing a payer the primary wallet or Vault identity. |
 | Why it is frustrating or risky | Reusing a primary receiving address creates a direct public relationship between the payer and the customer's protected holdings. |
-| What Tacenda does | Tacenda creates a request-bound receiving G, verifies the payer's authenticated CCTP burn and attestation, and routes the Stellar arrival toward a protected deposit. |
+| What Tacenda does | Tacenda creates a request-bound receiving G and independent payer checkout, verifies the payer's authenticated CCTP burn and attestation, and routes the Stellar arrival toward a protected deposit. |
 | What Stellar makes possible | Stellar SPP supports the delegated boundary where the receiving G signs the public deposit while the primary note owner remains the protected note recipient. |
 | What the customer gains | The payer can use a supported EVM wallet without receiving the customer's primary wallet relationship; the customer gets a receiving identity designed for shielding into protected state. |
 | Verified evidence | Client A and Client B are reconciled receiving deposit graphs. Receive #1 has a verified Base burn, Circle attestation and `0.050000 USDC` Stellar arrival; final shielding and Vault credit remain pending. See [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md). |

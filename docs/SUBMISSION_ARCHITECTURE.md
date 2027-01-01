@@ -131,7 +131,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | Ordinary public payment | Funding wallet, amount, timing and merchant | None beyond the chain's normal account model | Verified Standard route |
 | Directly funded burner | Funding-to-burner funding edge plus the exit | A fresh address alone does not remove the deterministic funding edge | Historical failure mode / comparison |
-| Tacenda Private payment | Source burns, Stellar arrival/exit, payout G, destination amount and timing | SPP confidential state and separation of note owner from withdrawal signer | Three completed historical Pay Privately variants verified; corrected-cap repeatability remains open |
+| Tacenda Private payment | Source burns, Stellar arrival/exit, payout G, destination amount and timing | SPP confidential state and separation of note owner from withdrawal signer | Five distinct completed historical Pay Privately journeys are verified; one corrected-cap execution is verified, while repeatability remains open |
 
 The distinction matters: Tacenda's contribution is the payment orchestration and role separation around upstream protocols. It does not claim that a burner address, SPP or confidential tokens provide complete anonymity.
 

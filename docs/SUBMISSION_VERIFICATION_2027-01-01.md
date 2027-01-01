@@ -15,4 +15,4 @@ Date: 2027-01-01. Scope: non-financial repository checks only. No wallet signatu
 
 ## Evidence boundary
 
-Automated tests verify source behavior and controlled fixtures. They do not prove that the current public deployment can connect to a wallet, access a browser-local Vault, or complete an unrecorded financial journey. The current Receive #1 chain evidence is independently reconciled through Stellar arrival; shielding into the recipient Vault remains pending.
+Automated tests verify source behavior and controlled fixtures. They do not prove that the current public deployment can connect to a wallet, access a browser-local Vault, or complete an unrecorded financial journey. Historical Fragmented Private #1 includes one reconciled live Ethereum Sepolia customer execution; that does not claim a current public-browser replay. The current Receive #1 chain evidence is independently reconciled through Stellar arrival; shielding into the recipient Vault remains pending.

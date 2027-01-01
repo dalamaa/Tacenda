@@ -66,7 +66,32 @@ Customer journey: Base Sepolia + Arbitrum Sepolia balances from one connected EV
 
 Verdict: **LIVE VERIFIED for one historical private execution; strict-cap compliance FAIL; fresh-recipient claim REJECTED; current-deployment interaction unverified**.
 
-## Demo 3 — Standard fragmented payment, `1.000000 USDC`
+## Demo 3 — Successful post-cancellation private payment, `.500000 USDC`
+
+This is a distinct customer journey from the historical P2 execution above. It
+has a different preserved payment record, source burns, Stellar funding
+identity, payout identity, destination transaction and merchant address. It is
+not a corrected replay of P2 and the P2 cap failure does not transfer to it.
+The cancelled local record `1798760188181` must not be mapped onto the P2 hash
+set above: the post-cancellation reconciliation found no submitted transaction
+for that cancelled record. The P2 chain graph is retained as its own historical
+evidence record, identified by its Base-ending transaction set.
+
+| Identity / stage | Historical P2 | Post-cancellation payment |
+| --- | --- | --- |
+| Preserved application record | Historical P2 evidence record; its P2 chain graph is the Base-ending execution above | Payment `1798772061625`; historical cancelled record `1798760188181` is separate and has no matching submitted hash |
+| Source burns | Base [`0x92f3402f…d6b0a`](https://sepolia.basescan.org/tx/0x92f3402f0826d58358febead83f21d7601db317d84832bfd372a34f2facd6b0a) + Arbitrum [`0x7a28c8c7…d70e8`](https://sepolia.arbiscan.io/tx/0x7a28c8c7690aa64137f71174085775bb3d67a3c5c04407d548a8449b3a6d70e8) | Base [`0xa2d9b1e0…8b67`](https://sepolia.basescan.org/tx/0xa2d9b1e0b0b55e394a54b3b5a252b710d8a8637035be8dbebc9642e6e0838b67) + Arbitrum [`0x944a2e92…b706`](https://sepolia.arbiscan.io/tx/0x944a2e9279ab7a87f35884065de436a94e1d8081cee346ace4c01c01d978b706) |
+| Funding allocation | Base `0.439991` + Arbitrum `0.060375`; gross `0.500366 USDC` | Base `0.377235` + Arbitrum `0.122649` + Vault `0.000480`; reviewed debit `0.500364 USDC` |
+| Stellar funding / payout identities | P2 funding identity and payout `GDJG6RFO…N6V` | Funding identity `GBWRLUZ3…XAFX`; payout `GAPNV5XL…M553V` |
+| Destination | Base `receiveMessage` [`0x84a4c219…ba25`](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25); recipient `0xcF2648…265B4`, reused by Standard | Arbitrum `receiveMessage` [`0xddb8b937…4e4b`](https://sepolia.arbiscan.io/tx/0xddb8b9371d142de0d26166da38fcf8f02051ae8110bd5f479a478d5b4ee94e4b); merchant `0xC50E5C1B…475A` |
+| Outcome | Exact `.500000 USDC` private settlement; historical strict-cap FAIL and reused recipient | Exact `.500000 USDC` private settlement; public graph reconciled, Vault note debit application-confirmed and accounting-consistent |
+
+The complete post-cancellation graph, balances and fee reconciliation are in
+[`SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
+
+Verdict: **LIVE VERIFIED for one distinct post-cancellation private execution; current-deployment interaction unverified**.
+
+## Demo 4 — Standard fragmented payment, `1.000000 USDC`
 
 Customer journey: one connected wallet with Base and Arbitrum balances → Arbitrum CCTP consolidation into the wallet on Base → one exact Standard merchant transfer. No SPP, confidential note or Vault.
 
@@ -82,7 +107,7 @@ Accounting: `0.417989 + 0.582086 = 1.000075` gross source debit; less `0.000075`
 
 Verdict: **LIVE VERIFIED for one historical execution; current-deployment interaction unverified**.
 
-## Demo 4 — private-only spend, `.490000 USDC`
+## Demo 5 — private-only spend, `.490000 USDC`
 
 Customer journey: existing browser-local private balance → SPP private withdrawal → fresh payout G → Stellar CCTP → Base merchant/recipient.
 
@@ -99,7 +124,7 @@ Accounting: `.4901000` reviewed source debit = `.4900000` withdrawal/recipient c
 
 Verdict: **LIVE VERIFIED for one historical private-only settlement**. It proves private-only spending and fresh payout signing, but not that specific Client A/B notes funded the withdrawal.
 
-## Demo 5 — Fragmented Private #1, `1.200000 USDC`
+## Demo 6 — Fragmented Private #1, `1.200000 USDC`
 
 Customer journey: one connected wallet with Base Sepolia and Ethereum Sepolia
 balances → Circle CCTP → Stellar CCTP arrivals → two SPP deposits → private
@@ -180,4 +205,4 @@ The receiving records are genuine historical Testnet evidence, but not a complet
 
 ## Historical implementation relationship
 
-The four demos were produced at different milestone commits and through subsequent fixes. Their chain receipts remain valid historical evidence of what settled on Testnet. Later corrections improve source validation, raw-unit allocation, recovery, signer separation and UI state, but they do not retroactively prove that the corrected implementation was exercised live. The current deployment must be verified separately if the submission requires a current-browser claim.
+The six payment demos were produced at different milestone commits and through subsequent fixes. Their chain receipts remain valid historical evidence of what settled on Testnet. Later corrections improve source validation, raw-unit allocation, recovery, signer separation and UI state, but they do not retroactively prove that the corrected implementation was exercised in the current public browser deployment. The current deployment must be verified separately if the submission requires a current-browser claim.

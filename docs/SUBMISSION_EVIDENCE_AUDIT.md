@@ -21,7 +21,9 @@ The post-cancellation evidence checkpoint `f335f9d` and tag
 to `dalamaa/Tacenda` `main`. The follow-up Pay correction evidence is in
 [`PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](PAY_WORKSPACE_CORRECTIONS_2026-12-31.md):
 focused checks `31/31`, full frontend regression `162/162`, TypeScript and
-production build passed. The correction release is `f3c5942` on `main`; the
+production build passed. The correction release was published as `f3c5942`;
+the subsequent submission documentation checkpoint is the focused commit on
+`main`; the
 public Vercel alias and `/receive-test` returned HTTP 200 and served the
 correction bundle markers. The preserved local Tacenda tab served the
 corrected Pay response; rendered 100%/75% visual capture remains pending.
@@ -43,8 +45,8 @@ Detailed supporting records:
 | Item | Verified value | Evidence / consequence |
 | --- | --- | --- |
 | Current branch | `checkpoint/bnb-customer-acceptance-2026-12-30` | Read from the local repository. Evidence and Pay correction releases were fast-forward published to `main`; unrelated dirty worktree paths remain local. |
-| Current application release | `f3c5942` Pay correction release | The verified application and test changes are published; this document records the subsequent read-only deployment verification and is being committed separately from the excluded unrelated paths. |
-| GitHub `main` | `f3c5942` | Fast-forward publication to `dalamaa/Tacenda` `main`; no force push. |
+| Current application release | `f3c5942` Pay correction release; this focused documentation correction | The application correction remains the latest application checkpoint; this documentation package is published separately. Current public-browser execution is not claimed from either checkpoint. |
+| GitHub `main` | This focused documentation correction commit | Published on `dalamaa/Tacenda` `main`; no force push. |
 | Remote feature branch | Not evaluated as current release evidence | Publication target is `main`; no force push or unrelated branch update was performed. |
 | Vercel deployment | Read-only current-bundle verification passed | `https://tacenda-theta.vercel.app/` and `/receive-test` returned HTTP 200; the page bundle contained the operation-progress marker, `payment-recovery-card` and `stellar-vault`, with no permanent recovery-panel marker. This does not prove wallet session, browser storage or live transaction execution. |
 | Public application | HTTP reachable | [`https://tacenda-theta.vercel.app/`](https://tacenda-theta.vercel.app/) and [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) returned HTTP 200 HTML. This is availability evidence, not live browser or wallet-flow verification. |
@@ -56,8 +58,9 @@ Detailed supporting records:
 1. Older README and status passages named the previous deployment or a previous checkpoint commit. The current authoritative deployment is the current `HEAD` above; those historical passages must not be used as current deployment evidence.
 2. The P2 final transaction hash `0x84a4c219…ba25` is a destination `receiveMessage` transaction hash, not a recipient address. Its USDC `Transfer` event credits `0xcF2648DC3Be8D5e01dE71E3b552A0f895E8265B4`, the same merchant address used by the Standard payment. It is not a fresh recipient.
 3. P2 used one connected EVM funding wallet with balances on Base Sepolia and Arbitrum Sepolia. The source-chain fragments are not evidence of two customer wallets.
-4. Receiving Client A and Client B are live Testnet deposit records, but their exact note lineage into the later `.490000` private-only withdrawal is not proven. The combined deposits explain `.4998000 USDC`; the reported Vault snapshot is `.4998040 USDC`, leaving `.0000040 USDC` of unexplained pre-existing/private dust or state difference. A separate Brave Path A reconstruction now verifies the protected identity, `0.0097040 USDC` balance and ten-note aggregate after that withdrawal; it does not retroactively prove the individual note lineage.
-5. The current public deployment is HTTP-available. An isolated Brave localhost session now proves Vault reconstruction and SPP synchronization without exposing secrets; Vercel remains a separate origin and does not contain the recovered local state. Current extension behavior and a new live payment remain unverified.
+4. The historical P2 Base-ending chain graph is distinct from the later post-cancellation payment `1798772061625`, which ended on Arbitrum with different source burns, payout identity, destination hash and merchant. The cancelled local record `1798760188181` had no matching submitted transaction in the later read-only reconciliation.
+5. Receiving Client A and Client B are live Testnet deposit records, but their exact note lineage into the later `.490000` private-only withdrawal is not proven. The combined deposits explain `.4998000 USDC`; the reported Vault snapshot is `.4998040 USDC`, leaving `.0000040 USDC` of unexplained pre-existing/private dust or state difference. A separate Brave Path A reconstruction now verifies the protected identity, `0.0097040 USDC` balance and ten-note aggregate after that withdrawal; it does not retroactively prove the individual note lineage.
+6. The current public deployment is HTTP-available. An isolated Brave localhost session now proves Vault reconstruction and SPP synchronization without exposing secrets; Vercel remains a separate origin and does not contain the recovered local state. Current extension behavior and a new live payment remain unverified.
 
 ## 2. Product and route boundary
 
@@ -107,8 +110,8 @@ private-only payments are variants of Pay Privately.
 
 | Major capability | Verified | Target | Remaining | Interpretation |
 | --- | ---: | ---: | ---: | --- |
-| Pay Privately | 4 | 3 | 0 | P1, P2, private-only and corrected Fragmented Private #1 completed private settlements. P2 is not a corrected-cap pass. |
-| Receive Privately | 0 | 3 | 3 | Client A/B are deposit graphs, not complete checkout-to-Vault journeys. |
+| Pay Privately | 5 | 3 | 0 | P1, historical P2, the distinct post-cancellation payment, private-only and corrected Fragmented Private #1 completed private settlements. P2 is not a corrected-cap pass. |
+| Receive Privately | 0 | 3 | 3 | Zero complete checkout-to-Vault journeys are claimed, not zero receiving evidence: Client A/B are deposit graphs and Receive #1 is partially accepted through Stellar arrival. |
 | Fragmented payments with verified limits | 1 | 3 | 2 | Corrected Fragmented Private #1 matched the reviewed integer caps exactly; P2 remains excluded after its two-raw-unit cap overrun. |
 | USDC-funded gas refill + payment | 1 | 3 | 2 if practical | `d5129b5`; limited custodial Testnet scope. |
 | XLM-funded gas refill + payment | 2 | 3 | 1 if practical | `c68dc09` Arbitrum + Standard payment and `0c156a6` BNB + native transfer. |
@@ -122,9 +125,9 @@ executable while BNB stablecoin Pay/Receive remains unsupported.
 | Capability | Classification | What the evidence actually supports |
 | --- | --- | --- |
 | Public deployed surface | LIVE VERIFIED | Current alias and `/receive-test` are HTTP reachable and the deployment status is successful. Rendered browser flow remains unverified on the public origin. |
-| Pay Privately / cross-chain private settlement | LIVE VERIFIED for four historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, P2, private-only and corrected Fragmented Private #1 have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
+| Pay Privately / cross-chain private settlement | LIVE VERIFIED for five distinct historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, historical P2, the separate post-cancellation payment, private-only and corrected Fragmented Private #1 have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
 | Standard fragmented payment | LIVE VERIFIED for one historical execution; IMPLEMENTED BUT LIVE UNVERIFIED for current interaction | The exact merchant transfer and CCTP mint are reconciled. It is a separate public route. |
-| Receive Privately | LIVE VERIFIED as two historical deposit graphs; INCOMPLETE as the major customer capability | Client A and B each have successful CCTP arrival and SPP deposit records, but neither is counted as a complete checkout-to-Vault execution. Three independent complete journeys remain. |
+| Receive Privately | LIVE VERIFIED as two historical deposit graphs plus one partial request-bound checkout; INCOMPLETE as the major customer capability | Client A and B each have successful CCTP arrival and SPP deposit records. Receive #1 adds a verified Base burn, attestation and Stellar arrival. No complete checkout-to-Vault execution is claimed; final shielding/Vault credit remains pending. |
 | Adaptive allocation | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | The planner is implemented and targeted tests cover it. Adaptive live execution was not used or verified. |
 | Transaction recovery and duplicate prevention | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | Stage/hash persistence, replacement observation and consumed CCTP nonce checks are covered by source and regression evidence; no current live recovery run is claimed. |
 | Private note lineage from receiving to `.490000` spend | INCOMPLETE | Deposits and private-only spend are separately successful; the exact notes that funded the withdrawal are not demonstrated. |

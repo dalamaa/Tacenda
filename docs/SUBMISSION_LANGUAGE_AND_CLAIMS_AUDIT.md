@@ -28,7 +28,7 @@ unavailable surface, not as a current product capability.
 | CLA-01 | `README.md` opening tagline | “Your money. Wherever it is. Your privacy. Whoever you pay.” | Can be extracted as a universal multi-chain and privacy guarantee. | “Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.” | [`README.md`](../README.md) verified-results table; [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md) | RESOLVED |
 | CLA-02 | `README.md` opening status | “Testnet-only hackathon prototype” plus a missing-screenshot apology. | “Prototype” and “not yet available” weaken verified work while the Testnet boundary is already stated elsewhere. | “Public Testnet hackathon application.” The opening now links the demo script, transaction ledger and screenshot manifest. | Public deployment link; historical Testnet ledger; responsive screenshot manifest | RESOLVED |
 | CLA-03 | `README.md`, Receive feature description | Receive was described as a complete request, checkout and delegated deposit flow without placing the incomplete integrated acceptance beside it. | A reviewer could count two deposit graphs as complete independent checkout journeys. | The description states that two independent deposit graphs are evidenced and end-to-end checkout acceptance remains an open final gate. | [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md), Client A/B sections; [`SUBMISSION_EVIDENCE_AUDIT.md`](SUBMISSION_EVIDENCE_AUDIT.md), customer acceptance gate | RESOLVED |
-| CLA-04 | `README.md`, route scope | “The current executable external route set is Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia...” while Ethereum has no live customer execution. | A reviewer could treat Ethereum as live-verified. | “The supported Testnet configuration covers...” followed by “Live evidence currently covers Base and Arbitrum; Ethereum Sepolia is implemented locally but remains live-unverified.” | [`ETHEREUM_SEPOLIA_ARCHITECTURE_AUDIT.md`](ETHEREUM_SEPOLIA_ARCHITECTURE_AUDIT.md); transaction ledger | RESOLVED |
+| CLA-04 | `README.md`, route scope | “The current executable external route set is Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia...” while Ethereum had no live customer execution at the earlier audit checkpoint. | A reviewer could treat Ethereum as live-verified without a specific execution. | “The supported Testnet configuration covers...” followed by the current boundary: Fragmented Private #1 contains one reconciled live Ethereum Sepolia customer execution, while current public-browser interaction remains unverified. | [`FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md); transaction ledger | RESOLVED / UPDATED |
 | CLA-05 | `frontend/src/app/layout.tsx` metadata | “Receive privately via Muxed Invoices & Confidential Vaults. Spend privately via Passkey Ephemeral Burner Smart Accounts.” | Advertises unavailable invoice behavior and a passkey/burner architecture not established as the current primary flow. | “Pay, receive and spend supported Testnet USDC with a public Standard route or a Stellar-centered Private route.” | Active Pay/Receive/Vault surfaces; [`SUBMISSION_STELLAR_ATTRIBUTION.md`](SUBMISSION_STELLAR_ATTRIBUTION.md) | RESOLVED |
 | CLA-06 | `frontend/src/components/VaultHeader.tsx` desktop subtitle | “Two-Way Personal Financial Privacy on Stellar” | “Privacy” can be read as an anonymity or unlinkability guarantee. | “Pay, receive and spend with Stellar private settlement.” | [`SUBMISSION_ARCHITECTURE.md`](SUBMISSION_ARCHITECTURE.md), privacy exposure table | RESOLVED |
 | CLA-07 | `frontend/src/components/ConnectedWalletAssets.tsx` Gas Station card | “Stellar Testnet → Arbitrum Sepolia or BNB Chain Testnet” | A reviewer could mistake the BNB native-gas route for BNB USDC Pay/Receive support, or mistake contract proof for customer acceptance. | Customer card copy names the current Arbitrum customer path; the capability matrix and Gas Station checkpoint separately document the executable BNB native route, its `0c156a6` customer acceptance and the explicit BNB stablecoin limitation. | [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md), [`SUBMISSION_CAPABILITY_MATRIX.md`](SUBMISSION_CAPABILITY_MATRIX.md), `frontend/src/lib/gasStationRoutes.ts` | RESOLVED |
@@ -79,10 +79,12 @@ boundary without hiding the customer value.
 The package supports independent inspection of eligibility, Stellar
 integration, original orchestration, code quality and Testnet transaction
 graphs. The evaluator should not award current-browser, mobile-wallet,
-Ethereum-live, corrected-fragmented three-run, Receive three-run or complete
-receiving-to-spend credit without the corresponding evidence. Pay Privately has
-three completed historical variant journeys, while the historical P2 cap
-failure remains excluded from corrected-fragmented acceptance. The legacy
+corrected-fragmented three-run, Receive three-run or complete
+receiving-to-spend credit without the corresponding evidence. Ethereum Sepolia
+has one reconciled live customer execution in Fragmented Private #1, while
+current public-browser interaction remains unverified. Pay Privately has five
+distinct completed historical journeys, while the historical P2 cap failure
+remains excluded from corrected-fragmented acceptance. The legacy
 invoice route, unsupported BNB stablecoin route and unlinked research materials
 are outside those claims; the separately reconciled BNB native Gas Station
 customer workflow is not.
@@ -93,8 +95,10 @@ Before publication, keep the following distinctions visible:
 
 - **Verified:** historical Testnet transaction graphs, isolated Brave Vault
   reconstruction/withdrawal, responsive rendered layouts and automated tests.
-- **Implemented but live-unverified:** Ethereum Sepolia customer execution,
-  current public-browser payment execution and several browser integrations.
+- **Implemented but live-unverified:** current public-browser payment execution
+  and several browser integrations. Ethereum Sepolia has historical live
+  customer evidence through Fragmented Private #1; a current public-browser
+  replay is not claimed.
 - **Controlled or simulated:** Demo Simulator state and any UX-only sample
   balances/receipts.
 - **Unsupported or deferred:** legacy invoice preview, universal anonymity,

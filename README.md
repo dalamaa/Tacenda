@@ -1,8 +1,14 @@
 # Tacenda — Everyday Crypto Payments, Powered by Stellar
 
-> **Your money. Wherever it is. Your privacy. Whoever you pay.**
+> **Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.**
 
-Tacenda is a **Testnet-first payment workspace** for stablecoin users who want to pay from fragmented balances, keep ordinary counterparties away from their primary holdings where the selected route supports it, and recover from interrupted operations without fabricated receipts.
+Tacenda is a **Testnet-first payment workspace** for everyday stablecoin payments.
+
+You can have enough money to pay someone, but still be unable to pay because it is spread across different blockchain networks. You may want to pay a merchant without showing everything else in your wallet, or receive money from a client without sharing your financial history. You may also have USDC but lack the native token needed to cover a transaction fee.
+
+Tacenda brings those frustrations into one reviewed payment workspace. Use supported USDC from multiple networks, choose how much to spend from each, pay and receive with greater privacy through Stellar, and use Stellar-powered gas delivery to unlock stablecoins you otherwise cannot spend.
+
+The workflows below are demonstrated with real Testnet transactions. They do not claim anonymity or production readiness.
 
 [Open the live application](https://tacenda-theta.vercel.app/) · [Browse the source](https://github.com/dalamaa/Tacenda) · [Open the official hackathon page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
@@ -22,6 +28,16 @@ Tacenda is not a mainnet product and does not claim anonymity, production readin
 
 Stablecoin users often have money spread across multiple networks and must manually bridge, estimate fees and expose a wallet history to a counterparty. A Lagos freelancer, for example, may have USDC on Base and Arbitrum and want to pay a remote collaborator without first consolidating every balance into one public wallet. Tacenda turns that into one reviewed payment flow.
 
+## Customer problem comparison
+
+| Everyday customer problem | Why it is frustrating or risky | How Tacenda solves it | What Stellar makes possible, where applicable |
+| --- | --- | --- | --- |
+| You have enough money overall, but it is scattered across networks and cannot fund one payment. | Manually moving funds takes extra steps, fees and wallet approvals, and it is easy to spend the wrong amount. | Tacenda finds supported USDC fragments in one connected wallet, calculates the exact source amounts and lets you review the payment before authorizing it. | Stellar receives the selected Private route for confidential settlement. Standard allocation and public settlement remain Tacenda/Circle functionality, not a Stellar claim. |
+| You want to spend only what is needed and leave money reserved for savings, trading or other expenses. | A broad transfer or stale quote can consume more of a balance than intended. | Tacenda shows the exact sources, fees and debit plan and keeps source limits in the reviewed execution boundary. | Stellar provides the private settlement state after the customer chooses Private; the source-allocation controls are Tacenda's implementation. |
+| You do not want a merchant to see your wallet balances, other assets or previous transactions. | A direct public payment can expose the funding wallet and a wider history than the purchase requires. | Tacenda offers a Private route that separates the primary private-note owner from the merchant-facing payout identity. | Stellar Private Payments provides the confidential note and payout boundary. The public exit, amount, timing and remaining correlation risks are still visible. |
+| You want to receive money from a client without sharing your primary wallet relationship or other financial activity. | Reusing a primary receiving address can connect the payer directly to protected holdings. | Tacenda creates a request-bound receiving identity and verifies the payer's supported payment before the recipient can shield it. | Stellar enables the receiving-identity and delegated-deposit boundary. Client A/B deposits and the newer Receive #1 arrival are evidenced; final Receive #1 shielding and Vault credit remain pending. |
+| You have USDC in your wallet but cannot send it because you don't have enough money in the right token to cover the gas fee. | Buying or moving another token first adds friction and can delay an otherwise affordable payment. | Tacenda offers a bounded USDC-funded refill or direct XLM funding, then delivers the native gas needed to continue. | Stellar funds and initiates both accepted Gas Station delivery paths; LayerZero transports the refill and native ETH or tBNB arrives on the destination network. |
+
 The customer chooses between:
 
 - **Pay:** allocate supported USDC fragments from one connected EVM wallet. Standard stays public; Private settles through Stellar so the primary note owner does not have to be the merchant-facing payout signer.
@@ -37,7 +53,7 @@ These are customer journeys, not counts of individual approvals, burns, mints or
 
 | Capability | Current evidence | Status |
 | --- | --- | --- |
-| Pay Privately | Four completed historical private settlements: `.130000`, `.500000`, `.490000` private-only and corrected fragmented `1.200000 USDC`. | **Verified historically.** One corrected-cap run is verified; P2 exceeded its historical Base cap by two raw units and reused the Standard merchant. |
+| Pay Privately | Five distinct completed historical private settlements: `.130000`, historical P2 `.500000`, post-cancellation `.500000`, `.490000` private-only and corrected fragmented `1.200000 USDC`. | **Verified historically.** The post-cancellation `.500000` payment is distinct from historical P2; the corrected-cap run is verified, while repeatability is not established. |
 | Standard Pay | One fragmented public payment delivered exactly `1.000000 USDC`. | **Verified historically.** No SPP or Vault is involved. |
 | Receive Privately | Client A and B are complete deposit graphs. Receive #1 now has a verified Base burn, Circle attestation and Stellar arrival for `0.050000 USDC`; shielding is still pending. | **Partial.** Complete checkout-to-Vault journeys: **0**. |
 | Private Vault | Portable encrypted-backup reconstruction in a separate Brave context and a verified `0.0000010 USDC` withdrawal. | **Accepted Testnet milestone.** Seed-only recovery and universal browser compatibility are not claimed. |
@@ -63,7 +79,9 @@ The Vault uses browser-local encrypted identity material and the pinned SPP SDK 
 
 ### Gas Station
 
-Have stablecoins but no native gas? Tacenda uses Stellar to help you obtain the gas needed to spend your money. Pay for the refill using supported USDC authorization or fund it directly with XLM.
+You have USDC in your wallet but cannot send it because you don't have enough money in the right token to cover the gas fee.
+
+Tacenda uses Stellar to help you cover gas fees using the USDC you already have, without having to buy another token first.
 
 The two funding choices are different customer payment assets, not different delivery infrastructures:
 
@@ -133,6 +151,8 @@ The [verified journey index](docs/SUBMISSION_JOURNEY_INDEX.md) organizes evidenc
 | Objective | Representative proof |
 | --- | --- |
 | Private Pay, `.130000 USDC` | [Base destination mint](https://sepolia.basescan.org/tx/0x49f44a507d4195b0a1ea01f945b33adbeb5678a9d0dc9262fbc965da48a95370) |
+| Historical P2 Private Pay, `.500000 USDC` | [Ledger reconciliation](docs/SUBMISSION_TRANSACTION_LEDGER.md#demo-2--p2-historical-fragmented-private-payment-050000-usdc) · [Base destination mint](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25) |
+| Private-only Pay, `.490000 USDC` | [Base destination mint](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) |
 | Corrected fragmented Private Pay, `1.200000 USDC` | [Reconciliation](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md) · [Base destination mint](https://sepolia.basescan.org/tx/0x1d16ba7a3462b351dd42a7d2d948ba14b6bef9f2b0d02847def4511d67567a98) |
 | Successful post-cancellation Private Pay, `.500000 USDC` | [Reconciliation](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md) · [Arbitrum destination mint](https://sepolia.arbiscan.io/tx/0xddb8b9371d142de0d26166da38fcf8f02051ae8110bd5f479a478d5b4ee94e4b) |
 | Public Standard Pay, `1.000000 USDC` | [Merchant transfer](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86) |
