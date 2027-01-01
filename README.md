@@ -38,6 +38,15 @@ is held on supported external networks. It makes Stellar useful at the moment a
 customer has a practical payment problem, without asking every customer to
 migrate funds first.
 
+Tacenda's wallet abstraction is intended to reduce onboarding friction and
+make Stellar easier to adopt. Where a demonstrated route supports it, a
+customer can experience Stellar's utility through an existing EVM wallet
+before acquiring XLM or creating a Stellar wallet. Tacenda also aims to reduce
+the need to maintain multiple native gas-token reserves in advance on
+supported networks: a customer can explicitly authorize a supported refill
+when gas is missing. Direct-XLM funding and other Stellar-native actions still
+require a Stellar wallet.
+
 ### Customer benefits
 
 - **Pay privately:** use a Stellar-centered Private route without making your
@@ -59,22 +68,45 @@ migrate funds first.
 
 - Supported external-chain USDC reaches Stellar private settlement through
   Circle CCTP for the Private route.
-- The USDC-funded Gas Station branch lets a customer authorize USDC from a
-  supported EVM wallet without already holding XLM or USDC on Stellar. The
-  Stellar treasury uses XLM to fund the LayerZero delivery; the customer
-  receives native ETH on Arbitrum. The direct-XLM branch separately requires
-  the customer to authorize XLM from a Stellar wallet, and accepted evidence
-  also covers native tBNB delivery on BNB Testnet.
+- The Gas Station creates a concrete economic role for Stellar even when the
+  customer starts on another chain. Direct-XLM funding and bounded-USDC
+  funding converge on the same XLM-funded Soroban `send_gas_drop` execution:
+  the customer can supply their own XLM, or authorize USDC while Tacenda's
+  treasury supplies XLM. The USDC-funded branch lets a customer authorize USDC
+  from a supported EVM wallet without already holding XLM or USDC on Stellar;
+  the customer receives native ETH on Arbitrum. The direct-XLM branch requires
+  a Stellar wallet, and accepted evidence also covers native tBNB delivery on
+  BNB Testnet.
+- The three verified Gas Station demonstrations consumed **2.8549188 XLM** in
+  total: `0.9942448 XLM` and `1.3961265 XLM` from customer-funded XLM routes,
+  plus `0.4645475 XLM` from the treasury-funded USDC route. This is measured
+  Testnet source expenditure across three receipts, not a revenue, adoption or
+  liquidity claim. It shows how customers on other chains can generate real
+  Soroban execution and XLM utility without removing Stellar from the
+  underlying financial operation.
 - Customer-facing Testnet flows demonstrate Stellar Private Payments,
   Soroban/confidential-token state, independent receiving and payout roles and
   interoperability with CCTP and LayerZero.
 
+Together, these mechanisms combine two developments highlighted by Stellar's
+2026 Mixtape: **“Stellar got connected”** and **“Privacy got real tools.”**
+Tacenda brings external-chain assets into Stellar for protected settlement,
+then extends XLM's utility outward through Gas Station delivery. Customers can
+benefit from Stellar before moving all their assets there, while Stellar
+remains part of the underlying financial operation.
+
 ### Potential ecosystem impact, not measured
 
 This pattern could lower the barrier to trying Stellar-powered services for
-people who already use stablecoins elsewhere and could become an acquisition
-path for future Stellar users. Tacenda does not claim adoption, revenue,
-transaction volume, liquidity growth or customer-acquisition results.
+people who already use stablecoins elsewhere. If this became a recurring
+service, external-chain customer demand could create ongoing XLM working-
+capital and treasury-replenishment demand, additional Soroban activity and a
+potential acquisition path for future Stellar users. Those are future
+possibilities, not measured results. The current implementation uses prefunded
+XLM; it does not automate treasury replenishment, convert collected USDC to
+XLM, prove sustainable pricing or profitability, record market purchases,
+claim mainnet demand or show commercial adoption. Tacenda does not claim
+fee-bump sponsorship for external-chain gas.
 
 ## Customer problem comparison
 
