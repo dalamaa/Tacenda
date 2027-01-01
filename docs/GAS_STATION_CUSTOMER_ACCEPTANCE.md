@@ -129,12 +129,9 @@ the separately reconciled limited USDC-funded route:
 - Stellar Testnet EID `40600` → BNB Chain Testnet EID `40102`, native tBNB.
 - Bounded USDC authorization/collection → Stellar treasury XLM source → Arbitrum Sepolia native ETH; see [`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) for the customer charge, treasury debit, delivery and subsequent Standard payment.
 
-Solana remains deferred after the second-pass audit. Its findings, including the
-generic OApp architecture, nativeDrop replay limitation and read-only NEAR
-Intents XLM→SOL quote, remain in
-[`GAS_STATION_SOLANA_FEASIBILITY.md`](GAS_STATION_SOLANA_FEASIBILITY.md).
-No Solana toolchain, program, NEAR integration or mainnet transaction was
-started. BNB stablecoin Pay/Receive is not enabled by this native-gas route.
+Solana remains deferred and disabled in the typed route registry. No Solana
+toolchain, program, NEAR integration or mainnet transaction was started. BNB
+stablecoin Pay/Receive is not enabled by this native-gas route.
 
 ## Evidence already complete
 

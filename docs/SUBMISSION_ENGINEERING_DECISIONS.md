@@ -48,7 +48,7 @@ This is a judge-facing summary of the implementation decisions with the highest 
 
 **Decision.** The accepted route uses a value-bearing receiver with a trusted Stellar peer, fixed recipient/amount binding, GUID consumption, atomic receiver execution and a read-only balance/event reconciliation. It has two customer funding branches that converge on the same Stellar-powered LayerZero delivery: direct customer-authorized XLM, or bounded USDC authorization collected by a relayer while the Stellar treasury funds the source with XLM. Unproven networks remain disabled in the typed route registry.
 
-**Evidence.** `frontend/src/lib/gasStation.ts`, `frontend/src/lib/gasStationRoutes.ts`, [Gas Station customer acceptance](GAS_STATION_CUSTOMER_ACCEPTANCE.md), [route feasibility matrix](GAS_STATION_MULTI_NETWORK_FEASIBILITY.md), and the [architecture audit](SUBMISSION_ARCHITECTURE.md).
+**Evidence.** `frontend/src/lib/gasStation.ts`, `frontend/src/lib/gasStationRoutes.ts`, [Gas Station customer acceptance](GAS_STATION_CUSTOMER_ACCEPTANCE.md), the [published gas-awareness audit](SUBMISSION_GAS_AUDIT.md), and the [architecture audit](SUBMISSION_ARCHITECTURE.md).
 
 **Customer benefit.** A customer with stablecoins but no destination native gas can recover a real route to Pay without an automatic resend or a silent duplicate refill. The customer may pay with supported USDC or authorize XLM; LayerZero transports the refill and native ETH/tBNB is what arrives.
 
