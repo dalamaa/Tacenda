@@ -4,6 +4,29 @@ This is the short customer-facing explanation of Tacenda's Stellar dependency.
 It separates Stellar-dependent capabilities from useful functionality that does
 not require Stellar, and links each claim to the evidence that supports it.
 
+## Central proposition
+
+> **Your money doesn't have to be on Stellar to benefit from Stellar.**
+
+Tacenda brings Stellar-powered privacy and gas delivery to stablecoin users
+across supported blockchains. In the demonstrated USDC-funded Gas Station
+workflow and payer-side Receive checkout, the customer uses a supported EVM
+wallet and does not need to hold XLM or USDC on Stellar. Direct-XLM Gas Station
+funding is different: the customer explicitly authorizes XLM from a Stellar
+wallet. Private Pay, Receive and Vault retain their route-specific identity and
+signer requirements.
+
+The customer benefits are concrete: pay without making the primary wallet the
+merchant-facing signer, receive through an identity that does not disclose the
+primary wallet relationship, combine supported USDC fragments without manual
+consolidation, choose which balances and amounts to spend, and explicitly
+authorize supported USDC or XLM for a Stellar-powered gas refill.
+
+The ecosystem impact beyond the demonstrated routes is potential, not measured:
+Tacenda could lower the barrier to trying Stellar-powered services and create a
+future path for stablecoin users to become Stellar users. No adoption, revenue,
+volume, liquidity-growth or acquisition result is claimed.
+
 ## Private Pay
 
 | Question | Answer |
@@ -47,6 +70,12 @@ not require Stellar, and links each claim to the evidence that supports it.
 | What Stellar makes possible | In both choices, Stellar is the funding infrastructure: the customer either authorizes XLM directly from a Stellar wallet, or authorizes a bounded USDC charge that a relayer collects while the Stellar treasury funds the cross-chain delivery with XLM. LayerZero is the transport; ETH or tBNB is what arrives. |
 | What the customer gains | A customer does not need to hold XLM or already hold USDC on Stellar to benefit from the USDC-funded path. They can pay with supported USDC or XLM and receive the native gas needed to continue on Arbitrum or BNB Testnet. |
 | Verified evidence | [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md) documents XLM-funded Arbitrum and BNB acceptance; [`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) documents bounded USDC collection, Stellar treasury expenditure, LayerZero delivery and the subsequent Standard payment. |
+
+These are explicit customer-authorized refills, not automatic top-ups. Stellar
+fee bumps, smart-account sponsorship and reserve mechanisms apply only to
+Stellar-side operations where implemented; the external-chain native gas in
+this workflow is funded by the Stellar source/treasury with XLM and transported
+by LayerZero.
 
 ## Fragmented Standard payment and allocation
 

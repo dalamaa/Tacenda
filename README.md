@@ -1,6 +1,8 @@
 # Tacenda — Everyday Crypto Payments, Powered by Stellar
 
-> **Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.**
+> **Your money doesn't have to be on Stellar to benefit from Stellar.**
+
+> Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.
 
 Tacenda is a **Testnet-first payment workspace** for everyday stablecoin payments.
 
@@ -22,11 +24,56 @@ Tacenda is not a mainnet product and does not claim anonymity, production readin
 
 | 30-second overview | 5-minute tour | Detailed review |
 | --- | --- | --- |
-| [What it is](#30-second-overview) · [Try it](https://tacenda-theta.vercel.app/) · [Why Stellar](#why-stellar-is-essential) | [Pay](#pay) · [Receive](#receive) · [Private Vault](#private-vault) · [Gas Station](#gas-station) · [For the judges](#for-the-judges) | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md) · [Transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) · [Architecture](docs/SUBMISSION_ARCHITECTURE.md) · [Engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md) · [Run locally](#run-locally) |
+| [What it is](#30-second-overview) · [What Tacenda brings](#what-tacenda-brings-to-the-stellar-ecosystem) · [Try it](https://tacenda-theta.vercel.app/) · [Why Stellar](#why-stellar-is-essential) | [Pay](#pay) · [Receive](#receive) · [Private Vault](#private-vault) · [Gas Station](#gas-station) · [For the judges](#for-the-judges) | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md) · [Transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) · [Architecture](docs/SUBMISSION_ARCHITECTURE.md) · [Engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md) · [Run locally](#run-locally) |
 
 ## 30-second overview
 
 Stablecoin users often have money spread across multiple networks and must manually bridge, estimate fees and expose a wallet history to a counterparty. A Lagos freelancer, for example, may have USDC on Base and Arbitrum and want to pay a remote collaborator without first consolidating every balance into one public wallet. Tacenda turns that into one reviewed payment flow.
+
+## What Tacenda Brings to the Stellar Ecosystem
+
+**Your money doesn't have to be on Stellar to benefit from Stellar.** Tacenda
+brings Stellar-powered privacy and gas delivery to stablecoin users whose USDC
+is held on supported external networks. It makes Stellar useful at the moment a
+customer has a practical payment problem, without asking every customer to
+migrate funds first.
+
+### Customer benefits
+
+- **Pay privately:** use a Stellar-centered Private route without making your
+  primary wallet the merchant-facing payment signer.
+- **Receive privately:** share a dedicated receiving identity instead of
+  giving the payer your primary wallet relationship. The payer-side checkout
+  uses a supported EVM wallet; final Receive #1 shielding and Vault credit are
+  still pending.
+- **Use fragmented USDC:** combine supported USDC across networks in one
+  reviewed payment plan instead of manually consolidating every balance.
+- **Choose the spend:** select which supported balances to use and how much to
+  take from each before authorizing the payment.
+- **Cover missing gas:** explicitly authorize supported USDC or XLM for a
+  Gas Station refill, then receive native gas through Stellar-funded delivery.
+  These are customer-authorized refills, not automatic gas top-ups.
+
+### Demonstrated ecosystem contribution
+
+- Supported external-chain USDC reaches Stellar private settlement through
+  Circle CCTP for the Private route.
+- The USDC-funded Gas Station branch lets a customer authorize USDC from a
+  supported EVM wallet without already holding XLM or USDC on Stellar. The
+  Stellar treasury uses XLM to fund the LayerZero delivery; the customer
+  receives native ETH on Arbitrum. The direct-XLM branch separately requires
+  the customer to authorize XLM from a Stellar wallet, and accepted evidence
+  also covers native tBNB delivery on BNB Testnet.
+- Customer-facing Testnet flows demonstrate Stellar Private Payments,
+  Soroban/confidential-token state, independent receiving and payout roles and
+  interoperability with CCTP and LayerZero.
+
+### Potential ecosystem impact, not measured
+
+This pattern could lower the barrier to trying Stellar-powered services for
+people who already use stablecoins elsewhere and could become an acquisition
+path for future Stellar users. Tacenda does not claim adoption, revenue,
+transaction volume, liquidity growth or customer-acquisition results.
 
 ## Customer problem comparison
 
@@ -88,7 +135,7 @@ The two funding choices are different customer payment assets, not different del
 - **Customer-funded XLM:** the customer authorizes XLM from the Stellar wallet.
 - **Customer-funded USDC:** the customer authorizes a bounded USDC charge; the relayer collects that charge and the Stellar treasury funds the delivery with XLM.
 
-In both cases, Stellar funds and initiates the cross-chain gas delivery through **LayerZero**. LayerZero is the transport protocol; native ETH on Arbitrum or native tBNB on BNB is what the customer receives. The accepted receiver binds the recipient and amount, consumes the GUID once and reconciles the destination balance before returning to Pay. The USDC route is explicitly custodial, non-atomic and Testnet-only; the BNB workflow is native gas evidence, not BNB USDC Pay/Receive evidence.
+In both cases, Stellar funds and initiates the cross-chain gas delivery through **LayerZero**. LayerZero is the transport protocol; native ETH on Arbitrum or native tBNB on BNB is what the customer receives. The accepted receiver binds the recipient and amount, consumes the GUID once and reconciles the destination balance before returning to Pay. These are explicit customer-authorized refills, not automatic top-ups. Stellar fee bumps, smart-account sponsorship and reserve mechanisms apply only to Stellar-side operations where implemented; they do not pay the external EVM gas delivered by this route. The USDC route is explicitly custodial, non-atomic and Testnet-only; the BNB workflow is native gas evidence, not BNB USDC Pay/Receive evidence.
 
 ### Screenshots and demo evidence
 
@@ -101,8 +148,8 @@ The official event page describes four criteria. This table maps each one to a c
 | Criterion | What Tacenda demonstrates | Evidence | Material limitation |
 | --- | --- | --- | --- |
 | **Working product — 30%** | Customer-facing Pay, Receive, Vault and Gas Station surfaces; exact historical Testnet settlements; recoverable payment state; public transaction evidence. | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md), [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md), [Gas Station acceptance](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md), [portable Vault recovery](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md). | Current public deployment is HTTP-available, but a current wallet-connected Pay run is not claimed. Receive #1 stops before shielding; complete checkout-to-Vault count is zero. |
-| **Innovation — 25%** | An external-stablecoin workflow that uses Stellar for private settlement, independent receiving, protected Vault state and both Gas Station funding branches, while keeping Standard public settlement separate. | [Customer value map](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md), [Stellar attribution](docs/SUBMISSION_STELLAR_ATTRIBUTION.md), [architecture](docs/SUBMISSION_ARCHITECTURE.md). | SPP, CCTP, Confidential Tokens, Soroban and LayerZero are upstream technologies. Tacenda's original contribution is orchestration, accounting, role separation, recovery, exact-once delivery and evidence safety—not a new cryptographic primitive. |
-| **Market fit — 25%** | A direct workflow for freelancers, remote workers, small merchants and stablecoin users managing fragmented balances, public exposure and missing native gas—even when their USDC is not on Stellar. | [Product tour](#five-minute-product-tour), [market-fit section](#market-fit-in-customer-terms), [journey index](docs/SUBMISSION_JOURNEY_INDEX.md). | No adoption, interview, revenue or market-size statistic is claimed. Testnet, wallet prompts, manual Receive verification and browser-local recovery limit present readiness. |
+| **Innovation — 25%** | Tacenda asks how Stellar can solve payment problems for people who are not Stellar users yet: external USDC reaches Stellar private settlement, receiving and payout identities are separated, protected Vault state is usable and both Gas Station funding branches converge on Stellar-funded delivery. Tacenda's original contribution is the customer workflow around upstream protocols: exact allocation, role separation, provider/amount binding, recovery, exact-once delivery and evidence safety. Verified Testnet routes show external-chain USDC entering Stellar Private settlement and explicit USDC/XLM authorization leading to Stellar-funded LayerZero gas delivery. Standard public allocation remains separate and is not attributed to Stellar. | [Customer value map](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md), [Stellar attribution](docs/SUBMISSION_STELLAR_ATTRIBUTION.md), [architecture](docs/SUBMISSION_ARCHITECTURE.md). | SPP, CCTP, Confidential Tokens, Soroban and LayerZero remain upstream; potential future acquisition of Stellar users is not measured, and no new cryptographic primitive is claimed. |
+| **Market fit — 25%** | Freelancers, remote workers, small merchants and stablecoin users can address five practical problems: pay without using the primary wallet as the merchant-facing signer, receive without sharing the primary wallet relationship, combine fragmented USDC, choose spend sources and cover missing gas. The product packages external-chain USDC and Stellar-powered privacy/delivery into one reviewed workspace. The demonstrated USDC-funded Gas Station and payer-side Receive actions lower the need to arrive with a Stellar wallet; the direct-XLM branch still requires one. Judges can inspect linked historical Testnet outcomes, including Private settlement and USDC-funded Arbitrum gas delivery without the customer holding XLM or USDC on Stellar. | [Product tour](#five-minute-product-tour), [ecosystem contribution](#what-tacenda-brings-to-the-stellar-ecosystem), [market-fit section](#market-fit-in-customer-terms), [journey index](docs/SUBMISSION_JOURNEY_INDEX.md). | No adoption, interview, revenue, market-size or acquisition result is claimed. Testnet, wallet prompts, manual Receive verification, route-specific wallet requirements and browser-local Vault recovery limit present readiness. |
 | **Code quality — 20%** | Raw-unit accounting, provider/account/chain binding, exact fee reporting, replay and duplicate guards, durable recovery stages, encrypted local identities and typed route capabilities. | [Capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md), [engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md), [verification snapshot](docs/SUBMISSION_VERIFICATION_2027-01-01.md), [source tree](frontend/src/). | Current full-suite verification has two environment-bound failures; Stellar resource-fee and generic sponsorship coverage remain partial. |
 
 ## Why Stellar is essential
@@ -136,13 +183,13 @@ The full six-question map is in [`SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md`](doc
 
 ## Innovation: extending Stellar to external stablecoin users
 
-Tacenda's ecosystem contribution is making Stellar useful before a customer has moved their stablecoins onto Stellar. A customer can hold USDC on Base, Arbitrum or Ethereum Sepolia, choose a Private payment and reach Stellar confidential settlement through CCTP. A customer with USDC but no destination gas can authorize a bounded USDC charge while the Stellar treasury funds LayerZero delivery with XLM. The customer does not need to pre-position USDC on Stellar, and the USDC-funded Gas Station path does not require the customer to hold XLM.
+The key innovation question is not only “How can we improve payments for existing Stellar users?” It is “How can Stellar solve payment problems for people who aren't even Stellar users yet?” Tacenda's ecosystem contribution is making Stellar useful before a customer has moved their stablecoins onto Stellar. A customer can hold USDC on Base, Arbitrum or Ethereum Sepolia, choose a Private payment and reach Stellar confidential settlement through CCTP. A customer with USDC but no destination gas can explicitly authorize a bounded USDC charge while the Stellar treasury funds LayerZero delivery with XLM. The customer does not need to pre-position USDC on Stellar, and the demonstrated USDC-funded Gas Station path does not require the customer to hold XLM or use a Stellar wallet for that authorization. The direct-XLM branch does require a Stellar wallet because the customer authorizes XLM there.
 
 Tacenda's original work is the application boundary around upstream primitives: exact allocation, provider/amount binding, role separation, recoverable lifecycle, exact-once delivery and evidence-first receipts. The [customer value map](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md), [attribution matrix](docs/SUBMISSION_STELLAR_ATTRIBUTION.md) and [architecture](docs/SUBMISSION_ARCHITECTURE.md) show which benefit comes from Stellar and which does not.
 
 ## Market fit in customer terms
 
-For a freelancer, remote worker or small merchant, the pain is practical: money is spread across networks, a recipient should not need a new Tacenda account, and a public wallet history can reveal more than the payment requires. Tacenda extends Stellar's privacy and delivery infrastructure to that existing stablecoin reality. Customers can use external-chain USDC for Private settlement and can use supported USDC for the Gas Station refill; they do not need to already hold USDC on Stellar or, for the USDC-funded refill, XLM. The current product remains Testnet-only, request-bound/manual for Receive and browser-local for Vault recovery.
+For a freelancer, remote worker or small merchant, the pain is practical: money is spread across networks, a recipient should not need a new Tacenda account, and a public wallet history can reveal more than the payment requires. Tacenda lets customers use supported external-chain USDC for Private settlement, receive through a request-bound identity and explicitly authorize the gas asset they choose. The demonstrated USDC-funded Gas Station branch does not require the customer to already hold XLM or USDC on Stellar, while direct-XLM funding requires a Stellar wallet. This is a route-specific reduction in the barrier to using Stellar-powered services, not a claim that every Tacenda workflow is wallet-free. The current product remains Testnet-only, request-bound/manual for Receive and browser-local for Vault recovery.
 
 ## Verified customer journeys
 

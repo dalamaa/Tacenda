@@ -4,6 +4,47 @@ Tacenda combines upstream protocols. The submission should credit those implemen
 
 The customer-facing rule is simple: explain the everyday problem first, then name the specific Stellar capability that solves it. Stellar is the private settlement and protected-state layer for Private Pay, Receive and Vault. For Gas Station, Stellar is the XLM-funded delivery infrastructure used by both customer payment choices. It is not the asset the customer necessarily pays with, and LayerZero is the transport—not the privacy primitive.
 
+## What Tacenda brings to the Stellar ecosystem
+
+> **Your money doesn't have to be on Stellar to benefit from Stellar.**
+
+Tacenda extends Stellar's usefulness to people whose stablecoins are held on
+other supported networks. The demonstrated contribution is not a claim that
+every workflow is wallet-free or that Tacenda invented the upstream protocols;
+it is a customer-facing bridge between external payment problems and Stellar
+services.
+
+### Demonstrated mechanisms
+
+- Supported external USDC can enter Stellar private settlement through CCTP,
+  so a customer can use a Private route without first moving all funds to
+  Stellar.
+- A request-bound Receive checkout lets a payer use a supported EVM wallet
+  without receiving the recipient's primary wallet relationship. Final
+  Receive #1 shielding and Vault credit remain pending.
+- The USDC-funded Gas Station branch accepts an explicitly authorized bounded
+  USDC charge from a supported EVM wallet; the Stellar treasury funds the
+  LayerZero delivery with XLM. The direct-XLM branch explicitly requires the
+  customer to authorize XLM from a Stellar wallet.
+- The customer-facing Testnet surfaces demonstrate Soroban/Stellar private
+  state, SPP receiving and payout roles, and interoperability with CCTP and
+  LayerZero. Standard public allocation remains a Tacenda/Circle capability,
+  not a Stellar claim.
+
+### Potential ecosystem impact, not measured
+
+By solving practical payment and gas problems for people who are not yet
+Stellar users, Tacenda could lower the barrier to trying Stellar-powered
+services and become a potential future acquisition path for Stellar. The
+repository contains no adoption, revenue, transaction-volume, liquidity-growth
+or customer-acquisition statistics.
+
+Stellar fee bumps, smart-account sponsorship and reserve mechanisms must not be
+described as paying external-chain gas. Where implemented, they apply to
+Stellar-side operations; the Gas Station's external native gas is funded by the
+Stellar source/treasury with XLM and transported by LayerZero after explicit
+customer authorization.
+
 ## Attribution matrix
 
 | Technology | Upstream project / library | Tacenda integration | Original Tacenda contribution | Customer benefit | Source evidence | Live evidence | What breaks if Stellar is removed |
