@@ -12,7 +12,8 @@ const [diagnostics, spend, activity, lifecycle] = await Promise.all([
 
 test("startup restores the durable payment before reopening a draft modal", () => {
   assert.match(spend, /const existing = reconcilePersistedPaymentState\(\);/);
-  assert.match(spend, /setDialogMode\(existing \? null : draft\.dialogMode\)/);
+  assert.match(spend, /const fullReloadWithoutOperation/);
+  assert.match(spend, /setDialogMode\(null\)/);
   assert.match(spend, /setPaymentPersistenceReady\(true\)/);
 });
 
@@ -51,4 +52,23 @@ test("Pay and Activity share one recovery projection and expose customer actions
   assert.match(lifecycle, /readPaymentLifecycle/);
   assert.match(lifecycle, /cancelPersistedPaymentIfSafe/);
   assert.doesNotMatch(spend, /window\.localStorage\.removeItem\("tacenda:cctp:active-payment:v1"\)/);
+});
+
+test("reload clears only an unsubmitted draft while an active payment restores its exact fields", () => {
+  assert.match(spend, /fullReloadWithoutOperation/);
+  assert.match(spend, /if \(fullReloadWithoutOperation\) persistPaymentDraft\(null\)/);
+  assert.match(spend, /setMerchantAddress\(existing\.merchantAddress\)/);
+  assert.match(spend, /setCheckoutAmount\(existing\.amountUsdc\)/);
+});
+
+test("the read-only reconciliation is bounded to the recorded Payment #2 identity", async () => {
+  const reconciliation = await read("../src/lib/paymentReconciliation.ts");
+  const route = await read("../src/app/api/payments/reconcile/route.ts");
+  assert.match(reconciliation, /1798760188181/);
+  assert.match(reconciliation, /reconcileOrphanedPayment/);
+  assert.match(route, /eth_getTransactionCount/);
+  assert.match(route, /eth_getLogs/);
+  assert.match(route, /horizon-testnet\.stellar\.org/);
+  assert.match(route, /no-submission-confirmed/);
+  assert.match(route, /active-payment/);
 });

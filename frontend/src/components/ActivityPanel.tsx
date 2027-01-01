@@ -4,7 +4,8 @@ import React, { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, ChevronDown, Clock3, ExternalLink, History, RefreshCw } from "lucide-react";
 import { loadSppReceivingRequests, type PersistedSppReceivingRequest } from "@/lib/receivingRequest";
 import { formatWei } from "@/lib/gasStation";
-import { cancelPersistedPaymentIfSafe, readPaymentLifecycle, type PaymentLifecycleBinding } from "@/lib/paymentLifecycle";
+import { cancelOrphanedPaymentIfSafe, cancelPersistedPaymentIfSafe, readPaymentLifecycle, type PaymentLifecycleBinding } from "@/lib/paymentLifecycle";
+import { reconcileActivePayment, reconcileOrphanedPayment } from "@/lib/paymentReconciliation";
 
 const GAS_STATION_STORAGE_KEY = "tacenda:gas-station:state:v1";
 const GASLESS_REQUEST_STORAGE_KEY = "tacenda:gasless-usdc:request:v1";
@@ -12,6 +13,7 @@ const GASLESS_REQUEST_STORAGE_KEY = "tacenda:gasless-usdc:request:v1";
 type ActivityPayment = {
   startedAt?: number;
   completedAt?: number;
+  cancelledAt?: number;
   amountUsdc?: string;
   merchantAddress?: string;
   destinationChain?: string;
@@ -70,8 +72,8 @@ type ActivityRecoveryIssue = {
   payoutStorageKey?: string | null;
 };
 
-function readActivity(): { unresolved: ActivityPayment | null; completed: ActivityPayment[]; interrupted: ActivityPayment[]; gas: ActivityGasStation[]; receiving: PersistedSppReceivingRequest[]; recoveryIssue: ActivityRecoveryIssue | null } {
-  if (typeof window === "undefined") return { unresolved: null, completed: [], interrupted: [], gas: [], receiving: [], recoveryIssue: null };
+function readActivity(): { unresolved: ActivityPayment | null; completed: ActivityPayment[]; cancelled: ActivityPayment[]; interrupted: ActivityPayment[]; gas: ActivityGasStation[]; receiving: PersistedSppReceivingRequest[]; recoveryIssue: ActivityRecoveryIssue | null } {
+  if (typeof window === "undefined") return { unresolved: null, completed: [], cancelled: [], interrupted: [], gas: [], receiving: [], recoveryIssue: null };
   try {
     const lifecycle = readPaymentLifecycle();
     const active = lifecycle.active as ActivityPayment | null;
@@ -79,11 +81,13 @@ function readActivity(): { unresolved: ActivityPayment | null; completed: Activi
     const cancelled = lifecycle.cancelled as ActivityPayment[];
     const gasState = JSON.parse(window.localStorage.getItem(GAS_STATION_STORAGE_KEY) || "{}") as { active?: ActivityGasStation | null; history?: ActivityGasStation[] };
     const completed = Array.isArray(history) ? history.filter((item) => item && item.completedAt) : [];
-    const interrupted = Array.isArray(cancelled) ? cancelled.filter((item) => item && !item.completedAt).slice().reverse() : [];
+    const cancelledItems = Array.isArray(cancelled) ? cancelled.filter((item) => item && item.cancelledAt).slice().reverse() : [];
+    const interrupted = Array.isArray(cancelled) ? cancelled.filter((item) => item && !item.completedAt && !item.cancelledAt).slice().reverse() : [];
     const gas = [gasState.active, ...(Array.isArray(gasState.history) ? gasState.history.slice().reverse() : [])].filter((item): item is ActivityGasStation => Boolean(item));
     return {
       unresolved: active && !active.completedAt ? active : null,
       completed: completed.slice().reverse(),
+      cancelled: cancelledItems,
       interrupted,
       gas,
       receiving: loadSppReceivingRequests(),
@@ -92,7 +96,7 @@ function readActivity(): { unresolved: ActivityPayment | null; completed: Activi
         : null,
     };
   } catch {
-    return { unresolved: null, completed: [], interrupted: [], gas: [], receiving: [], recoveryIssue: null };
+    return { unresolved: null, completed: [], cancelled: [], interrupted: [], gas: [], receiving: [], recoveryIssue: null };
   }
 }
 
@@ -129,6 +133,7 @@ function modeLabel(payment: ActivityPayment): string {
 }
 
 function statusLabel(payment: ActivityPayment, unresolved: boolean): string {
+  if (payment.cancelledAt) return "Cancelled — no funds moved";
   if (!unresolved) return "Completed";
   const stage = payment.progress?.stage || "recovery";
   if (stage === "paused") return "Paused — action required";
@@ -206,11 +211,37 @@ export function ActivityPanel({ onResume }: { onResume: () => void }) {
   const [activity, setActivity] = useState(readActivity);
   const [gasless, setGasless] = useState<ActivityGasless | null>(null);
   const [recoveryMessage, setRecoveryMessage] = useState<string | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const refresh = () => setActivity(readActivity());
-  const cancel = () => {
-    const result = cancelPersistedPaymentIfSafe();
-    setRecoveryMessage(result.ok ? "Payment cancelled safely. Its recovery record is preserved in Activity." : result.reason);
-    refresh();
+  const requestCancel = () => setCancelConfirmOpen(true);
+  const cancel = async () => {
+    if (cancelBusy) return;
+    setCancelBusy(true);
+    try {
+      const lifecycle = readPaymentLifecycle();
+      const reconciliation = lifecycle.active && !lifecycle.active.completedAt
+        ? await reconcileActivePayment({
+            paymentId: String(lifecycle.active.startedAt),
+            destinationChain: lifecycle.active.destinationChain as "eth-sepolia" | "base" | "arbitrum",
+            merchantAddress: String(lifecycle.active.merchantAddress || ""),
+            sources: Array.isArray(lifecycle.active.sources) ? lifecycle.active.sources as Array<{ id: string; chainId: "eth-sepolia" | "base" | "arbitrum"; amountUsdc: string; grossAmountUsdc?: string; payerAddress?: string }> : [],
+          })
+        : await reconcileOrphanedPayment();
+      if (reconciliation.status !== "no-submission-confirmed") {
+        setRecoveryMessage(reconciliation.message || "The payment remains unresolved. No cancellation was performed.");
+        return;
+      }
+      const safeReconciliation = { status: "no-submission-confirmed" as const, checkedAt: reconciliation.checkedAt, paymentId: reconciliation.paymentId, payoutAddress: reconciliation.payoutAddress, message: reconciliation.message, evidence: reconciliation.evidence };
+      const result = lifecycle.active && !lifecycle.active.completedAt
+        ? cancelPersistedPaymentIfSafe(safeReconciliation)
+        : cancelOrphanedPaymentIfSafe(safeReconciliation);
+      setRecoveryMessage(result.ok ? "Payment cancelled safely after read-only reconciliation. Its encrypted payout record was preserved and retired; no transaction was submitted." : result.reason);
+      refresh();
+    } finally {
+      setCancelBusy(false);
+      setCancelConfirmOpen(false);
+    }
   };
   const refreshGasless = async () => {
     if (typeof window === "undefined") return;
@@ -238,11 +269,13 @@ export function ActivityPanel({ onResume }: { onResume: () => void }) {
 
   return (
     <section className="mx-auto max-w-4xl rounded-xl border border-white/[0.08] bg-[#111318] p-2.5 sm:p-3" data-testid="activity-panel">
+      {activity.unresolved && <div className="mt-3"><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-200"><Clock3 className="h-3.5 w-3.5" />Needs attention</div><ActivityRow payment={activity.unresolved} unresolved onResume={onResume} onRefresh={refresh} onCancel={requestCancel} canCancel={readPaymentLifecycle().recovery.canCancel} /></div>}
       <div className="flex items-start justify-between gap-3"><div className="flex items-center gap-2.5"><History className="h-4 w-4 text-sky-300" /><div><h1 className="text-base font-semibold text-white">Activity</h1><p className="mt-0.5 text-[11px] text-slate-400">Unresolved payments first, then completed receipts saved on this device.</p></div></div><button type="button" onClick={() => { refresh(); void refreshGasless(); }} className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 text-[10px] font-semibold text-slate-300 transition hover:bg-white/[0.05]"><RefreshCw className="h-3.5 w-3.5" />Refresh</button></div>
       {recoveryMessage && <div className="mt-3 rounded-lg border border-white/[0.1] bg-white/[0.03] px-3 py-2 text-[11px] text-slate-300" role="status">{recoveryMessage}</div>}
-      {activity.unresolved && <div className="mt-3"><div className="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-amber-200"><Clock3 className="h-3.5 w-3.5" />Needs attention</div><ActivityRow payment={activity.unresolved} unresolved onResume={onResume} onRefresh={refresh} onCancel={cancel} canCancel={readPaymentLifecycle().recovery.canCancel} /></div>}
-      {activity.recoveryIssue && !activity.unresolved && <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3" role="status" aria-live="polite"><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><AlertTriangle className="h-3.5 w-3.5" />Payment recovery requires reconciliation</div><p className="mt-1.5 text-[11px] leading-5 text-amber-100/75">A saved payout identity is still marked active, but this browser origin has no matching unfinished payment record. No replacement identity will be created and cancellation is unavailable until the original payment is found.</p><div className="mt-2 text-[10px] text-slate-500">Reconciliation status: <span className="font-mono text-slate-300">{activity.recoveryIssue.binding}</span></div><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={onResume} className="min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400">Open recovery in Pay</button><button type="button" onClick={refresh} className="min-h-[40px] rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">Refresh payment status</button></div></div>}
+      {cancelConfirmOpen && <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-3" role="dialog" aria-modal="true" aria-labelledby="activity-cancel-title"><div className="flex items-start gap-2"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><h2 id="activity-cancel-title" className="text-xs font-semibold text-amber-100">Confirm cancellation</h2><p className="mt-1 text-[11px] leading-5 text-amber-100/80">Tacenda will verify the source chains and Stellar read-only before retiring the payment. No wallet authorization or transaction will occur.</p></div></div><div className="mt-3 flex justify-end gap-2"><button type="button" onClick={() => setCancelConfirmOpen(false)} disabled={cancelBusy} className="min-h-[38px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 disabled:opacity-50">Keep payment</button><button type="button" onClick={() => void cancel()} disabled={cancelBusy} className="min-h-[38px] rounded-lg bg-amber-300 px-3 text-[11px] font-semibold text-slate-950 disabled:opacity-50">{cancelBusy ? "Reconciling…" : "Confirm cancel payment"}</button></div></div>}
+      {activity.recoveryIssue && !activity.unresolved && <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3" role="status" aria-live="polite"><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><AlertTriangle className="h-3.5 w-3.5" />Payment recovery requires reconciliation</div><p className="mt-1.5 text-[11px] leading-5 text-amber-100/75">A saved payout identity is still marked active, but this browser origin has no matching unfinished payment record. Tacenda can revalidate the recorded Payment #2 identity and offer cancellation only if the read-only result proves that no funding or authorization exists.</p><div className="mt-2 text-[10px] text-slate-500">Reconciliation status: <span className="font-mono text-slate-300">{activity.recoveryIssue.binding}</span></div><div className="mt-2 flex flex-wrap gap-2"><button type="button" onClick={onResume} className="min-h-[40px] rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400">Open recovery in Pay</button><button type="button" onClick={requestCancel} disabled={!readPaymentLifecycle().recovery.canCancel} className="min-h-[40px] rounded-lg border border-amber-300/40 px-3.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-300/10 disabled:opacity-50">Cancel payment</button><button type="button" onClick={refresh} className="min-h-[40px] rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">Refresh payment status</button></div></div>}
       {activity.interrupted.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Interrupted and recoverable</div><div className="space-y-1.5">{activity.interrupted.map((payment, index) => <ActivityRow key={`${payment.startedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={true} onResume={onResume} onRefresh={refresh} />)}</div></div>}
+      {activity.cancelled.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Cancelled</div><div className="space-y-1.5">{activity.cancelled.map((payment, index) => <ActivityRow key={`${payment.cancelledAt}-${payment.startedAt}-${index}`} payment={payment} unresolved={false} />)}</div></div>}
       <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Completed</div>{activity.completed.length > 0 ? <div className="space-y-1.5">{activity.completed.map((payment, index) => <ActivityRow key={`${payment.completedAt}-${payment.merchantAddress}-${index}`} payment={payment} unresolved={false} />)}</div> : <div className="rounded-lg border border-dashed border-white/[0.1] px-3 py-6 text-center text-[11px] text-slate-500">No completed payments on this device yet.</div>}</div>
       {activity.receiving.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Private receiving</div><div className="space-y-1.5">{activity.receiving.map((request) => <ReceivingRow key={request.requestId} request={request} />)}</div></div>}
       {activity.gas.length > 0 && <div className="mt-4"><div className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-slate-500">Gas Station</div><div className="space-y-1.5">{activity.gas.map((receipt, index) => <GasStationRow key={`${receipt.id || receipt.requestedAt}-${index}`} receipt={receipt} />)}</div></div>}

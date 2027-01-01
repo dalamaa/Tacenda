@@ -1,5 +1,37 @@
 # Tacenda project status
 
+## Customer payment lifecycle correction — 2026-12-31
+
+Status: **IMPLEMENTED; READ-ONLY VERIFIER AND DISPOSABLE-BROWSER ACCEPTANCE
+PASSED; CUSTOMER CANCELLATION CONFIRMATION REMAINS REQUIRED**.
+
+The Pay/Activity recovery path now performs an actual read-only reconciliation
+before cancellation. Payment #2 is bound to its immutable public identity and
+the new /api/payments/reconcile verifier revalidated current Base Sepolia and
+Arbitrum Sepolia nonces, USDC balances/allowances, the recorded no-matching
+approval/burn scan, Stellar payout USDC balance and intended merchant balance.
+It returned no-submission-confirmed at current Testnet time. The existing
+Arbitrum standing allowance is surfaced as current allowance evidence but is
+not classified as a Payment #2 authorization because the recorded leg-specific
+approval scan found no match.
+
+The customer-facing recovery action now has loading, success and actionable
+failure states. Cancel opens an explicit confirmation, reruns the verifier,
+archives an accurate no-transaction cancellation record in Activity, retires
+the payout metadata while preserving the encrypted identity record, clears the
+temporary payment draft and releases the active lock. Funding, authorization,
+pending-nonce or verifier failures leave the payment and identity unresolved.
+No customer cancellation was executed in this pass.
+
+Active payments now snapshot destination, recipient, amount, selected sources,
+funding preferences and excluded source IDs. An unsubmitted draft is cleared
+on a full reload when no unfinished operation exists; an active operation
+restores its durable snapshot. Focused lifecycle/persistence/Pay/UI checks pass
+29/29, TypeScript passes, the production build passes, and a disposable real
+browser reached Pay review and Receive quote without wallet authorization or a
+transaction. The preserved customer profile and all identities remain
+untouched.
+
 ## Payment #2 read-only reconciliation — 2026-12-31
 
 Status: **NO CUSTOMER FUNDING FOUND; SAFE-TO-CANCEL CLASSIFICATION ESTABLISHED;

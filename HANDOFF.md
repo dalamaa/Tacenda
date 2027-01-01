@@ -1,5 +1,40 @@
 # Tacenda handoff
 
+## Current customer lifecycle checkpoint — 2026-12-31
+
+The payment lifecycle correction is implemented locally. Pay and Activity now
+share a real read-only reconciliation boundary before cancellation. The
+historical Payment #2 verifier reused the completed source-chain/Stellar scan
+and refreshed current EVM nonce, USDC balance/allowance, payout balance and
+merchant balance state. It returned no-submission-confirmed; no source
+funding, current pending authorization, Stellar USDC or intended merchant
+balance was found. The current Arbitrum allowance is a standing allowance and
+is not treated as the missing Payment #2 approval.
+
+The preserved orphan now has a customer-visible Reconcile action followed by
+an explicit Cancel confirmation. A confirmed cancellation would preserve the
+encrypted payout record, mark its metadata retired, clear only temporary
+payment inputs, release the active binding and add an accurate Activity record
+with no fabricated transaction hash. It has **not** been executed in this
+session because the product requires the affected customer’s explicit final
+approval. If the verifier finds funding, authorization, pending nonce or an
+unknown state, it leaves the payment unresolved and explains the exact blocker.
+
+Active operation snapshots now restore the original payment ID, destination,
+recipient, amount, sources and funding preferences after reload. Unsubmitted
+form inputs are temporary and are cleared on full reload when no active
+operation exists; Vault preparation within the same browser session can still
+retain its non-secret draft. The disposable browser acceptance reached Pay
+review with the expected wallet-connect boundary and Receive’s live
+.500000 -> .500065 payer debit / .4999000 Vault credit quote. No wallet,
+Vault identity, storage record or Testnet transaction was authorized or
+changed.
+
+Focused lifecycle/persistence/Pay/UI regressions pass 29/29, TypeScript passes,
+the production build passes, and git diff --check passes. The local server
+was stopped before the build. Review the publication diff before committing or
+push any branch; no push or deployment is authorized.
+
 ## Payment #2 read-only reconciliation — 2026-12-31
 
 The requested reconciliation is complete. Payment #2

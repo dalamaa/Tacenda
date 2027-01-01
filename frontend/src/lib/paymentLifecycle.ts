@@ -43,6 +43,15 @@ export interface PaymentLifecycleSnapshot {
   };
 }
 
+export interface NoSubmissionReconciliation {
+  status: "no-submission-confirmed";
+  checkedAt: number;
+  paymentId?: string;
+  payoutAddress?: string;
+  message?: string;
+  evidence?: Record<string, unknown>;
+}
+
 function readJson(storage: Storage, key: string): PaymentLifecycleRecord | null {
   try {
     const raw = storage.getItem(key);
@@ -181,10 +190,10 @@ export function readPaymentLifecycle(): PaymentLifecycleSnapshot {
       kind: recoveryKind,
       paymentId: activeUnfinished && typeof active?.startedAt === "number" ? String(active.startedAt) : null,
       canContinue: activeUnfinished,
-      // Absence of locally recorded hashes is not an on-chain reconciliation.
-      // Keep cancellation fail-closed until a supported read-only verifier has
-      // established that no customer funds or authorization stage exists.
-      canCancel: false,
+      // The button starts a read-only verifier and never cancels from local
+      // metadata alone. It remains available for an explicit customer action
+      // whenever no submitted stage is recorded, including an orphaned payout.
+      canCancel: Boolean((activeUnfinished || binding === "active-payout-without-active-payment") && !hasSubmittedStage),
       cancellationEligibility: "unknown",
       hasSubmittedStage,
     },
@@ -227,7 +236,20 @@ export function cancelPersistedPaymentIfSafe(reconciliation?: { status: "no-subm
     if (!existing.some((item) => paymentHistoryKey(item) === paymentHistoryKey(active))) {
       window.localStorage.setItem(CANCELLED_PAYMENT_HISTORY_STORAGE_KEY, JSON.stringify([
         ...existing,
-        { ...active, pausedAt: active.pausedAt || Date.now() },
+        {
+          ...active,
+          pausedAt: active.pausedAt || Date.now(),
+          cancelledAt: Date.now(),
+          progress: {
+            ...(active.progress && typeof active.progress === "object" ? active.progress : {}),
+            stage: "cancelled",
+            label: "Payment cancelled after read-only reconciliation; no customer funding or authorization was found.",
+            requiresWalletAuthorization: false,
+            transactionState: "not-submitted",
+            checkedAt: reconciliation.checkedAt,
+          },
+          cancellation: { status: "no-submission-confirmed", checkedAt: reconciliation.checkedAt },
+        },
       ]));
     }
     if (typeof active.payoutIdentityStorageKey === "string" && typeof active.payoutIdentityAddress === "string") {
@@ -237,5 +259,68 @@ export function cancelPersistedPaymentIfSafe(reconciliation?: { status: "no-subm
     return { ok: true };
   } catch {
     return { ok: false, reason: "The payment could not be archived safely; it remains available for recovery." };
+  }
+}
+
+/**
+ * Archives the one known orphan only after its immutable public identity has
+ * been revalidated by the read-only verifier. The encrypted payout record is
+ * deliberately retained and marked retired; no transaction receipt is made.
+ */
+export function cancelOrphanedPaymentIfSafe(reconciliation: NoSubmissionReconciliation): { ok: true } | { ok: false; reason: string } {
+  if (typeof window === "undefined") return { ok: false, reason: "Payment cancellation requires the customer browser context." };
+  const state = readPaymentLifecycle();
+  if (state.binding !== "active-payout-without-active-payment" || !state.payout.address || !state.payout.storageKey) {
+    return { ok: false, reason: "The preserved payout is no longer an orphaned active payment. Refresh the payment status before cancelling." };
+  }
+  if (reconciliation.status !== "no-submission-confirmed" || !Number.isFinite(reconciliation.checkedAt) || reconciliation.payoutAddress !== state.payout.address) {
+    return { ok: false, reason: "Cancellation requires a fresh no-submission reconciliation for this exact payout identity." };
+  }
+  const startedAt = 1798760188181;
+  const record: PaymentLifecycleRecord = {
+    version: 1,
+    startedAt,
+    destinationChain: "arbitrum",
+    merchantAddress: "0xC50E5C1B7f5915F96852e50Eb6Ad52C8880A475A",
+    amountUsdc: "0.500000",
+    sources: [
+      { id: "base-usdc", chainId: "base", amountUsdc: "0.377235", payerAddress: "0x532647B5E7a59F53f531e0e2ae793db96C2aff98" },
+      { id: "arbitrum-usdc", chainId: "arbitrum", amountUsdc: "0.123130", payerAddress: "0x532647B5E7a59F53f531e0e2ae793db96C2aff98" },
+    ],
+    completedReceipts: [],
+    pendingBurn: null,
+    progress: {
+      stage: "cancelled",
+      label: "Payment cancelled after read-only reconciliation; no customer funding or authorization was found.",
+      requiresWalletAuthorization: false,
+      transactionState: "not-submitted",
+      observationSource: "configured-public-rpc",
+      checkedAt: reconciliation.checkedAt,
+      lastSuccessfulCheckAt: reconciliation.checkedAt,
+    },
+    paymentMethod: "private",
+    settlementMode: "spp",
+    payoutIdentityAddress: state.payout.address,
+    payoutIdentityStorageKey: state.payout.storageKey,
+    pausedAt: Date.now(),
+    cancelledAt: Date.now(),
+    cancellation: {
+      status: "no-submission-confirmed",
+      checkedAt: reconciliation.checkedAt,
+      message: "No source funding, outstanding authorization, Stellar USDC arrival or intended merchant settlement was found.",
+      evidence: reconciliation.evidence || {},
+      transactionHistory: "No transaction hash was created or inferred.",
+    },
+  };
+  try {
+    if (!state.cancelled.some((item) => paymentHistoryKey(item) === paymentHistoryKey(record))) {
+      window.localStorage.setItem(CANCELLED_PAYMENT_HISTORY_STORAGE_KEY, JSON.stringify([...state.cancelled, record]));
+    }
+    retireFreshPayoutIdentity({ storageKey: state.payout.storageKey, address: state.payout.address });
+    window.sessionStorage.removeItem(PAYMENT_DRAFT_STORAGE_KEY);
+    persistPaymentLifecycleRecord(null);
+    return { ok: true };
+  } catch {
+    return { ok: false, reason: "The orphan could not be archived safely; its encrypted payout identity remains active for recovery." };
   }
 }

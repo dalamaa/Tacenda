@@ -27,13 +27,15 @@ test("recalculation keeps the active payment and exact selected funding sources"
   assert.doesNotMatch(spend, /const handleRecalculatePayment = \(\): void => \{[\s\S]*?persistActivePayment\(null\);[\s\S]*?setActivePayment\(null\);/);
 });
 
-test("cancellation remains fail-closed until a supported no-submission reconciliation exists", () => {
+test("cancellation starts a supported no-submission reconciliation and remains fail-closed without its proof", () => {
   assert.match(lifecycle, /paymentHasSubmittedStage/);
   assert.match(lifecycle, /if \(state\.recovery\.hasSubmittedStage\)/);
-  assert.match(lifecycle, /canCancel: false/);
+  assert.match(lifecycle, /canCancel: Boolean\(\(activeUnfinished \|\| binding === "active-payout-without-active-payment"\)/);
   assert.match(lifecycle, /Cancellation remains unavailable until the payment is reconciled/);
   assert.match(lifecycle, /retireFreshPayoutIdentity\(\{/);
-  assert.match(spend, /cancelPersistedPaymentIfSafe\(\)/);
+  assert.match(spend, /reconcileActivePayment\(/);
+  assert.match(spend, /cancelOrphanedPaymentIfSafe\(/);
+  assert.match(spend, /Confirm cancel payment/);
   assert.match(identities, /status: "retired"/);
   assert.match(identities, /export function retireFreshPayoutIdentity/);
 });

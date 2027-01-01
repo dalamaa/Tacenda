@@ -97,12 +97,14 @@ import { readPaymentPersistenceDiagnostics, type PaymentPersistenceDiagnostics }
 import {
   COMPLETED_PAYMENT_HISTORY_STORAGE_KEY,
   PAYMENT_DRAFT_STORAGE_KEY,
+  cancelOrphanedPaymentIfSafe,
   cancelPersistedPaymentIfSafe,
   paymentHasSubmittedStage as sharedPaymentHasSubmittedStage,
   persistPaymentLifecycleRecord,
   readPaymentLifecycle,
   readPersistedActivePayment,
 } from "@/lib/paymentLifecycle";
+import { reconcileActivePayment, reconcileOrphanedPayment, type PaymentReconciliationResult } from "@/lib/paymentReconciliation";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 import { ConnectedWalletAssets } from "@/components/ConnectedWalletAssets";
 import { TransactionConfirmationModal } from "@/components/TransactionConfirmationModal";
@@ -221,6 +223,9 @@ interface ActivePaymentState {
   walletProviderName?: string;
   /** Immutable plan snapshot shown alongside the executed receipts. */
   planSnapshot?: PaymentPlanSnapshot;
+  /** Preparation preferences captured with the durable operation snapshot. */
+  dustPreferencesSnapshot?: DustSweepPreferences;
+  disabledSourceIdsSnapshot?: string[];
   /** Exact encrypted payout record used by this payment; absent only on legacy recoveries. */
   payoutIdentityAddress?: string;
   payoutIdentityStorageKey?: string;
@@ -762,6 +767,9 @@ export function SpendPrivatelyTab({
   const [draftReady, setDraftReady] = useState(false);
   const [paymentPersistenceReady, setPaymentPersistenceReady] = useState(false);
   const [persistenceDiagnostics, setPersistenceDiagnostics] = useState<PaymentPersistenceDiagnostics | null>(null);
+  const [orphanReconciliation, setOrphanReconciliation] = useState<PaymentReconciliationResult | null>(null);
+  const [cancelConfirmOpen, setCancelConfirmOpen] = useState(false);
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [walletCopied, setWalletCopied] = useState(false);
   const [approvalCopied, setApprovalCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -819,18 +827,27 @@ export function SpendPrivatelyTab({
     setDustPreferences(loadDustSweepPreferences());
     setDustPreferencesReady(true);
     setPaymentHistory(loadCompletedPaymentHistory());
-    const draft = loadPaymentDraft();
     const existing = reconcilePersistedPaymentState();
-    if (draft) {
+    const navigationEntry = window.performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+    const fullReloadWithoutOperation = !existing && navigationEntry?.type === "reload";
+    const draft = existing || fullReloadWithoutOperation ? null : loadPaymentDraft();
+    if (fullReloadWithoutOperation) persistPaymentDraft(null);
+    if (existing) {
+      setDestinationChain(existing.destinationChain);
+      setPaymentMethod(existing.paymentMethod ?? "private");
+      setMerchantAddress(existing.merchantAddress);
+      setCheckoutAmount(existing.amountUsdc);
+      if (existing.dustPreferencesSnapshot) setDustPreferences(existing.dustPreferencesSnapshot);
+      setDisabledSourceIds(existing.disabledSourceIdsSnapshot || []);
+      setDialogMode(null);
+    } else if (draft) {
       setDestinationChain(draft.destinationChain);
       setPaymentMethod(draft.paymentMethod ?? "private");
       setMerchantAddress(draft.merchantAddress);
       setCheckoutAmount(draft.checkoutAmount);
       setDustPreferences(draft.dustPreferences);
       setDisabledSourceIds(draft.disabledSourceIds);
-      // An unfinished persisted payment owns the recovery surface. Do not
-      // reopen an old "prepare" modal over it and offer a second identity.
-      setDialogMode(existing ? null : draft.dialogMode);
+      setDialogMode(draft.dialogMode);
     }
     setBackupIntegrityVerified(hasCurrentSppSetup());
     setDraftReady(true);
@@ -2391,6 +2408,8 @@ export function SpendPrivatelyTab({
           }
         : {}),
       planSnapshot,
+      dustPreferencesSnapshot: dustPreferences,
+      disabledSourceIdsSnapshot: disabledSourceIds,
       ...(freshPayoutBinding
         ? {
             payoutIdentityAddress: freshPayoutBinding.address,
@@ -2603,17 +2622,33 @@ export function SpendPrivatelyTab({
   const recalculationRequired = Boolean(activePaymentHasNoSubmittedStage && activeProgress && (activeProgress.stage === "failed" || activeProgress.stage === "paused") && /network changed|recalculate|review the payment again|no approval or burn was submitted/i.test(activeProgress.error || ""));
   const activeElapsed = activePayment ? paymentElapsedMilliseconds(activePayment, now) : 0;
 
-  const handleReconcileOrphanedPayment = (): void => {
-    const lifecycle = readPaymentLifecycle();
-    const restored = reconcilePersistedPaymentState();
-    if (restored) {
-      setPayError(null);
-      return;
+  const handleReconcileOrphanedPayment = async (): Promise<void> => {
+    if (cancelBusy) return;
+    setCancelBusy(true);
+    setPayError(null);
+    try {
+      const lifecycle = readPaymentLifecycle();
+      const restored = reconcilePersistedPaymentState();
+      if (restored) {
+        setPayError(null);
+        return;
+      }
+      if (lifecycle.binding !== "active-payout-without-active-payment") {
+        setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
+        setPayError("No authoritative unfinished payment record is available to continue. Tacenda preserved the payout identity and did not create a replacement.");
+        return;
+      }
+      const result = await reconcileOrphanedPayment();
+      setOrphanReconciliation(result);
+      setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
+      if (result.status === "no-submission-confirmed") {
+        setPayStep("Payment #2 was revalidated read-only: no funding, outstanding authorization or settlement was found. Customer cancellation is ready for confirmation.");
+      } else {
+        setPayError(result.message || "Payment #2 could not be safely cancelled. Its payout identity remains preserved for recovery.");
+      }
+    } finally {
+      setCancelBusy(false);
     }
-    setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
-    setPayError(lifecycle.binding === "active-payout-without-active-payment"
-      ? "The payout identity is still preserved, but the authoritative Payment #2 record is not available in this browser origin. Tacenda will not reconstruct or cancel it from draft metadata alone; source-chain and Stellar reconciliation is required."
-      : "No authoritative unfinished payment record is available to continue. Tacenda preserved the payout identity and did not create a replacement.");
   };
 
   const handleResumePayment = async (): Promise<void> => {
@@ -2658,13 +2693,7 @@ export function SpendPrivatelyTab({
     await runPayment(resumable);
   };
 
-  const handleCancelPayment = (): void => {
-    if (!activePayment || activePayment.completedAt) return;
-    const cancellation = cancelPersistedPaymentIfSafe();
-    if (!cancellation.ok) {
-      setPayError(cancellation.reason);
-      return;
-    }
+  const finishLocalCancellation = (): void => {
     setActivePayment(null);
     setReceipts([]);
     setPayStep(null);
@@ -2680,7 +2709,52 @@ export function SpendPrivatelyTab({
     setMerchantAddress("");
     setCheckoutAmount("");
     setDisabledSourceIds([]);
+    setOrphanReconciliation(null);
     persistPaymentDraft(null);
+  };
+  const handleCancelPayment = (): void => {
+    if (cancelBusy) return;
+    setCancelConfirmOpen(true);
+  };
+  const confirmCancelPayment = async (): Promise<void> => {
+    if (cancelBusy) return;
+    setCancelBusy(true);
+    setPayError(null);
+    try {
+      const lifecycle = readPaymentLifecycle();
+      const reconciliation = activePayment && !activePayment.completedAt
+        ? await reconcileActivePayment({
+            paymentId: String(activePayment.startedAt),
+            destinationChain: activePayment.destinationChain,
+            merchantAddress: activePayment.merchantAddress,
+            sources: activePayment.sources,
+          })
+        : orphanReconciliation?.status === "no-submission-confirmed"
+          ? orphanReconciliation
+          : await reconcileOrphanedPayment();
+      if (reconciliation.status !== "no-submission-confirmed") {
+        setOrphanReconciliation(reconciliation);
+        setPayError(reconciliation.message || "The payment remains unresolved. No local cancellation was performed.");
+        setCancelConfirmOpen(false);
+        return;
+      }
+      const safeReconciliation = { status: "no-submission-confirmed" as const, checkedAt: reconciliation.checkedAt, paymentId: reconciliation.paymentId, payoutAddress: reconciliation.payoutAddress, message: reconciliation.message, evidence: reconciliation.evidence };
+      const cancellation = activePayment && !activePayment.completedAt
+        ? cancelPersistedPaymentIfSafe(safeReconciliation)
+        : lifecycle.binding === "active-payout-without-active-payment"
+          ? cancelOrphanedPaymentIfSafe(safeReconciliation)
+          : { ok: false as const, reason: "The payment state changed before cancellation. Refresh payment status and try again." };
+      if (!cancellation.ok) {
+        setPayError(cancellation.reason);
+        return;
+      }
+      finishLocalCancellation();
+      setPayError(null);
+      setPayStep("Payment cancelled and recorded in Activity. The encrypted payout identity was preserved and retired; no transaction was submitted.");
+    } finally {
+      setCancelBusy(false);
+      setCancelConfirmOpen(false);
+    }
   };
   const handleRecalculatePayment = (): void => {
     if (!activePayment || activePayment.completedAt || paymentHasSubmittedStage(activePayment)) return;
@@ -2924,7 +2998,7 @@ export function SpendPrivatelyTab({
           <p className="mt-2 border-t border-white/[0.08] pt-2 text-[10px] leading-4 text-slate-500">This panel reads lifecycle metadata only. “None recorded” is not proof that no on-chain transaction exists; on-chain outcome still requires the normal recovery verification path.</p>
         </details>}
 
-        {payoutBindingBlocked && !unresolvedPayment && <section className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3" role="status" aria-live="polite" data-testid="payment-recovery-card"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><ShieldAlert className="h-3.5 w-3.5" />Payment recovery required</div><p className="mt-1.5 max-w-2xl text-[11px] leading-5 text-amber-100/75">Tacenda found a payout identity but no authoritative unfinished payment record in this browser origin. The identity and draft remain preserved. Tacenda will not replace the identity, reconstruct a payment from draft fields, or offer cancellation without source-chain and Stellar reconciliation.</p></div><span className="font-mono text-[10px] text-slate-400">{persistenceDiagnostics?.binding || "reconciling"}</span></div><div className="mt-2 grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-3"><span>Saved payment <strong className="font-mono font-medium text-white">{persistenceDiagnostics?.active.paymentId || "not available"}</strong></span><span>Payout identity <strong className="font-mono font-medium text-white">{persistenceDiagnostics?.payout.addressHint || "not available"}</strong></span><span>Activity record <strong className="font-medium text-white">{persistenceDiagnostics?.activityRecordVisible ? "Visible" : "Not visible"}</strong></span></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={handleReconcileOrphanedPayment} disabled={!paymentPersistenceReady} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />Reconcile payment record</button><button type="button" onClick={onOpenActivity} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">Open Activity</button></div></section>}
+        {payoutBindingBlocked && !unresolvedPayment && <section className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3" role="status" aria-live="polite" data-testid="payment-recovery-card"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><ShieldAlert className="h-3.5 w-3.5" />Payment recovery required</div><p className="mt-1.5 max-w-2xl text-[11px] leading-5 text-amber-100/75">Tacenda found a payout identity but no authoritative unfinished payment record in this browser origin. It will revalidate the recorded Payment #2 identity against the source chains, Stellar and the intended merchant before offering cancellation. No replacement identity or transaction will be created.</p></div><span className="font-mono text-[10px] text-slate-400">{persistenceDiagnostics?.binding || "reconciling"}</span></div><div className="mt-2 grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-3"><span>Saved payment <strong className="font-mono font-medium text-white">{persistenceDiagnostics?.active.paymentId || "1798760188181"}</strong></span><span>Payout identity <strong className="font-mono font-medium text-white">{persistenceDiagnostics?.payout.addressHint || "not available"}</strong></span><span>Activity record <strong className="font-medium text-white">{persistenceDiagnostics?.activityRecordVisible ? "Visible" : "Not visible"}</strong></span></div>{orphanReconciliation?.message && <p className={`mt-2 text-[11px] leading-5 ${orphanReconciliation.status === "no-submission-confirmed" ? "text-emerald-200" : "text-amber-200"}`} role="status">{orphanReconciliation.message}</p>}<div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => void handleReconcileOrphanedPayment()} disabled={!paymentPersistenceReady || cancelBusy} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50">{cancelBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}{cancelBusy ? "Checking read-only state…" : "Reconcile payment record"}</button>{orphanReconciliation?.status === "no-submission-confirmed" && <button type="button" onClick={handleCancelPayment} disabled={cancelBusy} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-amber-300/40 px-3.5 text-[11px] font-semibold text-amber-100 transition hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>}<button type="button" onClick={onOpenActivity} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">Open Activity</button></div></section>}
 
         <div className="grid min-w-0 gap-3 lg:grid-cols-[3fr_2fr]">
         <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment ? "hidden" : "space-y-1.5 rounded-xl border border-sky-500/25 bg-[#111318] p-2.5"} min-w-0 lg:col-span-1`}>
@@ -2959,12 +3033,14 @@ export function SpendPrivatelyTab({
             <div className="mt-3 border-t border-white/[0.08] pt-2 text-[11px]">{quoteLoading ? <span className="text-slate-500">{validTargetUnits === null ? "Enter an amount to request a live route quote." : "Loading current route information…"}</span> : validTargetUnits === null ? <span className="text-slate-500">Enter a positive USDC amount to continue.</span> : paymentMethod === "standard" && !standardPlanReady ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />Standard settlement requires at least one selected EVM USDC source.</span> : destinationBps === null ? <span className="inline-flex items-center gap-1.5 text-amber-300"><ShieldAlert className="h-3.5 w-3.5" />{quotes.error || "A live CCTP fee quote is required before review."}</span> : <span className="text-emerald-300">{paymentMethod === "standard" ? "Standard settlement ready for review." : "Live Circle fee quote ready for review."}</span>}</div>
           </section>
 
-          {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(activeElapsed)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Current operation <strong className="font-medium text-white">{customerProgressLabel(activeProgress)}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "Action required in wallet" : "No customer action pending"}</strong></span><span>Cross-chain status <strong className="font-medium text-white">{customerAttestationLabel(activeProgress?.attestationStatus)}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div><AuthorizationContextPanel context={activeProgress?.authorizationContext} />{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{recalculationRequired ? <button type="button" onClick={handleRecalculatePayment} className="mt-3 min-h-[40px] rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">Recalculate and review</button> : <button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>}{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && readPaymentLifecycle().recovery.canCancel && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 mt-3 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</section>}
+          {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] p-3 text-xs"><div className="flex flex-wrap items-center justify-between gap-2"><div><div className="font-semibold text-amber-100">{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-amber-100/70">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-300">Elapsed {formatElapsed(activeElapsed)}</span></div><div className="mt-3 grid gap-x-4 gap-y-1.5 sm:grid-cols-2 text-[11px] text-slate-300"><span>Current operation <strong className="font-medium text-white">{customerProgressLabel(activeProgress)}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "Action required in wallet" : "No customer action pending"}</strong></span><span>Cross-chain status <strong className="font-medium text-white">{customerAttestationLabel(activeProgress?.attestationStatus)}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div><AuthorizationContextPanel context={activeProgress?.authorizationContext} />{activeProgress?.estimate && <p className="mt-2 text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className="mt-1 text-[11px] text-amber-200">{activeProgress.error}</p>}<details className="group mt-3 border-t border-amber-500/20 pt-2"><summary className="cursor-pointer text-[11px] font-medium text-amber-100">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{recalculationRequired ? <button type="button" onClick={handleRecalculatePayment} className="mt-3 min-h-[40px] rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">Recalculate and review</button> : <button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="mt-3 min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>}{readPaymentLifecycle().recovery.canCancel && <><button type="button" onClick={handleCancelPayment} disabled={paying || cancelBusy} className="ml-2 mt-3 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</section>}
 
 
           {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}
           <button type="submit" disabled={paying || reviewBusy || readinessBusy || retryGasBusy || unresolvedPayment || validTargetUnits === null} className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]">{reviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}</button>
         </form>
+
+        {cancelConfirmOpen && <div className="rounded-xl border border-amber-400/30 bg-amber-500/[0.08] p-3" role="dialog" aria-modal="true" aria-labelledby="cancel-payment-title"><div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><h2 id="cancel-payment-title" className="text-xs font-semibold text-amber-100">Confirm cancellation</h2><p className="mt-1 text-[11px] leading-5 text-amber-100/80">Tacenda will run a read-only source-chain/Stellar reconciliation first. If no funding or outstanding authorization is found, it will retire this payout identity, clear temporary payment inputs and record a cancellation in Activity. No wallet authorization or transaction will occur.</p></div></div><div className="mt-3 flex flex-wrap justify-end gap-2"><button type="button" onClick={() => setCancelConfirmOpen(false)} disabled={cancelBusy} className="min-h-[38px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 hover:bg-white/[0.05] disabled:opacity-50">Keep payment</button><button type="button" onClick={() => void confirmCancelPayment()} disabled={cancelBusy} className="inline-flex min-h-[38px] items-center gap-2 rounded-lg bg-amber-300 px-3 text-[11px] font-semibold text-slate-950 hover:bg-amber-200 disabled:opacity-50">{cancelBusy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{cancelBusy ? "Reconciling…" : "Confirm cancel payment"}</button></div></div>}
 
         {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-3 lg:col-span-1 ${activeStatus.tone === "amber" ? "border-amber-500/[0.3] bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(activeElapsed)}</span></div><ol aria-label="Payment progress" className="flex items-center gap-1.5 overflow-x-auto py-1 text-[10px]" data-stage={activeProgress?.stage || "unknown"}>{paymentProgressStages(activePayment, activeProgress || null).map((stage, index, stages) => <React.Fragment key={stage.key}><li aria-current={stage.status === "active" ? "step" : undefined} className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 ${stage.status === "completed" ? "bg-emerald-500/10 text-emerald-200" : stage.status === "active" ? "bg-sky-500/15 font-semibold text-sky-100 ring-1 ring-sky-400/30" : "bg-white/[0.04] text-slate-500"}`}><span className="font-mono">{stage.status === "completed" ? "✓" : index + 1}</span>{stage.label}</li>{index < stages.length - 1 && <li aria-hidden="true" className={`h-px min-w-4 flex-1 ${stage.status === "completed" ? "bg-emerald-400/50" : "bg-white/10"}`} />}</React.Fragment>)}</ol><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Current operation <strong className="font-medium text-white">{customerProgressLabel(activeProgress)}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "Action required in wallet" : "No customer action pending"}</strong></span><span>Cross-chain status <strong className="font-medium text-white">{customerAttestationLabel(activeProgress?.attestationStatus)}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div><AuthorizationContextPanel context={activeProgress?.authorizationContext} />{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <>{recalculationRequired ? <button type="button" onClick={handleRecalculatePayment} className="min-h-[40px] rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">Recalculate and review</button> : <button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>}{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && readPaymentLifecycle().recovery.canCancel && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
 
