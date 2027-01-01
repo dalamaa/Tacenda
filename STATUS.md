@@ -20,6 +20,23 @@ storage, identity or payment mutation was performed. The real browser rendered
 the expected fail-closed recovery card, and no wallet authorization was
 reached.
 
+## Fresh customer-browser boundary — 2026-12-31
+
+An isolated temporary Brave profile independently loaded the current local
+application without inheriting Payment #2 storage. Pay accepted a positive
+`0.500000` draft and exact recipient, showed a live Circle quote, and stopped
+at review with `Connect the existing wallet before reviewing a payment`; no
+orphan recovery card appeared. Receive accepted a positive `0.500000` draft
+and showed a `0.500065` payer debit / `0.4999000` expected Vault credit quote;
+request creation remained disabled because the fresh profile's Vault was
+locked. No identity, request, wallet authorization or transaction was created.
+
+This independently verifies the current app does not reproduce the orphan
+defect for a fresh browser, but it does not complete the customer acceptance
+milestone: the wallet/Vault authorization boundary still requires the user's
+existing wallet and Vault intervention. The accepted customer profile and all
+identities remain untouched.
+
 ## Final reliability verification — 2026-12-31
 
 Status: **AUTOMATED AND DISPOSABLE-BROWSER VERIFICATION GREEN; CUSTOMER WALLET ACCEPTANCE REMAINS OPEN**.

@@ -20,6 +20,22 @@ no-submission reconciliation is the minimum action needed before clearing the
 orphan draft. The real browser rendered this recovery state; no wallet
 authorization was reached.
 
+## Fresh customer-browser boundary — 2026-12-31
+
+An isolated temporary Brave profile loaded the current local app without the
+preserved Payment #2 state. Pay accepted a positive `0.500000` draft and exact
+recipient, produced a live Circle quote, then stopped safely at review because
+the wallet was not connected. Receive produced a `0.500000` quote with
+`0.500065` expected payer debit and `0.4999000` expected Vault credit, while
+request creation stayed disabled because that profile's Vault was locked. No
+request, identity, wallet authorization or transaction was created, and the
+orphan recovery card did not appear.
+
+This is independent fresh-browser evidence against recurrence of the orphan
+defect, not completion of wallet/Vault customer acceptance. The preserved
+customer profile and identities were not touched. The remaining acceptance
+step is the existing wallet/Vault boundary, stopping before any signature.
+
 ## Final reliability verification — 2026-12-31
 
 The final local reliability pass is green: `node --test scripts/*.test.mjs`
