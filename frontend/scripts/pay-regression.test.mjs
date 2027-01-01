@@ -109,7 +109,7 @@ test("Pay preserves reviewed provider bindings and shares fragmented funding acr
   assert.match(runtimeSource, /eth_getLogs/);
   assert.match(spendSource, /Continue payment/);
   assert.match(spendSource, /Payment paused/);
-  assert.match(spendSource, /archiveCancelledPayment/);
+  assert.match(spendSource, /cancelPersistedPaymentIfSafe/);
   assert.match(spendSource, /standardRecoveryCheckState !== "ready"/);
   assert.match(spendSource, /walletProviderKey: wallet\.walletProviderKey/);
   assert.match(spendSource, /stage: "checking-payment"/);

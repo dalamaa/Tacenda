@@ -278,8 +278,8 @@ export default function HomePage() {
         onLinkSolana={() => linkSolanaToSession(session).then(setSession)}
       />
 
-      <main className="mx-auto w-[calc(100%_-_32px)] py-3 text-[13px] lg:w-[85vw] xl:w-[60vw]">
-        <nav aria-label="Primary navigation" className="mb-3 flex items-center justify-between gap-2">
+      <main className="tacenda-app mx-auto w-[calc(100%_-_32px)] py-2 text-[12px] lg:w-[85vw] xl:w-[60vw]">
+        <nav aria-label="Primary navigation" className="mb-2 flex items-center justify-between gap-2">
           <div className="inline-flex rounded-lg border border-white/[0.08] bg-[#111318] p-0.5">
             <button
               type="button"

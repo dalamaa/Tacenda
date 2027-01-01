@@ -98,6 +98,7 @@ function validateCctpMessage(
   const sourceDomain = uint32(message, 4);
   const supportedSourceDomains = new Set([
     CCTP_STELLAR_DOMAIN,
+    CCTP_EVM_TESTNET_ROUTES["eth-sepolia"].domain,
     CCTP_EVM_TESTNET_ROUTES.base.domain,
     CCTP_EVM_TESTNET_ROUTES.arbitrum.domain,
   ]);
@@ -123,9 +124,11 @@ function validateCctpMessage(
 }
 
 function routeRpcUrl(chain: DestinationChain, fallback: string): string {
-  const configured = chain === "base"
-    ? process.env.CCTP_BASE_SEPOLIA_RPC_URL
-    : process.env.CCTP_ARBITRUM_SEPOLIA_RPC_URL;
+  const configured = chain === "eth-sepolia"
+    ? process.env.CCTP_ETHEREUM_SEPOLIA_RPC_URL
+    : chain === "base"
+      ? process.env.CCTP_BASE_SEPOLIA_RPC_URL
+      : process.env.CCTP_ARBITRUM_SEPOLIA_RPC_URL;
   return configured || fallback;
 }
 
@@ -144,7 +147,7 @@ export async function POST(request: Request) {
       attestation?: unknown;
     };
     const destinationChain = body.destinationChain;
-    if (destinationChain !== "base" && destinationChain !== "arbitrum") {
+    if (destinationChain !== "eth-sepolia" && destinationChain !== "base" && destinationChain !== "arbitrum") {
       return fail("The destination chain is not an enabled CCTP Testnet route.");
     }
     const route = CCTP_EVM_TESTNET_ROUTES[destinationChain];

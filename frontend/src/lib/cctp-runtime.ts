@@ -642,7 +642,24 @@ async function assertReviewedEvmContext(
     chainId = null;
   }
   if (chainId !== route.chainId) {
-    throw new Error("The EVM network changed after review; recalculate and explicitly review the payment again; no approval or burn was submitted.");
+    // A multi-source payment may leave the injected wallet on the last source
+    // chain reviewed. Switching to the next reviewed source is expected and
+    // safe only after provider identity and account have been revalidated.
+    // A rejected switch or a different post-switch chain remains fail-closed.
+    try {
+      await switchEvmChain(provider, route.chainId);
+    } catch (error) {
+      throw new Error(`The wallet could not switch to ${route.label} after review. Recalculate and review the same payment again; no approval or burn was submitted. ${error instanceof Error ? error.message : "The wallet rejected the expected network switch."}`);
+    }
+    const switchedChainIdResult = await provider.request({ method: "eth_chainId" });
+    try {
+      chainId = Number(BigInt(String(switchedChainIdResult)));
+    } catch {
+      chainId = null;
+    }
+  }
+  if (chainId !== route.chainId) {
+    throw new Error(`The wallet is not on ${route.label} after the expected network switch. Recalculate and review the same payment again; no approval or burn was submitted.`);
   }
 }
 
@@ -1168,17 +1185,7 @@ export async function validateReviewedEvmSource(params: {
   }
 
   const from = await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress);
-  const providerChainIdBeforeQuote = await provider.request({ method: "eth_chainId" });
-  const chainIdBeforeQuoteHex = typeof providerChainIdBeforeQuote === "string" ? providerChainIdBeforeQuote : String(providerChainIdBeforeQuote);
-  let chainIdBeforeQuote: number | null = null;
-  try {
-    chainIdBeforeQuote = Number(BigInt(chainIdBeforeQuoteHex));
-  } catch {
-    chainIdBeforeQuote = null;
-  }
-  if (chainIdBeforeQuote !== params.reviewedSource.chainId) {
-    throw new Error("The EVM network changed after review; recalculate and explicitly review the payment again; no approval or burn was submitted.");
-  }
+  await assertReviewedEvmContext(provider, params.reviewedSource, route);
 
   const targetUnits6 = parseDecimalUnits(params.amountUsdc, 6);
   const quote = await quoteInboundFee(route.domain, CCTP_STELLAR_DOMAIN);
@@ -2539,18 +2546,8 @@ export async function executeEvmToConfidentialVault(params: {
     const from = params.reviewedSource
       ? await requestReviewedEvmAccount(provider, params.reviewedSource.payerAddress)
       : await requestEvmAccount(provider);
-    if (!params.reviewedSource) await switchEvmChain(provider, route.chainId);
-    const providerChainIdBeforeQuote = await provider.request({ method: "eth_chainId" });
-    const chainIdBeforeQuoteHex = typeof providerChainIdBeforeQuote === "string" ? providerChainIdBeforeQuote : String(providerChainIdBeforeQuote);
-    let chainIdBeforeQuote: number | null = null;
-    try {
-      chainIdBeforeQuote = Number(BigInt(chainIdBeforeQuoteHex));
-    } catch {
-      chainIdBeforeQuote = null;
-    }
-    if (params.reviewedSource && chainIdBeforeQuote !== params.reviewedSource.chainId) {
-      throw new Error("The EVM network changed after review; recalculate and explicitly review the payment again; no approval or burn was submitted.");
-    }
+    if (params.reviewedSource) await assertReviewedEvmContext(provider, params.reviewedSource, route);
+    else await switchEvmChain(provider, route.chainId);
     const targetUnits6 = parseDecimalUnits(params.amountUsdc, 6);
     const quote = await quoteInboundFee(route.domain, CCTP_STELLAR_DOMAIN);
     inboundFinality = quote.finalityThreshold;
@@ -3019,6 +3016,7 @@ export async function executeEvmToSpp(params: {
   sourceStellarAddress: string;
   sppRuntime: SppRuntime;
   walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
   resumeSourceTxHash?: string;
   resumeStellarMintTxHash?: string;
   onStep?: (step: string) => void;
@@ -3045,6 +3043,7 @@ export async function executeEvmToSpp(params: {
     reviewedSource: params.reviewedSource,
     stellarRecipient: params.sourceStellarAddress,
     walletProvider: params.walletProvider,
+    walletProviderKey: params.walletProviderKey,
     resumeSourceTxHash: params.resumeSourceTxHash,
     resumeStellarMintTxHash: params.resumeStellarMintTxHash,
     onStep: params.onStep,

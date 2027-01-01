@@ -79,13 +79,20 @@ export function SppVaultUnlockForm({
       }
 
       const binding = freshPayoutIdentityBinding();
-      const currentFreshBinding = binding && binding.status !== "completed" ? binding : null;
+      const currentFreshBinding = binding && (binding.status === "prepared" || binding.status === "active") ? binding : null;
+      // This form is reached from a new Pay draft. A completed signer can
+      // reopen the existing Vault, after which the preparation step creates
+      // and binds a new fresh signer before funding. Active/prepared bindings
+      // remain exact-payment recovery bindings and are never replaced.
+      const historicalBinding = binding && (binding.status === "completed" || binding.status === "retired") ? binding : null;
       const payoutIdentity = currentFreshBinding
         ? await unlockFreshPayoutIdentity(passphrase, currentFreshBinding)
         : hasPayoutIdentity()
           ? await unlockPayoutIdentity(passphrase)
+          : historicalBinding
+            ? await unlockFreshPayoutIdentity(passphrase, historicalBinding)
           : (() => {
-              throw new Error("No saved SPP payout identity is available; no replacement was created.");
+              throw new Error("No saved SPP payout identity is available to open the existing Vault; no replacement was created.");
             })();
       if (payoutIdentity.address === fundingIdentity.address) {
         throw new Error("The saved SPP funding and payout identities must remain independent.");

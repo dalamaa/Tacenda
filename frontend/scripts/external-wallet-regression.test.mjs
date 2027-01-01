@@ -34,7 +34,8 @@ test("external-wallet setup uses the official passkey path without administrator
   assert.match(panel, /permissionless|without per-account administrator admission/i);
   assert.match(panel, /registration still requires the connected passkey authorization/);
   assert.match(spend, /Prepare private payment/);
-  assert.match(spend, /onOpenVault/);
+  assert.match(spend, /SppVaultUnlockForm/);
+  assert.match(spend, /onVaultAccessChange/);
   assert.match(wallet, /createPasskeySmartAccount/);
   assert.doesNotMatch(wallet, /Passkey Smart Accounts are not implemented/i);
 });

@@ -94,10 +94,13 @@ test("actual pinned SPP worker creates, closes and reopens the SDK default datab
     assert.equal(output?.databaseId, "spp.encrypted.db");
     assert.deepEqual(output?.results?.[0]?.purposes, ["create", "open"]);
     assert.equal(output?.results?.[0]?.result, "passed");
-    assert.deepEqual(output?.results?.[1]?.purposes, ["open"]);
-    assert.equal(output?.results?.[1]?.result, "passed");
-    assert.equal(output?.results?.[2]?.result, "failed");
+    assert.deepEqual(output?.results?.[1]?.purposes, ["create"]);
+    assert.equal(output?.results?.[1]?.result, "failed");
+    assert.match(output?.results?.[1]?.error || "", /database create\/open purpose does not match existing file/);
+    assert.deepEqual(output?.results?.[2]?.purposes, ["open"]);
+    assert.equal(output?.results?.[2]?.result, "passed");
     assert.equal(output?.results?.[3]?.result, "failed");
+    assert.equal(output?.results?.[4]?.result, "failed");
   } finally {
     socket?.close();
     if (!child.killed) child.kill("SIGTERM");

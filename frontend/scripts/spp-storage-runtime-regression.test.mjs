@@ -83,6 +83,10 @@ test("the pinned JS SDK maps the app flag to the exact database purpose and file
   assert.match(spp, /actualPurpose: purpose/);
   assert.match(spp, /purposeMatches: purpose === expectedPurpose/);
   assert.match(spp, /event: "open-failure"/);
+  assert.match(spp, /isSppPurposeMismatchError/);
+  assert.match(spp, /existing-database-rejected-by-fresh-open/);
+  assert.match(spp, /existing-database-unavailable-for-reopen/);
+  assert.match(spp, /Approved identity reconstruction requires a clean profile/);
 });
 
 test("normal unlock has one existing-file opener while setup and Path A retain separate create paths", () => {

@@ -263,7 +263,7 @@ export function GasStationPanel({
       onDone={() => setConfirmationReceipt(null)}
     />}
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/70 p-4 pt-[12vh] backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="gas-station-title">
-      <div className="max-h-[calc(100dvh-48px)] w-full max-w-[720px] overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#111318] p-3 shadow-2xl">
+      <div className="max-h-[calc(100dvh-24px)] w-full max-w-[720px] overflow-y-auto rounded-2xl border border-white/[0.1] bg-[#111318] p-2.5 shadow-2xl lg:max-h-[calc(100dvh-32px)]">
         <div className="flex items-start justify-between gap-4">
           <div className="flex items-start gap-3">
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-amber-400/30 bg-amber-400/10 text-amber-300">
@@ -278,8 +278,8 @@ export function GasStationPanel({
         </div>
 
         <div className="mt-3 grid grid-cols-2 rounded-lg border border-white/[0.08] bg-[#090A0D] p-1" role="tablist" aria-label="Gas Station funding method">
-          <button type="button" role="tab" aria-selected={fundingMode === "stellar"} onClick={() => setFundingMode("stellar")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition ${fundingMode === "stellar" ? "bg-white/[0.1] text-white" : "text-slate-500 hover:text-slate-300"}`}>Fund with XLM</button>
-          <button type="button" role="tab" aria-selected={fundingMode === "usdc"} onClick={() => setFundingMode("usdc")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition ${fundingMode === "usdc" ? "bg-sky-400/15 text-sky-100" : "text-slate-500 hover:text-slate-300"}`}>Fund with USDC · no ETH</button>
+          <button type="button" role="tab" aria-selected={fundingMode === "stellar"} onClick={() => setFundingMode("stellar")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition lg:min-h-[32px] ${fundingMode === "stellar" ? "bg-white/[0.1] text-white" : "text-slate-500 hover:text-slate-300"}`}>Fund with XLM</button>
+          <button type="button" role="tab" aria-selected={fundingMode === "usdc"} onClick={() => setFundingMode("usdc")} className={`min-h-[36px] rounded-md px-3 text-[11px] font-semibold transition lg:min-h-[32px] ${fundingMode === "usdc" ? "bg-sky-400/15 text-sky-100" : "text-slate-500 hover:text-slate-300"}`}>Fund with USDC · no ETH</button>
         </div>
 
         {fundingMode === "usdc" ? <GaslessUsdcFlow

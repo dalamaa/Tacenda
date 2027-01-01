@@ -24,7 +24,12 @@ test("pins the browser Gas Station to the verified Testnet route and revised val
   assert.match(gasStation, /destinationReceiver: "0xac83db8225735b98fbaaefe8a4d69c66cab55bbe"/);
   assert.match(gasStation, /quote_gas_drop/);
   assert.match(gasStation, /send_gas_drop/);
-  assert.match(gasStation, /new Address\(sourceAccount\)/);
+  // The current SDK 14 boundary constructs the source account as an explicit
+  // ScAddress from validated G-address bytes. Keep the assertion semantic:
+  // the reviewed customer source must be bound as an account argument, not
+  // merely mentioned in a display-only path.
+  assert.match(gasStation, /scvAddress\(xdr\.ScAddress\.scAddressTypeAccount/);
+  assert.match(gasStation, /decodeStellarGAddress\(sourceAccount\)/);
   assert.doesNotMatch(gasStation, /nativeDrop|lzNativeDrop/);
   assert.match(gasStation, /Mainnet gas-station execution is forbidden/);
 });

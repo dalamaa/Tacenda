@@ -125,6 +125,48 @@ async function openExistingOverride(directory: string): Promise<Probe> {
   }
 }
 
+async function createExistingDefault(): Promise<Probe> {
+  const purposes: string[] = [];
+  const keyProvider = async (databaseId: string, purpose: string): Promise<Uint8Array> => {
+    if (databaseId !== DATABASE_ID) throw new Error(`unexpected database id: ${databaseId}`);
+    purposes.push(purpose);
+    return new Uint8Array(TEST_KEY);
+  };
+  let storage: Awaited<ReturnType<typeof Storage.open>> | null = null;
+  try {
+    storage = await Storage.open({ workerUrl: WORKER_URL, keyProvider, createNew: true });
+    await storage.close();
+    storage = null;
+    return { directory: null, before: { directory: true, database: true }, afterCreate: { directory: true, database: true }, afterClose: { directory: true, database: true }, afterReopen: { directory: true, database: true }, purposes, result: "passed" };
+  } catch (error) {
+    if (storage) {
+      try { await storage.close(); } catch { /* disposable harness cleanup */ }
+    }
+    return { directory: null, before: { directory: true, database: true }, afterCreate: { directory: true, database: true }, afterClose: { directory: true, database: true }, afterReopen: { directory: true, database: true }, purposes, result: "failed", error: error instanceof Error ? error.message : String(error), workerLogHints: await workerLogHints() };
+  }
+}
+
+async function openExistingDefault(): Promise<Probe> {
+  const purposes: string[] = [];
+  const keyProvider = async (databaseId: string, purpose: string): Promise<Uint8Array> => {
+    if (databaseId !== DATABASE_ID) throw new Error(`unexpected database id: ${databaseId}`);
+    purposes.push(purpose);
+    return new Uint8Array(TEST_KEY);
+  };
+  let storage: Awaited<ReturnType<typeof Storage.open>> | null = null;
+  try {
+    storage = await Storage.open({ workerUrl: WORKER_URL, keyProvider, createNew: false });
+    await storage.close();
+    storage = null;
+    return { directory: null, before: { directory: true, database: true }, afterCreate: { directory: true, database: true }, afterClose: { directory: true, database: true }, afterReopen: { directory: true, database: true }, purposes, result: "passed" };
+  } catch (error) {
+    if (storage) {
+      try { await storage.close(); } catch { /* disposable harness cleanup */ }
+    }
+    return { directory: null, before: { directory: true, database: true }, afterCreate: { directory: true, database: true }, afterClose: { directory: true, database: true }, afterReopen: { directory: true, database: true }, purposes, result: "failed", error: error instanceof Error ? error.message : String(error), workerLogHints: await workerLogHints() };
+  }
+}
+
 export default function SppStorageHarnessPage() {
   const [output, setOutput] = useState<unknown>({ status: "running" });
   const started = useRef(false);
@@ -140,11 +182,23 @@ export default function SppStorageHarnessPage() {
       const runId = `tacenda-spp-harness-${Date.now()}`;
       await initSpp();
       configureTelemetry({ level: "debug", sink: "ringBuffer", ringBufferBytes: 256 * 1024, revealSensitive: false });
+      if (new URLSearchParams(window.location.search).get("test") === "reopen") {
+        const result = await openExistingDefault();
+        setOutput({
+          status: result.result === "passed" ? "completed" : "failed",
+          workerUrl: WORKER_URL,
+          databaseId: DATABASE_ID,
+          results: [result],
+        });
+        return;
+      }
       const defaultResult = await exercise(null);
+      const createExistingResult = await createExistingDefault();
       const sameDirectoryOverride = await openExistingOverride(".opfs-sahpool-encrypted");
       const overrideResult = await openExistingOverride(`.${runId}-empty-override`);
       const results = [
         defaultResult,
+        createExistingResult,
         sameDirectoryOverride,
         overrideResult,
         await exercise(`.${runId}-explicit`),

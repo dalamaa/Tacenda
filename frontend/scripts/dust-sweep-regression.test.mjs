@@ -140,11 +140,33 @@ test("insufficient eligible balances fail closed instead of increasing a source 
   assert.deepEqual(result, []);
 });
 
+test("gas-ineligible sources are removed before adaptive allocation", () => {
+  const eligible = dustSweep.filterGasEligibleSources(
+    [base(2_000_000n), arbitrum(8_000_000n)],
+    {
+      base: { status: "unknown", reason: "Base L1 fee read unavailable" },
+      arbitrum: { status: "ready" },
+    },
+  );
+  assert.deepEqual(eligible.map((source) => source.id), ["arbitrum-usdc"]);
+  const result = dustSweep.buildAdaptiveDustSweepPlan({
+    sources: eligible,
+    requiredUnits: 1_000_000n,
+    sourceFeesBps: { arbitrum: 1.3 },
+    priority: "smallest",
+    utilizationPercent: 100,
+    adaptiveIncrease: false,
+  });
+  assert.deepEqual(result.plan.map((row) => row.id), ["arbitrum-usdc"]);
+  assert.equal(result.plan[0].netAmountUnits6, 1_000_000n);
+});
+
 test("source plan retains integer-unit and no-silent-mutation safeguards", () => {
   assert.match(dustSweepSource, /balanceUnits6\?: bigint/);
   assert.match(dustSweepSource, /utilizationCapUnits6/);
   assert.match(dustSweepSource, /feeUnitsForBps\(take, sourceBps\)/);
   assert.match(dustSweepSource, /adaptiveIncrease/);
+  assert.match(dustSweepSource, /filterGasEligibleSources/);
   assert.match(runtimeSource, /approvedGrossAmountUsdc/);
   assert.match(runtimeSource, /approvedMaximumGrossAmountUsdc/);
   assert.match(runtimeSource, /approvedBalanceUnits6/);

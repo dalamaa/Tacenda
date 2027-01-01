@@ -1,8 +1,6 @@
 import {
   Account,
-  Address,
   Contract,
-  StrKey,
   Transaction,
   TransactionBuilder,
   nativeToScVal,
@@ -190,9 +188,35 @@ function assertTestnetRoute(route: GasStationExecutionRoute): void {
 }
 
 function assertStellarPublicAddress(address: string): void {
-  if (!/^G[A-Z2-7]{55}$/.test(address) || !StrKey.isValidEd25519PublicKey(address)) {
-    throw new Error("Gas Station requires a valid customer-controlled Stellar G-address.");
+  decodeStellarGAddress(address);
+}
+
+function decodeStellarGAddress(address: string): Uint8Array {
+  if (!/^G[A-Z2-7]{55}$/.test(address)) throw new Error("Gas Station requires a valid customer-controlled Stellar G-address.");
+  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  const decoded: number[] = [];
+  let buffer = 0;
+  let bits = 0;
+  for (const character of address) {
+    const value = alphabet.indexOf(character);
+    if (value < 0) throw new Error("Gas Station requires a valid customer-controlled Stellar G-address.");
+    buffer = (buffer << 5) | value;
+    bits += 5;
+    if (bits >= 8) {
+      bits -= 8;
+      decoded.push((buffer >> bits) & 0xff);
+      buffer &= bits === 0 ? 0 : (1 << bits) - 1;
+    }
   }
+  if (decoded.length !== 35 || decoded[0] !== 0x30) throw new Error("Gas Station requires a valid customer-controlled Stellar G-address.");
+  const payload = decoded.slice(0, 33);
+  let crc = 0;
+  for (const byte of payload) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit += 1) crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) & 0xffff : (crc << 1) & 0xffff;
+  }
+  if (decoded[33] !== (crc & 0xff) || decoded[34] !== ((crc >> 8) & 0xff)) throw new Error("Gas Station requires a valid customer-controlled Stellar G-address.");
+  return new Uint8Array(decoded.slice(1, 33));
 }
 
 function assertRecipient(address: string, route: GasStationExecutionRoute): string {
@@ -281,7 +305,7 @@ function buildSendOperation(route: GasStationExecutionRoute, sourceAccount: stri
   const message = buildMessage(recipient, amountWei);
   return new Contract(route.sourceOApp).call(
     "send_gas_drop",
-    new Address(sourceAccount).toScVal(),
+    xdr.ScVal.scvAddress(xdr.ScAddress.scAddressTypeAccount(xdr.PublicKey.publicKeyTypeEd25519(decodeStellarGAddress(sourceAccount) as unknown as Buffer))),
     nativeToScVal(route.destinationEid, { type: "u32" }),
     nativeToScVal(bytesFromHex(message.payloadHex), { type: "bytes" }),
     nativeToScVal(bytesFromHex(message.optionsHex), { type: "bytes" }),

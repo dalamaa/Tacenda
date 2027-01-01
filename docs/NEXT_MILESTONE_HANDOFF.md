@@ -97,6 +97,26 @@ Next session priorities, in order:
    wallet-backed browser evidence.
 6. Submit.
 
+## Current milestone — production-style private receiving integration
+
+The primary Receive surface is now request-first and locally wired to the
+verified CCTP → Stellar forwarder → delegated SPP receiving runtime. It accepts
+an amount, optional reference and Base/Arbitrum/Ethereum Sepolia sender network;
+requires the existing SPP Vault; creates a fresh request-bound receiving G;
+keeps the protected primary note owner separate; binds the payer account,
+network and native Circle USDC contract read-only; and exposes wallet
+authorization only through an explicit payer action. Request metadata and
+public receipt hashes persist in `tacenda:receiving:requests:v1` and Activity;
+source-burn recovery is resumable after refresh. No private key, passphrase,
+wallet prompt, transaction, deployment or storage clear occurred.
+
+Status is **PARTIAL** until browser inspection and a customer-authorized live
+receipt are completed manually. Base/Arbitrum receiving have historical
+verified evidence. Ethereum Sepolia is implemented and bounded read-only
+compatible, but live receiving is not claimed. Use only `http://localhost:3001`
+with the existing browser profile; never switch to `127.0.0.1` if that would
+change the storage origin.
+
 > The approved documentation package was committed as `a1061b5f5ead79377d32dc82964b9af4d4f4b364`. The submission tag is created on the following metadata-cleanup commit, which retains that package. The application source checkpoint being packaged is `2a7727bc46e60218a0812f6f73bc924e9c41406f`.
 
 ## Custom OApp deployment result — 2026-12-29

@@ -1,5 +1,43 @@
 # Tacenda handoff
 
+## Payment #2 read-only reconciliation — 2026-12-31
+
+The requested reconciliation is complete. Payment #2
+(`1798760188181`, payout G ending `…ZH4J`) has no matching source-chain
+approval or CCTP burn on Base Sepolia or Arbitrum Sepolia, no pending funding
+wallet transaction, no Circle message, no Stellar USDC arrival/SPP withdrawal
+and no destination merchant balance. Stellar shows only payout account and
+USDC-trustline setup. The external evidence classifies the orphan as safe to
+cancel from a financial-submission perspective; exact evidence is in
+[`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md).
+
+The remaining blocker is the local lifecycle: the authoritative active-payment
+record was deleted, so the current app correctly shows
+`active-payout-without-active-payment` and refuses to fabricate or cancel it.
+No storage, identity or payment mutation was performed. A narrow retirement
+operation that preserves the encrypted payout record and durably records the
+no-submission reconciliation is the minimum action needed before clearing the
+orphan draft. The real browser rendered this recovery state; no wallet
+authorization was reached.
+
+## Final reliability verification — 2026-12-31
+
+The final local reliability pass is green: `node --test scripts/*.test.mjs`
+passed **158/158** with one local Next.js server. This includes the read-only
+Gas Station envelope regression reaching `broadcast:false` and the disposable
+SPP worker/storage browser regression. TypeScript compilation, the production
+build and `git diff --check` also passed; the build has only the existing
+Freighter deprecation warning.
+
+Only test-harness boundaries were updated in this pass to match current source
+interfaces. No wallet signature, transaction broadcast, deployment, browser
+storage mutation or Payment #2 reconstruction occurred. Current customer Pay
+and Receive journeys and rendered 100%/75% viewport inspection remain
+unverified here. Payment #2 now has read-only no-funding evidence; local
+cancellation remains unavailable until a supported retirement operation exists.
+The dirty worktree remains preserved; review and stage only intended
+publication files.
+
 ## Payment #2 profile and desktop recovery audit — 2026-12-31
 
 The exact browser-state discrepancy is now identified. The customer independently
@@ -233,11 +271,11 @@ mutation was performed during this audit. The next submission action is
 documentation/evidence packaging; do not add a mobile app, wallet adapter or
 storage migration without fresh approval.
 
-The final deterministic frontend bundle is green: **21 scripts / 117
-assertions**. The live Gas Station pre-signing envelope and SPP browser-storage
-reopen checks required their documented network/local-bind environments and
-passed without broadcasting or mutating wallet state. Production build,
-TypeScript and diff checks also pass.
+The final deterministic frontend bundle is green: **158/158 tests** across the
+current regression scripts. The live Gas Station pre-signing envelope and SPP
+browser-storage reopen checks required their documented network/local-bind
+environments and passed without broadcasting or mutating wallet state.
+Production build, TypeScript and diff checks also pass.
 
 ## Consolidated final acceptance plan — transaction authorization pending
 
@@ -251,13 +289,13 @@ three-run quotas.
 
 | Major capability | Existing qualifying executions | Target | Remaining | Evidence boundary |
 | --- | ---: | ---: | ---: | --- |
-| Pay Privately | 3 | 3 | 0 | P1 single-source, P2 fragmented and the `.490000` private-only spend are three independently completed private settlements. P2 is excluded from the corrected-cap category, not from the completed Pay journey count. Evidence is linked in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md). |
+| Pay Privately | 4 | 3 | 0 | P1 single-source, P2 fragmented, the `.490000` private-only spend and corrected Fragmented Private #1 are four independently completed private settlements. P2 is excluded from the corrected-cap category, not from the completed Pay journey count. Evidence is linked in [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md). |
 | Receive Privately | 0 | 3 | 3 | Client A/Base and Client B/Arbitrum are independently reconciled deposit graphs, not complete checkout-to-Vault executions. |
-| Fragmented payments with verified spending limits | 0 | 3 | 3 | P2 exceeded its exact Base five-percent ceiling by two raw units. Three new runs must show the reviewed per-source cap and exact submitted debit. |
+| Fragmented payments with verified spending limits | 1 | 3 | 2 | Corrected Fragmented Private #1 matched reviewed source debits exactly. P2 exceeded its exact Base five-percent ceiling by two raw units and remains excluded. Two new runs must show the reviewed per-source cap and exact submitted debit. |
 | USDC-funded gas refill followed by payment | 1 | 3 | 2 if practical | [`d5129b5`](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) is one accepted limited custodial Testnet workflow. It is not a claim that all payment gas is removed. |
 | XLM-funded gas refill followed by payment | 2 | 3 | 1 if practical | Arbitrum customer refill + Standard payment (`c68dc09`) and BNB customer refill + native transfer (`0c156a6`) are complete customer workflows. BNB is a native-gas route, not BNB USDC Pay/Receive. |
 | Portable Vault recovery and recovered spending | Accepted | N/A | 0 | Accepted at `839ea8e` and tag `portable-vault-withdrawal-accepted-2026-12-31`; no three-run quota applies. |
-| Ethereum Sepolia live coverage | 0 | 1 | 1 | Ethereum is a route-coverage gate, not a three-payment sub-quota. The configured CCTP route is executable in source and public-contract preflight, but no Ethereum customer execution is yet recorded. |
+| Ethereum Sepolia live coverage | 1 | 1 | 0 | Corrected Fragmented Private #1 includes one reconciled Ethereum Sepolia customer execution. Ethereum is a route-coverage gate, not a three-payment sub-quota. |
 
 ### Reconciled Gas Station evidence
 

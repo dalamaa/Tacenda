@@ -21,7 +21,7 @@ Detailed supporting records:
 | Item | Verified value | Evidence / consequence |
 | --- | --- | --- |
 | Current branch | `checkpoint/bnb-customer-acceptance-2026-12-30` | Read from the local repository. No remote update or deployment was performed in this acceptance phase. |
-| Current commit | `3b482b4` plus the pending local acceptance-document edits | The mobile/claims checkpoint is committed locally; the corrected acceptance matrix and preflight plan are the next local documentation commit. |
+| Current commit | `a1ad85c` plus pending local worktree changes | `a1ad85c` is the local HEAD for this audit. The working tree remains dirty; no remote update, commit or push was performed by this pass. |
 | GitHub `main` | Not used as current acceptance evidence | Remote state is not a substitute for this local checkpoint and was not changed. |
 | Remote feature branch | Not evaluated as current release evidence | No push was performed. |
 | Vercel deployment | Historical public availability only | Public HTTP availability does not prove the current local acceptance matrix, wallet session, browser storage or live transaction execution. |
@@ -69,13 +69,13 @@ private-only payments are variants of Pay Privately.
 
 | Major capability | Verified | Target | Remaining | Interpretation |
 | --- | ---: | ---: | ---: | --- |
-| Pay Privately | 3 | 3 | 0 | P1, P2 and private-only completed private settlements. P2 is not a corrected-cap pass. |
+| Pay Privately | 4 | 3 | 0 | P1, P2, private-only and corrected Fragmented Private #1 completed private settlements. P2 is not a corrected-cap pass. |
 | Receive Privately | 0 | 3 | 3 | Client A/B are deposit graphs, not complete checkout-to-Vault journeys. |
-| Fragmented payments with verified limits | 0 | 3 | 3 | New journeys must reconcile actual debits to the reviewed integer caps. |
+| Fragmented payments with verified limits | 1 | 3 | 2 | Corrected Fragmented Private #1 matched the reviewed integer caps exactly; P2 remains excluded after its two-raw-unit cap overrun. |
 | USDC-funded gas refill + payment | 1 | 3 | 2 if practical | `d5129b5`; limited custodial Testnet scope. |
 | XLM-funded gas refill + payment | 2 | 3 | 1 if practical | `c68dc09` Arbitrum + Standard payment and `0c156a6` BNB + native transfer. |
 | Portable Vault recovery and recovered spending | Accepted | N/A | 0 | Accepted at `839ea8e`; no three-run quota. |
-| Ethereum Sepolia live coverage | 0 | 1 | 1 | One live Ethereum workflow is required, not three Ethereum private payments. |
+| Ethereum Sepolia live coverage | 1 | 1 | 0 | Corrected Fragmented Private #1 includes one reconciled Ethereum Sepolia burn and attested Stellar arrival; this is route coverage, not three Ethereum private payments. |
 
 Gas Station contract proofs `3ccffed` and `375d799` are not counted as
 customer workflows. The current release keeps BNB native Gas Station
@@ -84,7 +84,7 @@ executable while BNB stablecoin Pay/Receive remains unsupported.
 | Capability | Classification | What the evidence actually supports |
 | --- | --- | --- |
 | Public deployed surface | LIVE VERIFIED | Current alias and `/receive-test` are HTTP reachable and the deployment status is successful. Rendered browser flow remains unverified on the public origin. |
-| Pay Privately / cross-chain private settlement | LIVE VERIFIED for three historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, P2 and private-only have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
+| Pay Privately / cross-chain private settlement | LIVE VERIFIED for four historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, P2, private-only and corrected Fragmented Private #1 have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
 | Standard fragmented payment | LIVE VERIFIED for one historical execution; IMPLEMENTED BUT LIVE UNVERIFIED for current interaction | The exact merchant transfer and CCTP mint are reconciled. It is a separate public route. |
 | Receive Privately | LIVE VERIFIED as two historical deposit graphs; INCOMPLETE as the major customer capability | Client A and B each have successful CCTP arrival and SPP deposit records, but neither is counted as a complete checkout-to-Vault execution. Three independent complete journeys remain. |
 | Adaptive allocation | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | The planner is implemented and targeted tests cover it. Adaptive live execution was not used or verified. |
@@ -162,7 +162,7 @@ Until this gate is completed, label receiving and private spending as separate v
 - [x] Correct P2 source-network and recipient-wallet attribution.
 - [x] Reconcile Client A and Client B receiving deposits with the `.4998040` Vault snapshot, explicitly marking note lineage as unproven.
 - [x] Separate Stellar Private Payments from Confidential Tokens in the evidence and attribution records.
-- [x] Record the historical strict-cap failure and the automated correction without calling the corrected route live verified.
+- [x] Record the historical strict-cap failure and reconcile one corrected-cap live execution; two corrected-cap runs remain.
 - [x] Complete gas-awareness audit and disclose the partial preflight boundary.
 - [ ] Capture the required human screenshots and demo recording from the preserved browser profile.
 - [ ] Complete the customer acceptance gate, if time and explicit Testnet authorization allow it.

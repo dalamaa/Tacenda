@@ -19,7 +19,7 @@ Tacenda presents three current customer actions:
 - **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, share an unsigned public `/receive-checkout` link with a payer, verify the payer’s source burn and complete the delegated SPP deposit. The current evidence covers two independent deposit graphs; end-to-end checkout acceptance remains an open final gate. `/receive-test` remains a controlled evidence harness.
 - **Vault:** inspect, withdraw and spend existing private holdings from browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. A separate Brave reconstruction verified the protected identity, `0.0097040 USDC` balance and `10` synchronized notes from the encrypted backup; the original Chrome profile remains preserved, with aggregate, expanded-note, preflight and withdrawal screenshots linked in the [screenshot manifest](docs/screenshots/README.md).
 
-The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live evidence currently covers Base and Arbitrum; Ethereum Sepolia is implemented locally but remains live-unverified. A separate native Gas Station route is executable on Arbitrum Sepolia and BNB Chain Testnet; BNB stablecoin Pay/Receive is not enabled. The separate Standard route is intentionally public and does not use SPP or the Vault.
+The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live historical evidence covers Ethereum, Base and Arbitrum; Ethereum Sepolia has one live customer execution through the reconciled Fragmented Private #1 run, which is route coverage rather than a three-payment quota. A separate native Gas Station route is executable on Arbitrum Sepolia and BNB Chain Testnet; BNB stablecoin Pay/Receive is not enabled. The separate Standard route is intentionally public and does not use SPP or the Vault.
 
 ## Why Stellar?
 
@@ -137,9 +137,10 @@ The official rubric categories are Working product, Innovation, Market fit and C
 
 ## Frozen checkpoint
 
-- Mobile/claims checkpoint: `3b482b4`
+- Local application checkpoint: `a1ad85c` plus the reviewed pending worktree changes
+- Final local verification: 158/158 regression tests, TypeScript, production build and diff check passed; no wallet signature or broadcast
 - Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
 - Public deployment: [Vercel deployment](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ)
 - Network and budget: Stellar Testnet and approved EVM Testnets; $0 budget
 
-The detailed engineering history remains in [`STATUS.md`](STATUS.md), [`HANDOFF.md`](HANDOFF.md), [`TESTING.md`](TESTING.md) and the linked submission evidence documents. No mainnet activity, new contract, new dependency, new network or new financial transaction is part of this checkpoint.
+The detailed engineering history remains in [`STATUS.md`](STATUS.md), [`HANDOFF.md`](HANDOFF.md), [`TESTING.md`](TESTING.md) and the linked submission evidence documents. The orphaned Payment #2 has a read-only no-funding reconciliation and is safe to cancel financially, but local retirement was not executed because its authoritative active record is missing; see [`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md). No mainnet activity, new contract, new dependency, new network or new financial transaction is part of this checkpoint.

@@ -1,7 +1,9 @@
 **/node_modules/
 **/.next/
 **/target/
+**/tsconfig.tsbuildinfo
 .env
 .env*.local
 !.env.example
+.tacenda-gasless-state/
 .DS_Store

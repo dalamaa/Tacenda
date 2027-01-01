@@ -136,7 +136,9 @@ async function saveManagedIdentity(
   }
 }
 
-function readFreshPayoutMeta(): { version: 1; storageKey: string; address: string; status: "prepared" | "active" | "completed" } | null {
+type FreshPayoutIdentityStatus = "prepared" | "active" | "completed" | "retired";
+
+function readFreshPayoutMeta(): { version: 1; storageKey: string; address: string; status: FreshPayoutIdentityStatus } | null {
   if (typeof localStorage === "undefined") return null;
   const raw = localStorage.getItem(FRESH_PAYOUT_IDENTITY_META_KEY);
   if (!raw) return null;
@@ -147,15 +149,15 @@ function readFreshPayoutMeta(): { version: 1; storageKey: string; address: strin
       typeof value.storageKey !== "string" ||
       !value.storageKey.startsWith(FRESH_PAYOUT_IDENTITY_PREFIX) ||
       typeof value.address !== "string" ||
-      !["prepared", "active", "completed"].includes(String(value.status))
+      !["prepared", "active", "completed", "retired"].includes(String(value.status))
     ) return null;
-    return value as { version: 1; storageKey: string; address: string; status: "prepared" | "active" | "completed" };
+    return value as { version: 1; storageKey: string; address: string; status: FreshPayoutIdentityStatus };
   } catch {
     return null;
   }
 }
 
-function writeFreshPayoutMeta(meta: { version: 1; storageKey: string; address: string; status: "prepared" | "active" | "completed" }): void {
+function writeFreshPayoutMeta(meta: { version: 1; storageKey: string; address: string; status: FreshPayoutIdentityStatus }): void {
   assertBrowser();
   localStorage.setItem(FRESH_PAYOUT_IDENTITY_META_KEY, JSON.stringify(meta));
 }
@@ -304,7 +306,7 @@ export function hasFreshPayoutIdentity(): boolean {
   return Boolean(meta && typeof localStorage !== "undefined" && localStorage.getItem(meta.storageKey));
 }
 
-export function freshPayoutIdentityBinding(): { storageKey: string; address: string; status: "prepared" | "active" | "completed" } | null {
+export function freshPayoutIdentityBinding(): { storageKey: string; address: string; status: FreshPayoutIdentityStatus } | null {
   const meta = readFreshPayoutMeta();
   return meta ? { storageKey: meta.storageKey, address: meta.address, status: meta.status } : null;
 }
@@ -392,6 +394,17 @@ export function markFreshPayoutIdentityCompleted(identity: PayoutIdentity): void
   const meta = readFreshPayoutMeta();
   if (!meta || meta.storageKey !== identity.storageKey || meta.address !== identity.address) return;
   writeFreshPayoutMeta({ ...meta, status: "completed" });
+}
+
+/**
+ * Retire a prepared/active candidate after an explicit pre-funding
+ * cancellation. The encrypted record is preserved, but it can never become
+ * the fresh signer for a later payment.
+ */
+export function retireFreshPayoutIdentity(binding: { storageKey: string; address: string }): void {
+  const meta = readFreshPayoutMeta();
+  if (!meta || meta.storageKey !== binding.storageKey || meta.address !== binding.address) return;
+  writeFreshPayoutMeta({ ...meta, status: "retired" });
 }
 
 export interface SppIdentityBackupVerification {

@@ -40,7 +40,9 @@ test("confidential panel does not call legacy settlement APIs", async () => {
   assert.match(spend, /executeEvmToConfidentialVault/);
   assert.match(spend, /executeConfidentialToEvm/);
   assert.match(spend, /networkMode === "simulator"/);
-  assert.match(receive, /Unavailable in Milestone 1B/);
+  assert.match(receive, /Create payment request/);
+  assert.match(receive, /No automatic wallet authorization/);
+  assert.doesNotMatch(receive, /Invoice preview unavailable|createMuxedInvoice/);
 });
 
 test("registered identities select the derivation that matches on-chain keys", async () => {

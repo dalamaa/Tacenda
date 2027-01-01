@@ -1,7 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
-  webpack(config) {
+  webpack(config, { isServer }) {
+    if (isServer) config.externals.push("@stellar/stellar-sdk");
     // The official SPP browser SDK ships its worker entrypoints as standalone
     // ESM files. Next's client minifier treats those worker files as regular
     // scripts unless they are emitted as assets. The runtime supplies explicit

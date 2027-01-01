@@ -93,7 +93,7 @@ export function VaultHeader({
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
               <ShieldCheck className="h-4 w-4" strokeWidth={1.75} />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-[13px] font-semibold tracking-tight text-white">
                   Tacenda
@@ -102,7 +102,7 @@ export function VaultHeader({
                   Testnet
                 </span>
               </div>
-              <p className="hidden whitespace-nowrap text-[10px] text-slate-500 xl:block">
+              <p className="hidden max-w-[18rem] truncate whitespace-nowrap text-[10px] text-slate-500 xl:block">
                 Pay, receive and spend with Stellar private settlement
               </p>
             </div>
@@ -211,7 +211,7 @@ export function VaultHeader({
                 type="button"
                 onClick={() => setModalOpen(true)}
                 disabled={connectionBusy}
-                className="flex min-h-[36px] items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
+                className="flex min-h-[36px] items-center gap-1.5 whitespace-nowrap rounded-lg bg-sky-500 px-3.5 py-1.5 text-xs font-semibold text-slate-950 transition hover:bg-sky-400"
               >
                 <Wallet className="h-3.5 w-3.5" />
                 {connectionBusy ? "Connecting…" : "Connect Wallet"}

@@ -2,7 +2,55 @@
 
 Checkpoint date: 2026-12-28
 Network: Stellar Testnet only
-Status: **PARTIAL — one complete fragmented SPP cross-chain payment is verified; three-run repeatability remains open**
+Status: **PARTIAL — one corrected-cap fragmented SPP cross-chain payment is verified; two-run repeatability remains open**
+
+## Final local reliability verification — 2026-12-31
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Full deterministic frontend regression bundle | PASS — 158/158 tests | `node --test scripts/*.test.mjs` passed with one local Next.js server, including the read-only Gas Station signing-boundary envelope (`broadcast:false`) and disposable SPP worker/storage browser regression. |
+| TypeScript | PASS | `npx tsc --noEmit --incremental false` completed without errors. |
+| Production build | PASS | `npm run build` completed with the existing `@stellar/freighter-api` deprecation warning only; the dev server was stopped before building. |
+| Working-tree formatting | PASS | `git diff --check` completed without errors. |
+| Financial and browser-state boundary | PRESERVED | No wallet signature, transaction broadcast, deployment, Payment #2 reconstruction, customer Pay/Receive journey or customer-surface viewport inspection occurred in this pass. |
+
+## Final acceptance responsive and mobile audit — 2026-12-31
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Responsive Pay / Receive / Vault / Activity | REAL AND VERIFIED — isolated rendered Chrome | 360px, 390px and 430px viewport checks; no horizontal overflow after the targeted `min-w-0` and header-wrap fixes. See [`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md). |
+| Wallet picker at 360px | REAL AND VERIFIED — isolated rendered Chrome | Picker is reachable and contained; its panel now scrolls within the viewport when needed. |
+| Connected-wallet rows and Gas Station at 360px | REAL AND VERIFIED — isolated Demo Simulator render | Connected signer rows no longer create the 20px overflow found in the first pass; Gas Station overlay fits and scrolls naturally. No transaction was submitted. |
+| Gas Station integration regression | PASS — 12/12 | The only failure was an obsolete source-shape assertion for `new Address(sourceAccount)`; it now checks the current validated account `ScAddress` boundary without weakening route or fee invariants. |
+| Transaction confirmation dialog | IMPLEMENTED BUT UNVERIFIED in a populated mobile render | Source provides bounded height and internal scrolling; no live or simulated receipt was manufactured for this audit. |
+| MetaMask Mobile detection / signing / typed-data authorization | IMPLEMENTED BUT UNVERIFIED on a physical mobile wallet | Source uses EIP-6963/EIP-1193 discovery, account and chain binding, `eth_sendTransaction` and `eth_signTypedData_v4`; no MetaMask Mobile prompt or signature was exercised. |
+| SPP WebAssembly / workers / encrypted storage on mobile | IMPLEMENTED BUT UNVERIFIED on a physical mobile browser | Source and desktop Brave recovery use the pinned SDK, encrypted OPFS and COOP/COEP headers; mobile Safari/Chrome/MetaMask in-app storage portability remains untested. |
+| Mobile Testnet customer acceptance | NOT TESTED | No physical device, mobile wallet connection or mobile financial transaction was available or authorized. |
+| Final deterministic frontend regression bundle | PASS — 158/158 tests | Includes Pay, Receive, wallet connection, SPP storage/recovery, confidential, CCTP, Gas Station, receipt and UI feedback checks. The live envelope test reached the signing boundary with `broadcast:false`; no transaction was submitted. |
+
+## Gas Station application integration — 2026-12-29
+
+| Check | Result | Evidence / boundary |
+| --- | --- | --- |
+| Browser route and deployment pinning | PASS | `frontend/src/lib/gasStation.ts` pins Stellar Testnet → Arbitrum Sepolia, the deployed source OApp/receiver and the revised value-bearing `lzReceive` path; no browser `nativeDrop` path is present. |
+| Customer authorization | PASS | Freighter supplies the public Stellar G-account and signs the freshly re-quoted prepared transaction; the protected SPP note owner is rejected as a funding identity. |
+| State-aware quote | PASS | LayerZero quote, Soroban simulation, `getLedgerEntries` TTL inspection, Horizon reserve and exact/max XLM expenditure are bound into the review fingerprint. |
+| Delivery reconciliation | PASS | Source GUID, receiver event, recipient, amount, consumed GUID and exact native balance delta are checked; missing or discrepant evidence stops without resend. |
+| Browser integration regression | PASS | `npm run test:gas-station`, `6/6`. |
+| Related frontend regressions | PASS | `npm run test:gas-preflight`, `6/6`; `npm run test:pay`, `6/6`; `npx tsc --noEmit`; guarded `npm run build`; `git diff --check`. |
+| Preserved isolated Gas Station evidence | PASS | LayerZero preflight `21/21`; revised receiver `forge test --use solc --offline -vv`, `7/7`. |
+| Live transaction / deployment | NOT RUN | No wallet prompt, financial transaction, contract deployment or redeployment was authorized or performed in this work. |
+| Rendered browser verification | PENDING | No browser session was available; inspect portfolio/refuel, Pay shortfall handoff, Freighter prompt, active tracking, Return to Pay, keyboard focus and 100%/75% zoom manually. |
+
+## LayerZero custom OApp readiness — 2026-12-29
+
+| Check | Result | Evidence |
+| --- | --- | --- |
+| State-aware expenditure boundary | READ-ONLY PASS | `getLedgerEntries` TTL lookup, signed resource/inclusion binding and separate restoration-boundary policy; `npm run test:preflight` `21/21`. |
+| Custom Stellar OApp | COMPILED / DEPLOYMENT BLOCKED | WASM install simulation minimum `4.0283888 XLM`; constructor simulation requires the install to exist on-chain. |
+| Custom EVM OApp | COMPILED / DEPLOYMENT BLOCKED | `eth_estimateGas` `0x11bc8d`; dedicated deployer has `0x0` Arbitrum Sepolia ETH. |
+| Custom peer/config plan | PREPARED, NOT LIVE | Predicted addresses, peer bytes32 and EVM calldata are recorded in [`custom-oapp-readiness-2026-12-29.md`](poc/layerzero-gas-station/evidence/custom-oapp-readiness-2026-12-29.md). |
+| Custom deployment | NO-GO | No approval, exact cumulative fee bound or custom LayerZero quote yet; no transaction was signed or broadcast. |
 
 ## Final Standard payment verification — 2026-12-28
 
@@ -65,7 +113,7 @@ This file separates the Milestone 1B frontend integration from the previously ve
 | Two-source allocator feasibility | REAL AND VERIFIED read-only | Current wallet reads: Base `8.799785 USDC`, Arbitrum `19.739566 USDC`; a `0.500000 USDC` target at `5%` per-source utilization produces non-empty Base and Arbitrum allocations using the existing smallest-first planner. |
 | Circle source/destination quotes | REAL AND VERIFIED read-only | Fast Base/Arbitrum → Stellar `1.3` bps; Standard Stellar → Base/Arbitrum `0` bps from Circle Iris sandbox fee endpoints. |
 | Source allowance preflight | REAL AND VERIFIED read-only | Base TokenMessenger allowance `0`, so an exact `0.439989 USDC` approval is expected; Arbitrum allowance `0.130000 USDC` covers the corrected exact `0.060375 USDC` debit, so no Arbitrum approval is expected unless it changes before execution. |
-| Native gas snapshot | READ-ONLY evidence; route-wide preflight incomplete | Funding wallet has `0.008997538234 ETH` on Base and `0.009993585005 ETH` on Arbitrum. The configured destination relayer has `0.000998042605 ETH` on Base and `0` on Arbitrum; the Base destination relayer check is explicit, but the customer-paid approval/burn/merchant stages do not yet aggregate native gas before the first irreversible step. |
+| Native gas snapshot | IMPLEMENTED LOCALLY; bounded read-only Testnet probe PASS; browser verification pending | The portfolio returns separate Base/Arbitrum ETH statuses and classic Stellar XLM balance/reserve/available-after-reserve values. The reviewed EVM plan aggregates exact approval/burn/merchant legs, includes Base L1 data fees, applies a 20% reserve, blocks unknown/insufficient sources before allocation and rechecks before execution. Soroban resource, SPP, trustline/future-payout and full Stellar route readiness remain partial. |
 | Browser 5% Dust-Sweep control | IMPLEMENTED; TypeScript check passed | The existing planner already clamps to 5-point increments; the Pay UI now exposes `5%` alongside the existing ceilings. Active-browser selection remains unverified until the user performs the preflight. |
 | Fresh payout identity and encrypted backup | SUPERSEDED BY FINAL EVIDENCE | The completed payment used a fresh payout identity bound to the exact withdrawal and outbound burn; local backup integrity is source-verified and manual export/restore remains available. |
 | Live fragmented payment | REAL AND VERIFIED — one execution | See the final fragmented payment evidence above. |
@@ -338,3 +386,28 @@ No transaction is required for this verification.
 9. Record the exact UI result or sanitized error text for persistence, malformed backup, cancelled replacement and simulator network-panel checks. Do not create additional transactions for this checkpoint.
 
 No new financial transaction was submitted by this checkpointing pass. The local checkpoint records the partial browser evidence; Milestone 1B remains open until the remaining gates above are complete.
+
+## Isolated LayerZero gas-station state-aware preflight — 2026-12-29
+
+This matrix is deterministic/read-only evidence for the isolated PoC. It does
+not change the main Tacenda application or count as a new financial execution.
+
+| Boundary | Evidence | Result |
+| --- | --- | --- |
+| Warm-state resource fee | `minResourceFee`, resource limits and five RPC state changes | PASS — expected/max fee separated |
+| Archived footprint | `restored` fixture plus `restorePreamble` fee | PASS — separate restoration authorization required |
+| TTL extension | explicit `ttl_extended` fixture | PASS — detected |
+| High rent | successful Test A fee fixture | PASS — `13.8099624 XLM` resource, `13.8031028 XLM` rent |
+| Insufficient reserve | deterministic reserve arithmetic | PASS — NO-GO |
+| Unknown RPC | missing state/resource fields | PASS — fail-closed |
+| Stale quote / fee increase | binding expiry, ledger drift and quote mutation | PASS — invalidated |
+| Recipient/amount change | binding mutation | PASS — invalidated |
+| Duplicate submission | submission guard | PASS — blocked |
+| Pending delivery | recovery state | PASS — no automatic resend |
+| DELIVERED without gas credit | native balance delta check | PASS — recovery required |
+| Mainnet route | route/EID/RPC rejection | PASS — rejected |
+| Live current RPC | fresh quote + exact simulation | NO-GO — TTL/rent data not exposed |
+
+`npm run test:preflight` passes `18/18`. Test A was not repeated; Test B
+remains pending. Full evidence is in
+[`poc/layerzero-gas-station/evidence/state-aware-preflight-2026-12-29.md`](poc/layerzero-gas-station/evidence/state-aware-preflight-2026-12-29.md).

@@ -10,6 +10,27 @@ export interface DustSweepSource {
   balanceUnits6?: bigint;
 }
 
+export interface FundingGasEligibility {
+  status: "ready" | "insufficient" | "unknown";
+  reason?: string;
+}
+
+/**
+ * Keep unreviewed sources visible and usable, but once a live gas check marks a
+ * chain insufficient or unknown, remove that chain from executable allocation.
+ * This lets the existing integer allocator recalculate from eligible pockets
+ * without changing a customer's utilization ceiling or source debit.
+ */
+export function filterGasEligibleSources<T extends { id: string; chainId?: string | number }>(
+  sources: readonly T[],
+  eligibility: Readonly<Record<string, FundingGasEligibility | undefined>>,
+): T[] {
+  return sources.filter((source) => {
+    const state = eligibility[String(source.chainId)];
+    return !state || state.status === "ready";
+  });
+}
+
 export interface DustSweepPlanRow<T extends DustSweepSource = DustSweepSource>
   extends DustSweepSource {
   source: T;

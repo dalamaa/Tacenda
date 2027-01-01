@@ -133,13 +133,19 @@ export function SppVaultPanel({
       }
 
       const binding = freshPayoutIdentityBinding();
-      const currentFreshBinding = binding && binding.status !== "completed" ? binding : null;
+      const currentFreshBinding = binding && (binding.status === "prepared" || binding.status === "active") ? binding : null;
+      // A completed fresh signer may reopen the existing note-owner runtime
+      // for read-only Vault access. It is deliberately marked non-fresh and
+      // is never used as the signer for a subsequent Pay payment.
+      const historicalBinding = binding && (binding.status === "completed" || binding.status === "retired") ? binding : null;
       const payoutIdentity = currentFreshBinding
         ? await unlockFreshPayoutIdentity(passphrase, currentFreshBinding)
         : hasPayoutIdentity()
           ? await unlockPayoutIdentity(passphrase)
+          : historicalBinding
+            ? await unlockFreshPayoutIdentity(passphrase, historicalBinding)
           : (() => {
-              throw new Error("No saved SPP payout identity is available; no replacement was created.");
+              throw new Error("No saved SPP payout identity is available to open the existing Vault; no replacement was created.");
             })();
       if (payoutIdentity.address === fundingIdentity.address) {
         throw new Error("The saved SPP funding and payout identities must remain independent.");
@@ -312,7 +318,7 @@ export function SppVaultPanel({
   }, [access]);
 
   return (
-    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-3" data-testid="spp-vault-panel">
+    <section className="rounded-xl border border-emerald-500/20 bg-[#111318] p-2.5" data-testid="spp-vault-panel">
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
           <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-emerald-500/30 bg-emerald-500/10 text-emerald-300">

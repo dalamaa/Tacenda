@@ -81,3 +81,25 @@ test("official SDK17 deployment host XDR survives the fee-only relayer boundary"
   assert.equal(decoded.toXDR("base64"), funcXdr);
   assert.ok(transaction.toXDR().length > 0);
 });
+
+test("SDK17 smart-account V2 credentials reproduce the SDK14 read failure", () => {
+  const address = smartAccountSdk.Address.fromString(CONFIDENTIAL_TOKEN_ID);
+  const credentials = smartAccountSdk.xdr.SorobanCredentials.sorobanCredentialsAddressV2(
+    new smartAccountSdk.xdr.SorobanAddressCredentials({
+      address: address.toScAddress(),
+      nonce: smartAccountSdk.xdr.Int64.fromString("0"),
+      signatureExpirationLedger: 999999,
+      signature: smartAccountSdk.xdr.ScVal.scvVoid(),
+    }),
+  );
+  const encoded = credentials.toXdr("base64");
+
+  assert.throws(
+    () => confidentialXdr.SorobanCredentials.fromXDR(encoded, "base64"),
+    /unknown SorobanCredentialsType member for value 2/,
+  );
+  assert.equal(
+    smartAccountSdk.xdr.SorobanCredentials.fromXDR(encoded, "base64").type,
+    "sorobanCredentialsAddressV2",
+  );
+});

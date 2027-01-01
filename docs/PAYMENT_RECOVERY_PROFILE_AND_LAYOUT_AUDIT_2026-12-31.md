@@ -3,6 +3,18 @@
 Status: **ROOT CAUSE IDENTIFIED; SAFE RECOVERY REMAINS BLOCKED BY MISSING
 AUTHORITATIVE PAYMENT RECORD; DESKTOP GRID CORRECTION CUSTOMER-CONFIRMED**.
 
+## Superseding read-only reconciliation
+
+The previously outstanding source-chain/Stellar reconciliation is now
+complete. No matching Base or Arbitrum approval/burn, pending funding-wallet
+transaction, Circle message, Stellar USDC arrival, SPP withdrawal or merchant
+settlement was found for Payment #2. The payout G has only account-creation and
+USDC-trustline setup activity. The orphan is therefore safe to cancel from a
+financial-submission perspective, but no cancellation was executed because the
+authoritative active-payment record is missing. See
+[`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md)
+for the exact evidence and minimum local action.
+
 No browser storage, identity, Vault, wallet, transaction or encrypted backup
 was changed. No transaction was signed or broadcast.
 

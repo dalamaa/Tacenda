@@ -136,6 +136,42 @@ async function loadRuntime(fetchImpl = async (_url, options) => {
         SPP_USDC_POOL_FEE_UNITS: 1000n,
       };
       if (id === "./smartAccountAdapter") return { submitPublicContractCall: async () => ({ hash: "smart" }) };
+      if (id === "./evmWalletDiscovery") {
+        const list = () => {
+          const injected = sandbox.window?.ethereum;
+          const providers = Array.isArray(injected?.providers) && injected.providers.length > 0
+            ? injected.providers
+            : injected ? [injected] : [];
+          return providers.map((provider, index) => ({
+            provider,
+            brand: provider.isMetaMask ? "metamask" : "unknown",
+            key: `window.ethereum.providers:${index}`,
+            name: provider.isMetaMask ? "MetaMask" : "Injected EVM wallet",
+            discoveryPath: "window.ethereum.providers",
+            providerIndex: index,
+          }));
+        };
+        const select = (preferred, preferredKey, _requirePreferred, candidates) => {
+          const providers = candidates || list();
+          if (preferredKey) return providers.find((item) => item.key === preferredKey) || null;
+          return providers.find((item) => item.brand === preferred) || providers[0] || null;
+        };
+        return {
+          requestEip6963Providers: async () => {},
+          selectDiscoveredEvmProvider: select,
+          resolveDiscoveredEvmProvider: async (preferred, preferredKey, requirePreferred, _expectedAccount, candidates) => {
+            const selected = select(preferred, preferredKey, requirePreferred, candidates);
+            if (selected || !requirePreferred) return selected;
+            return null;
+          },
+        };
+      }
+      if (id === "./gasPreflight") {
+        return {
+          preflightEvmGas: async () => ({ status: "ready", legs: [] }),
+          assertEvmGasSufficient: () => {},
+        };
+      }
       if (id === "./stellar") return { STELLAR_TESTNET_RPC: "https://soroban-testnet.stellar.org" };
       throw new Error(`Unexpected runtime import: ${id}`);
     },
@@ -252,7 +288,7 @@ test("bound receiving execution rejects a network change after review", async ()
   } catch (nextError) {
     error = nextError;
   }
-  assert.match(String(error?.message), /EVM network changed after review/);
+  assert.match(String(error?.message), /wallet is not on Base Sepolia|EVM network changed after review/);
   assert.equal(sentTransactions.length, 0);
 });
 

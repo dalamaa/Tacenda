@@ -590,6 +590,10 @@ function isMissingSppStorageError(error: unknown): boolean {
   return /file not found|no such file|not found.*spp\.encrypted\.db/i.test(errorMessage(error));
 }
 
+function isSppPurposeMismatchError(error: unknown): boolean {
+  return /database create\/open purpose does not match existing file/i.test(errorMessage(error));
+}
+
 function safeStorageDiagnosticError(error: unknown): string {
   return sanitizeSppSensitiveText(errorMessage(error));
 }
@@ -781,6 +785,7 @@ async function openSppStorage(
     });
     return storage;
   } catch (error) {
+    const purposeMismatch = isSppPurposeMismatchError(error);
     recordSppStorageDiagnostic({
       event: "open-failure",
       entryPoint,
@@ -789,10 +794,21 @@ async function openSppStorage(
       createNew,
       expectedPurpose,
       requestedDatabaseId: SPP_STORAGE_DATABASE_ID,
+      failureClass: purposeMismatch
+        ? (createNew ? "existing-database-rejected-by-fresh-open" : "existing-database-unavailable-for-reopen")
+        : undefined,
       storageDirectory,
       error: safeStorageDiagnosticError(error),
       callSite,
     });
+    if (purposeMismatch) {
+      throw new Error(
+        createNew
+          ? "The encrypted SPP database already exists, so fresh initialization was refused; the existing Vault was not replaced."
+          : "The encrypted SPP database could not be reopened in this browser origin; no Vault data was changed. Approved identity reconstruction requires a clean profile.",
+        { cause: error },
+      );
+    }
     throw error;
   }
 }

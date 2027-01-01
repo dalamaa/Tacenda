@@ -1,5 +1,51 @@
 # Tacenda project status
 
+## Payment #2 read-only reconciliation — 2026-12-31
+
+Status: **NO CUSTOMER FUNDING FOUND; SAFE-TO-CANCEL CLASSIFICATION ESTABLISHED;
+LOCAL CANCELLATION NOT EXECUTED**. The requested source-chain and Stellar
+reconciliation is complete. For local Payment #2 `1798760188181`, there is no
+matching Base or Arbitrum approval or CCTP burn, no pending funding-wallet
+nonce, no Circle message, no Stellar USDC arrival or SPP withdrawal, and no
+USDC at the intended Arbitrum merchant. The payout G only has successful
+account-creation and USDC-trustline setup transactions. The full evidence is in
+[`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md).
+
+The external evidence makes the orphan safe to cancel from a
+financial-submission perspective. The remaining blocker is local: the old
+authoritative active-payment record was deleted while encrypted payout
+metadata remained, and the current app intentionally refuses to invent a
+record or offer cancellation without a supported retirement operation. No
+storage, identity or payment mutation was performed. The real browser rendered
+the expected fail-closed recovery card, and no wallet authorization was
+reached.
+
+## Final reliability verification — 2026-12-31
+
+Status: **AUTOMATED AND DISPOSABLE-BROWSER VERIFICATION GREEN; CUSTOMER WALLET ACCEPTANCE REMAINS OPEN**.
+
+The final local verification pass preserved the existing browser state, payment
+records, identities and worktree changes. `node --test scripts/*.test.mjs`
+passed **158/158** with one local Next.js server, including the live read-only
+Gas Station pre-signing envelope check and the disposable SPP worker/storage
+browser check. `npx tsc --noEmit --incremental false`, the production build and
+`git diff --check` also passed. The build emitted only the existing
+`@stellar/freighter-api` deprecation warning.
+
+The only source changes in this pass were regression-harness boundary updates
+for the current lifecycle and wallet-discovery interfaces; no product financial
+path, contract, deployment or browser state was changed. The Gas Station check
+reached the signing boundary with `broadcast:false`; no wallet signature or
+transaction broadcast occurred. The SPP browser check used an isolated
+disposable profile and temporary OPFS state.
+
+This pass did not repair or reconstruct historical Payment #2, authorize a
+current customer Pay or Receive journey, or perform rendered 100%/75% viewport
+inspection of the customer Pay/Receive surfaces. Payment #2 remains locally
+blocked pending a supported no-submission retirement operation. Existing dirty and
+experimental worktree changes remain preserved and are not implicitly treated
+as publication-ready.
+
 # Payment #2 profile and desktop recovery audit — 2026-12-31
 
 Status: **ROOT CAUSE IDENTIFIED; SAFE RECOVERY REMAINS BLOCKED BY MISSING
@@ -41,10 +87,8 @@ that Payment #2 can continue or that a transaction was submitted.
   [`docs/SUBMISSION_TRANSACTION_LEDGER.md`](docs/SUBMISSION_TRANSACTION_LEDGER.md),
   [`docs/SUBMISSION_CAPABILITY_MATRIX.md`](docs/SUBMISSION_CAPABILITY_MATRIX.md)
   and [`docs/SUBMISSION_EVIDENCE_AUDIT.md`](docs/SUBMISSION_EVIDENCE_AUDIT.md).
-  Reconcile their stale counters before publication: the current ledger/matrix
-  record four private journeys, one corrected-cap fragmented journey and one
-  live Ethereum Sepolia route; the older evidence-audit counters still say
-  zero for the latter two.
+  Their final counters are now synchronized: four private journeys, one
+  corrected-cap fragmented journey and one live Ethereum Sepolia route.
 - Next priority order: resolve genuine blockers; publish only reviewed code and
   documentation; complete feasible Receive/Gas Station evidence with explicit
   authorization; finish README/submission/rubric/screenshot work; verify the
@@ -209,9 +253,9 @@ current SDK 14 path explicitly builds a validated account `ScAddress` from the
 reviewed G-address bytes. The test now protects that semantic boundary and
 `npm run test:gas-station` passes **12/12**; no execution path was weakened.
 
-Final deterministic verification is green across **21 frontend regression
-scripts / 117 assertions**, including Pay, Receive, wallet connection, SPP
-storage/recovery, confidential flow, CCTP, Gas Station, receipt and UI
+Final deterministic verification is green across **158/158 tests** in the
+current frontend regression bundle, including Pay, Receive, wallet connection,
+SPP storage/recovery, confidential flow, CCTP, Gas Station, receipt and UI
 feedback checks. The live Gas Station envelope test was rerun with Stellar
 Testnet network access and reached the signing boundary with `broadcast:false`;
 the browser-storage test was rerun with local-bind permission. Neither test
