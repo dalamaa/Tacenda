@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import Link from "next/link";
 import {
   Eye,
   EyeOff,
@@ -110,6 +111,12 @@ export function VaultHeader({
 
           {/* Right Controls */}
           <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-1 lg:flex-nowrap">
+            <Link
+              href="/guided-demo"
+              className="inline-flex min-h-[32px] items-center whitespace-nowrap rounded-md border border-sky-400/25 bg-sky-400/[0.06] px-2.5 text-[10px] font-semibold text-sky-200 transition hover:border-sky-400/45 hover:bg-sky-400/[0.12]"
+            >
+              Explore Guided Demo
+            </Link>
             {(connectionBusy || connectionError) && (
               <div
                 role={connectionBusy ? "status" : "alert"}

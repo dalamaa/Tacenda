@@ -1,5 +1,32 @@
 # Tacenda handoff
 
+## Guided Demo implementation checkpoint — 2027-01-01
+
+The submission-critical isolated Guided Demo is implemented at
+`frontend/src/app/guided-demo/` and is linked from the live `VaultHeader` as
+`Explore Guided Demo`. The route is deliberately standalone: it imports React
+state and icons only, uses fixed sample data plus in-memory state, and has no
+wallet/session/Vault/Activity/payment imports, browser storage access, network
+fetches or financial mutation paths. It provides deterministic, restartable
+missions for fragmented Pay, Receive and protect, and Gas Station delivery,
+with visible simulated-vs-historical boundaries and genuine public evidence
+links.
+
+Evidence so far: focused regression `guided-demo-regression.test.mjs` passed
+5/5; TypeScript, `git diff --check`, production build and read-only HTTP checks
+for `/guided-demo` and `/` passed. The build lists `/guided-demo` as a static
+route. The temporary server was stopped after the smoke check. No wallet
+provider, live API, browser storage, identity, payment record or Testnet
+transaction was touched. Generated `frontend/.next` was cleared only after an
+ENOSPC build-artifact failure, as permitted by the project rule.
+
+Remaining acceptance: inspect the rendered route in an isolated browser at
+1440x900, 1280x800, 1024x768, 390px and 360px; click all three missions,
+including restart and evidence links; then run the focused test/build once
+more if the visual pass changes source. Do not use the preserved Brave
+acceptance profile. The implementation is **IMPLEMENTED BUT UNVERIFIED FOR
+RENDERED BROWSER ACCEPTANCE** until that inspection exists.
+
 ## MetaMask Account 2 Receive #1 provider-binding checkpoint — 2027-01-01
 
 The checkout provider correction is implemented and browser-verified through

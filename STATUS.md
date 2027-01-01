@@ -1,5 +1,30 @@
 # Tacenda project status
 
+## Guided Demo implementation — 2027-01-01
+
+Status: **IMPLEMENTED BUT UNVERIFIED FOR RENDERED BROWSER ACCEPTANCE**.
+
+Added an isolated `/guided-demo` route for the final submission walkthrough.
+It has no imports from Tacenda's wallet, Vault, Activity, payment or financial
+API code and uses only fixed constants plus in-memory React state. It provides
+three restartable missions: fragmented Spend, Receive and protect, and
+cross-chain Gas Station delivery. Simulated actions are labelled as sample or
+simulated; historical evidence links point to the genuine Receive #1, Private
+Pay and Gas Station Testnet records.
+
+The live app has one passive `Explore Guided Demo` header link. Focused
+`node --test scripts/guided-demo-regression.test.mjs` passed **5/5**;
+TypeScript, `git diff --check`, production build and read-only HTTP checks for
+`/guided-demo` and `/` passed. The build required clearing only generated
+`frontend/.next` after an `ENOSPC` artifact write failure. No wallet provider,
+financial API, browser storage, Vault identity, payment record, or Testnet
+transaction was accessed or changed.
+
+Rendered desktop/mobile inspection and interaction acceptance remain pending
+because no browser inspection session was available. Unrelated dirty contract,
+rules, research and proof-of-concept files remain untouched and outside the
+Guided Demo change set.
+
 ## MetaMask Account 2 Receive #1 provider-binding correction — 2027-01-01
 
 Status: **LOCALLY VERIFIED THROUGH THE FIRST METAMASK APPROVAL PROMPT; NO
