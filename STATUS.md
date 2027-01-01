@@ -2,8 +2,8 @@
 
 ## Post-cancellation private payment evidence checkpoint — published 2026-12-31
 
-Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE CHECKPOINT PUBLISHED;
-THREE NARROW PAY CORRECTIONS IMPLEMENTED LOCALLY**.
+Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE AND PAY CORRECTION
+RELEASES PUBLISHED; CUSTOMER WALLET/Vault ACCEPTANCE REMAINS OPEN**.
 
 The preserved Brave profile contains the cancelled Payment #2 Activity record
 (`1798760188181`) and a subsequent completed payment (`1798772061625`) to the
@@ -21,12 +21,17 @@ Application rollback reference before the follow-up UX corrections:
 `checkpoint-post-cancellation-private-payment-accepted-2026-12-31` are
 published to `dalamaa/Tacenda` `main`. The correction evidence is in
 [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
+The follow-up Pay correction release is also published at `f3c5942` on
+`main`. The public alias `https://tacenda-theta.vercel.app/` and
+`/receive-test` returned HTTP 200 and served a page bundle containing the
+correction markers; this was a read-only HTTP/bundle check, not wallet or
+transaction execution.
 No new transaction or wallet authorization was performed during reconciliation
 or correction verification.
 
 ## Customer payment lifecycle and Pay workspace correction — 2026-12-31
 
-Status: **IMPLEMENTED; FOCUSED 31/31 AND FULL 162/162 REGRESSIONS PASSED;
+Status: **PUBLISHED; FOCUSED 31/31 AND FULL 162/162 REGRESSIONS PASSED;
 PRODUCTION BUILD PASSED; CUSTOMER WALLET/Vault ACCEPTANCE REMAINS OPEN**.
 
 The Pay/Activity recovery path now performs an actual read-only reconciliation

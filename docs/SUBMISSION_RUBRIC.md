@@ -2,8 +2,9 @@
 
 The published hackathon rubric is Working product (30 points), Innovation (25), Market fit (25) and Code quality (20). The scores below are internal estimates, not official judging results. They award points only for implementation or evidence that is available at the current local checkpoint; roadmap items, unsupported claims, simulator state and unverified browser behavior receive no points.
 
-The current evidence checkpoint is published at `f335f9d` on `main`. The Pay
-workspace correction release adds execution-derived operation progress,
+The current evidence checkpoint is published at `f335f9d` on `main`, with the
+Pay workspace correction release published at `f3c5942`. The Pay correction
+release adds execution-derived operation progress,
 contextual recovery diagnostics and explicit Vault funding selection; it is
 covered by [`PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](PAY_WORKSPACE_CORRECTIONS_2026-12-31.md)
 and does not claim a new wallet-connected payment or Receive checkout.

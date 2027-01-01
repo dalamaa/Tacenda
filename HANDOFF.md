@@ -19,6 +19,7 @@ published to `dalamaa/Tacenda` `main`. Preserve the unrelated dirty worktree
 listed by `git status`; only the reviewed application, test and documentation
 files are publication candidates. The correction evidence is in
 [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
+The follow-up Pay correction release is published at `f3c5942` on `main`.
 
 ## Current customer lifecycle and Pay UX checkpoint — 2026-12-31
 
@@ -52,9 +53,11 @@ details are in [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPA
 
 Focused lifecycle/persistence/Pay/UI regressions pass 31/31; the full frontend
 bundle passes 162/162; TypeScript, production build and `git diff --check` pass.
-The local server was stopped before the build. The evidence checkpoint is
-already published; the correction release remains a separate local commit
-pending deployment verification.
+The local server was stopped before the build. The public Vercel alias and
+`/receive-test` returned HTTP 200 and served the current bundle markers for
+operation progress, contextual recovery and Vault source selection. This was
+a read-only deployment check; wallet/Vault authorization and transaction
+execution remain unperformed.
 
 ## Payment #2 read-only reconciliation — 2026-12-31
 

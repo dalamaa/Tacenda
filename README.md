@@ -15,7 +15,8 @@ These examples illustrate the problem; they are not claims of measured market de
 
 The published evidence checkpoint is `f335f9d`, tagged
 `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`. The current
-Pay correction release presents execution-derived `Operation x of y — label`
+Pay correction release is `f3c5942` on `main` and presents execution-derived
+`Operation x of y — label`
 progress, keeps recovery metadata contextual to an unfinished/orphaned payment,
 and requires an explicit Vault funding-source selection after unlock. Existing
 reviewed plans retain their source snapshots and strict utilization caps. The
@@ -150,10 +151,10 @@ The official rubric categories are Working product, Innovation, Market fit and C
 
 ## Frozen checkpoint
 
-- Published evidence checkpoint: `f335f9d`, tag `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`
+- Published evidence checkpoint: `f335f9d`, tag `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`; Pay correction release: `f3c5942`
 - Correction verification: 162/162 regression tests, TypeScript, production build and diff check passed; no wallet signature or broadcast
 - Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
-- Public deployment: [Vercel deployment](https://vercel.com/lammics-9899/tacenda/EphNz6H1uh17Cy5up1anSwBj4QJJ)
+- Public deployment: [Tacenda on Vercel](https://tacenda-theta.vercel.app/) and [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) returned HTTP 200 and served the correction bundle markers in a read-only check.
 - Network and budget: Stellar Testnet and approved EVM Testnets; $0 budget
 
 The detailed engineering history remains in [`STATUS.md`](STATUS.md), [`HANDOFF.md`](HANDOFF.md), [`TESTING.md`](TESTING.md) and the linked submission evidence documents. The orphaned Payment #2 has a read-only no-funding reconciliation and is safe to cancel financially, but local retirement was not executed because its authoritative active record is missing; see [`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md). No mainnet activity, new contract, new dependency, new network or new financial transaction is part of this checkpoint.

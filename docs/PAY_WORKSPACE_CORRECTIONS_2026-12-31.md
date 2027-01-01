@@ -5,8 +5,8 @@ Status: **IMPLEMENTED AND VERIFIED LOCALLY; NO NEW TRANSACTION**.
 The read-only post-cancellation evidence checkpoint is published at commit
 `f335f9d` and tag
 `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`. The
-follow-up Pay corrections are based on that checkpoint and are intended for a
-separate publication commit.
+follow-up Pay correction release is published at commit `f3c5942` on
+`dalamaa/Tacenda` `main`.
 
 ## Corrections
 
@@ -36,6 +36,7 @@ separate publication commit.
 | Production build | PASS | `npm run build`; only the existing `@stellar/freighter-api` deprecation warning was emitted. |
 | Preserved Brave profile | PARTIAL BROWSER PASS | The existing `http://localhost:3001/` Tacenda tab remained selected and the running server response contained the corrected Pay surface without the permanent recovery panel. No storage, identity, wallet or transaction state was changed. |
 | Rendered visual capture | PENDING | The available macOS screenshot utility captured a different visible Brave surface; no 100%/75% visual claim is made from that capture. |
+| Public Vercel deployment | PASS — READ-ONLY HTTP/BUNDLE CHECK | `https://tacenda-theta.vercel.app/` and `/receive-test` returned HTTP 200; the current page bundle contains the operation-progress marker, `payment-recovery-card`, and `stellar-vault`, with no permanent recovery-panel marker. No wallet signing or broadcast was performed. |
 
 The current customer acceptance boundary remains the wallet/Vault
 authorization boundary. No intervention, signature, storage reset, identity
