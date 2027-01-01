@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { readFile } from "node:fs/promises";
+
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+const [diagnostics, spend, activity, lifecycle] = await Promise.all([
+  read("../src/lib/paymentPersistenceDiagnostics.ts"),
+  read("../src/components/SpendPrivatelyTab.tsx"),
+  read("../src/components/ActivityPanel.tsx"),
+  read("../src/lib/paymentLifecycle.ts"),
+]);
+
+test("startup restores the durable payment before reopening a draft modal", () => {
+  assert.match(spend, /const existing = reconcilePersistedPaymentState\(\);/);
+  assert.match(spend, /setDialogMode\(existing \? null : draft\.dialogMode\)/);
+  assert.match(spend, /setPaymentPersistenceReady\(true\)/);
+});
+
+test("Prepare identities re-reads active state and never creates a replacement", () => {
+  assert.match(spend, /const persisted = loadActivePayment\(\);/);
+  assert.match(spend, /if \(persisted && !persisted\.completedAt\)/);
+  assert.match(spend, /no replacement was created/);
+  assert.match(spend, /const binding = freshPayoutIdentityBinding\(\);/);
+});
+
+test("active payout metadata without an exact payment binding blocks new preparation", () => {
+  assert.match(spend, /payoutBindingBlocked/);
+  assert.match(spend, /unresolved payout-identity binding/);
+  assert.match(spend, /Recovery required/);
+  assert.match(diagnostics, /active-payment-mismatch/);
+  assert.match(diagnostics, /active-payout-without-active-payment/);
+  assert.match(diagnostics, /matches-active-fields/);
+});
+
+test("diagnostics expose lifecycle metadata only and explicitly avoid on-chain inference", () => {
+  assert.match(diagnostics, /deliberately never decrypts identity[\s\S]+records/);
+  assert.match(diagnostics, /not-read-by-this-diagnostic/);
+  assert.match(diagnostics, /requiresWalletAuthorization/);
+  assert.match(spend, /Payment recovery status \(safe metadata\)/);
+  assert.match(spend, /Draft link/);
+  assert.match(spend, /None recorded.*not proof that no on-chain transaction exists/s);
+});
+
+test("Pay and Activity share one recovery projection and expose customer actions", () => {
+  assert.match(spend, /readPaymentLifecycle/);
+  assert.match(activity, /readPaymentLifecycle/);
+  assert.match(spend, /data-testid="payment-recovery-card"/);
+  assert.match(activity, /Continue payment/);
+  assert.match(activity, /Refresh payment status/);
+  assert.match(lifecycle, /readPaymentLifecycle/);
+  assert.match(lifecycle, /cancelPersistedPaymentIfSafe/);
+  assert.doesNotMatch(spend, /window\.localStorage\.removeItem\("tacenda:cctp:active-payment:v1"\)/);
+});

@@ -1,5 +1,27 @@
 # Tacenda project status
 
+# Payment recovery release blocker — 2026-12-31
+
+Status: **RECOVERY PROJECTION IMPLEMENTED; INTERACTIVE BROWSER ACCEPTANCE
+OUTSTANDING**. Read-only storage inspection found Payment #2 (`1798760188181`)
+and its `GBSDPU…ZH4J` payout marker in the separate `Tacenda Acceptance
+Profile` storage, but not in the Brave profile directories inspected. The
+previous matching-state report therefore came from a different browser-local
+origin than the current Brave screenshots. This is profile/origin divergence
+evidence only; the original disappearance remains unresolved.
+
+Pay, Activity and persistence diagnostics now consume the shared lifecycle
+projection in [`frontend/src/lib/paymentLifecycle.ts`](frontend/src/lib/paymentLifecycle.ts).
+Unfinished payments and orphaned active payout markers render customer-facing
+recovery/reconciliation cards with Continue, Refresh and safe-cancellation
+actions where eligible. Submitted stages remain non-cancellable and no
+replacement identity is created. Focused payment persistence, lifecycle, SPP
+payout lifecycle and UI checks pass; TypeScript and diff checks pass. Browser
+reload/Activity/Continue/review acceptance remains unverified because no
+interactive browser-control tool was available. Full details and the exact
+customer verification action are in
+[`docs/PAYMENT_RECOVERY_RELEASE_BLOCKER_2026-12-31.md`](docs/PAYMENT_RECOVERY_RELEASE_BLOCKER_2026-12-31.md).
+
 ## Payment reconciliation and contextual authorization UX — 2026-12-31
 
 Status: **RECONCILED HISTORICAL PAYMENT PRESERVED; FOCUSED UX CORRECTION VERIFIED; NO NEW TRANSACTION SUBMITTED**. The completed 1.200000 USDC Base + Ethereum Sepolia fragmented private payment is fully reconciled, including the previously omitted two SPP deposit fees and the 0.496659 USDC Ethereum residual allowance. The exact evidence is in [`docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md`](docs/PAYMENT_UX_AND_RECONCILIATION_ACCEPTANCE_2026-12-31.md).

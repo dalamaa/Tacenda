@@ -2008,3 +2008,36 @@ profile with the 1.200000 USDC private review values. Do not treat it as live
 wallet authorization, mobile transaction execution or proof that the real
 customer passphrase continuation has been exercised. No signatures,
 broadcasts, deployment or push occurred.
+
+## Release blocker — customer-facing payment recovery — 2026-12-31
+
+The known Payment #2 metadata (`1798760188181`) and payout marker
+(`GBSDPU…ZH4J`) were found in the separate `Tacenda Acceptance Profile`
+storage, while the Brave profile directories inspected read-only contained no
+matching active-payment marker. The prior matching-state report was therefore
+profile-local evidence from a different origin than the current Brave
+screenshots. The underlying disappearance remains unresolved; do not describe
+it as withdrawal corruption, browser corruption or user deletion.
+
+The recovery correction is implemented but not interactively accepted. The
+shared lifecycle projection is
+[`frontend/src/lib/paymentLifecycle.ts`](frontend/src/lib/paymentLifecycle.ts).
+Pay, Activity and the persistence diagnostics now derive recovery decisions from
+that projection. An unfinished payment is visible in both surfaces with
+Continue payment, Refresh payment status and safe cancellation only when no
+approval, burn, transfer, withdrawal or receipt stage is recorded. An orphaned
+active payout marker renders a reconciliation card and never creates a
+replacement identity. No cross-origin import, storage reset, identity change or
+transaction occurred.
+
+Focused local verification: payment persistence 5/5, payment lifecycle 4/4,
+SPP payout lifecycle 3/3, UI workflow 11/11, TypeScript and diff checks passed.
+These are source/regression checks, not browser acceptance.
+
+Next required customer check in the profile containing the original durable
+record: reload `http://localhost:3001`, confirm the recovery card in Pay, open
+Activity and confirm the same payment, select Continue payment, verify the
+original 0.50 USDC Base + Arbitrum draft and reach the refreshed review without
+signing. If the current Brave profile still lacks the record, preserve it and
+continue from the profile that contains the original record; do not prepare a
+replacement identity. No live transaction is authorized by this checkpoint.

@@ -3,12 +3,13 @@ import test from "node:test";
 import { readFile } from "node:fs/promises";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
-const [page, pay, assets, activity, gasPanel] = await Promise.all([
+const [page, pay, assets, activity, gasPanel, lifecycle] = await Promise.all([
   read("../src/app/page.tsx"),
   read("../src/components/SpendPrivatelyTab.tsx"),
   read("../src/components/ConnectedWalletAssets.tsx"),
   read("../src/components/ActivityPanel.tsx"),
   read("../src/components/GasStationPanel.tsx"),
+  read("../src/lib/paymentLifecycle.ts"),
 ]);
 
 test("primary navigation is Pay, Receive, Vault with compact persisted Activity", () => {
@@ -22,11 +23,13 @@ test("primary navigation is Pay, Receive, Vault with compact persisted Activity"
 });
 
 test("Activity reads unresolved and completed records from persisted browser state", () => {
-  assert.match(activity, /tacenda:cctp:active-payment:v1/);
-  assert.match(activity, /tacenda:cctp:completed-history:v1/);
+  assert.match(activity, /readPaymentLifecycle/);
+  assert.match(lifecycle, /tacenda:cctp:active-payment:v1/);
+  assert.match(lifecycle, /tacenda:cctp:completed-history:v1/);
   assert.match(activity, /Needs attention/);
   assert.match(activity, /Completed/);
-  assert.match(activity, /Open recovery in Pay/);
+  assert.match(activity, /Continue payment/);
+  assert.match(activity, /Refresh payment status/);
 });
 
 test("Connected Wallet Assets is a Pay supporting surface and does not require Vault access", () => {
@@ -84,7 +87,8 @@ test("Pay preparation and review provide guarded feedback in a viewport-bounded 
   assert.match(pay, /Checking gas/);
   assert.match(pay, /Preparing payment/);
   assert.match(pay, /Restoring/);
-  assert.match(pay, /max-h-\[calc\(100dvh-48px\)\]/);
+  assert.match(pay, /max-h-\[calc\(100dvh-24px\)\]/);
+  assert.match(pay, /lg:max-h-\[calc\(100dvh-32px\)\]/);
   assert.match(pay, /w-\[75vw\]/);
   assert.match(pay, /max-w-\[1120px\]/);
   assert.match(pay, /overflow-y-auto/);

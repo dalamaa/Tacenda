@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Layers,
   Loader2,
+  RefreshCw,
   ShieldAlert,
   ShieldCheck,
   Wallet,
@@ -78,6 +79,7 @@ import {
   restoreSppIdentityBackup,
   markFreshPayoutIdentityActive,
   markFreshPayoutIdentityCompleted,
+  retireFreshPayoutIdentity,
 } from "@/lib/payoutIdentity";
 import {
   openSppRuntime,
@@ -91,6 +93,16 @@ import { NetworkMode, PocketSource, WalletSession } from "@/lib/types";
 import { getDiscoveredAssetUsdValue } from "@/lib/walletPersistence";
 import { requestEip6963Providers } from "@/lib/evmWalletDiscovery";
 import { buildExecutedSourceRows } from "@/lib/paymentReceiptAccounting";
+import { readPaymentPersistenceDiagnostics, type PaymentPersistenceDiagnostics } from "@/lib/paymentPersistenceDiagnostics";
+import {
+  COMPLETED_PAYMENT_HISTORY_STORAGE_KEY,
+  PAYMENT_DRAFT_STORAGE_KEY,
+  cancelPersistedPaymentIfSafe,
+  paymentHasSubmittedStage as sharedPaymentHasSubmittedStage,
+  persistPaymentLifecycleRecord,
+  readPaymentLifecycle,
+  readPersistedActivePayment,
+} from "@/lib/paymentLifecycle";
 import { ChainTokenBadge } from "@/components/ChainTokenBadge";
 import { ConnectedWalletAssets } from "@/components/ConnectedWalletAssets";
 import { TransactionConfirmationModal } from "@/components/TransactionConfirmationModal";
@@ -217,10 +229,10 @@ interface ActivePaymentState {
   pausedDurationMs?: number;
 }
 
-const ACTIVE_PAYMENT_STORAGE_KEY = "tacenda:cctp:active-payment:v1";
-const COMPLETED_PAYMENT_HISTORY_STORAGE_KEY = "tacenda:cctp:completed-history:v1";
-const CANCELLED_PAYMENT_HISTORY_STORAGE_KEY = "tacenda:cctp:cancelled-history:v1";
-const PAYMENT_DRAFT_STORAGE_KEY = "tacenda:pay-privately:draft:v1";
+function paymentHasSubmittedStage(value: ActivePaymentState): boolean {
+  return sharedPaymentHasSubmittedStage(value as unknown as Record<string, unknown>);
+}
+
 const SPP_SETUP_STORAGE_KEY = "tacenda:spp:usdc-setup:v1";
 const COMPLETED_013_PAYMENT = Object.freeze({
   destinationChain: "base" as const,
@@ -233,9 +245,9 @@ const COMPLETED_013_PAYMENT = Object.freeze({
 function loadActivePayment(): ActivePaymentState | null {
   if (typeof window === "undefined") return null;
   try {
-    const raw = window.localStorage.getItem(ACTIVE_PAYMENT_STORAGE_KEY);
-    if (!raw) return null;
-    const value = JSON.parse(raw) as ActivePaymentState;
+    const persisted = readPersistedActivePayment();
+    if (!persisted) return null;
+    const value = persisted as unknown as ActivePaymentState;
     if (value?.version !== 1 || !value.startedAt || !Array.isArray(value.sources)) return null;
     const hasCompletedInboundAttestation =
       !value.pendingBurn && value.completedReceipts?.some((receipt) => receipt.stage === "shielded");
@@ -289,10 +301,7 @@ function loadActivePayment(): ActivePaymentState | null {
 }
 
 function persistActivePayment(value: ActivePaymentState | null): void {
-  if (typeof window === "undefined") return;
-  if (!value) window.localStorage.removeItem(ACTIVE_PAYMENT_STORAGE_KEY);
-  else window.localStorage.setItem(ACTIVE_PAYMENT_STORAGE_KEY, JSON.stringify(value));
-  window.dispatchEvent(new Event("tacenda:activity-changed"));
+  persistPaymentLifecycleRecord(value as unknown as Record<string, unknown> | null);
 }
 
 interface PaymentDraft {
@@ -419,24 +428,6 @@ function archiveCompletedPayment(value: ActivePaymentState): boolean {
     return true;
   } catch {
     // The active record remains authoritative if the optional archive cannot be written.
-    return false;
-  }
-}
-
-function archiveCancelledPayment(value: ActivePaymentState): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    const raw = window.localStorage.getItem(CANCELLED_PAYMENT_HISTORY_STORAGE_KEY);
-    const history = raw ? JSON.parse(raw) as ActivePaymentState[] : [];
-    const existing = Array.isArray(history) ? history : [];
-    if (existing.some((item) => paymentHistoryKey(item) === paymentHistoryKey(value))) return true;
-    window.localStorage.setItem(CANCELLED_PAYMENT_HISTORY_STORAGE_KEY, JSON.stringify([
-      ...existing,
-      { ...value, pausedAt: value.pausedAt || Date.now() },
-    ]));
-    window.dispatchEvent(new Event("tacenda:activity-changed"));
-    return true;
-  } catch {
     return false;
   }
 }
@@ -758,6 +749,7 @@ export function SpendPrivatelyTab({
   const [gasPreflight, setGasPreflight] = useState<EvmGasPreflightResult | null>(null);
   const [gasEligibility, setGasEligibility] = useState<Partial<Record<CctpEvmChain, FundingGasEligibility>>>({});
   const [gasRetryRequested, setGasRetryRequested] = useState(false);
+  const [recalculationReviewRequested, setRecalculationReviewRequested] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
   const [readinessBusy, setReadinessBusy] = useState(false);
   const [retryGasBusy, setRetryGasBusy] = useState(false);
@@ -768,6 +760,8 @@ export function SpendPrivatelyTab({
   const [backupDownloaded, setBackupDownloaded] = useState(false);
   const [backupIntegrityVerified, setBackupIntegrityVerified] = useState(false);
   const [draftReady, setDraftReady] = useState(false);
+  const [paymentPersistenceReady, setPaymentPersistenceReady] = useState(false);
+  const [persistenceDiagnostics, setPersistenceDiagnostics] = useState<PaymentPersistenceDiagnostics | null>(null);
   const [walletCopied, setWalletCopied] = useState(false);
   const [approvalCopied, setApprovalCopied] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -792,23 +786,9 @@ export function SpendPrivatelyTab({
   const lastNewPaymentRequest = useRef(0);
   const lastWithdrawalRequest = useRef(0);
 
-  useEffect(() => {
-    setDustPreferences(loadDustSweepPreferences());
-    setDustPreferencesReady(true);
-    setPaymentHistory(loadCompletedPaymentHistory());
-    const draft = loadPaymentDraft();
-    if (draft) {
-      setDestinationChain(draft.destinationChain);
-      setPaymentMethod(draft.paymentMethod ?? "private");
-      setMerchantAddress(draft.merchantAddress);
-      setCheckoutAmount(draft.checkoutAmount);
-      setDustPreferences(draft.dustPreferences);
-      setDisabledSourceIds(draft.disabledSourceIds);
-      setDialogMode(draft.dialogMode);
-    }
-    setBackupIntegrityVerified(hasCurrentSppSetup());
-    setDraftReady(true);
-    const loadedExisting = loadActivePayment();
+  const reconcilePersistedPaymentState = (): ActivePaymentState | null => {
+    const lifecycle = readPaymentLifecycle();
+    const loadedExisting = lifecycle.activeValid ? loadActivePayment() : null;
     const existing = loadedExisting &&
       !loadedExisting.completedAt &&
       (loadedExisting.progress?.stage === "failed" || loadedExisting.progress?.stage === "paused") &&
@@ -818,13 +798,60 @@ export function SpendPrivatelyTab({
     if (existing && existing !== loadedExisting) persistActivePayment(existing);
     if (existing?.completedAt) {
       archiveCompletedPayment(existing);
+      persistActivePayment(null);
       setPaymentHistory(loadCompletedPaymentHistory());
+      setActivePayment(null);
+      setReceipts([]);
     } else if (existing) {
       setActivePayment(existing);
       setReceipts(existing.completedReceipts || []);
       setPayStep(existing.progress?.label || "An existing payment is ready to resume.");
+    } else {
+      setActivePayment(null);
+      setReceipts([]);
     }
+    setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
+    setPaymentPersistenceReady(true);
+    return existing?.completedAt ? null : existing;
+  };
+
+  useEffect(() => {
+    setDustPreferences(loadDustSweepPreferences());
+    setDustPreferencesReady(true);
+    setPaymentHistory(loadCompletedPaymentHistory());
+    const draft = loadPaymentDraft();
+    const existing = reconcilePersistedPaymentState();
+    if (draft) {
+      setDestinationChain(draft.destinationChain);
+      setPaymentMethod(draft.paymentMethod ?? "private");
+      setMerchantAddress(draft.merchantAddress);
+      setCheckoutAmount(draft.checkoutAmount);
+      setDustPreferences(draft.dustPreferences);
+      setDisabledSourceIds(draft.disabledSourceIds);
+      // An unfinished persisted payment owns the recovery surface. Do not
+      // reopen an old "prepare" modal over it and offer a second identity.
+      setDialogMode(existing ? null : draft.dialogMode);
+    }
+    setBackupIntegrityVerified(hasCurrentSppSetup());
+    setDraftReady(true);
   }, []);
+
+  useEffect(() => {
+    const refreshPersistedState = (): void => {
+      reconcilePersistedPaymentState();
+    };
+    window.addEventListener("storage", refreshPersistedState);
+    window.addEventListener("tacenda:activity-changed", refreshPersistedState);
+    return () => {
+      window.removeEventListener("storage", refreshPersistedState);
+      window.removeEventListener("tacenda:activity-changed", refreshPersistedState);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!paymentPersistenceReady) return;
+    reconcilePersistedPaymentState();
+  }, [paymentPersistenceReady, privateVaultReady, session.evmAddress]);
 
   useEffect(() => () => {
     gasPreflightControllerRef.current?.abort();
@@ -1256,7 +1283,24 @@ export function SpendPrivatelyTab({
     }
   }, [planFingerprint, reviewedPlanFingerprint]);
   const needsVaultSetup = !privateVaultReady;
-  const sppSetupNeeded = Boolean(SPP_USDC_POOL_CONTRACT_ID) && !hasCurrentSppSetup();
+  const currentFreshPayoutBinding = freshPayoutIdentityBinding();
+  const activePaymentUsesCurrentPayout = Boolean(
+    activePayment &&
+    !activePayment.completedAt &&
+    currentFreshPayoutBinding &&
+    (currentFreshPayoutBinding.status === "prepared" || currentFreshPayoutBinding.status === "active") &&
+    activePayment.payoutIdentityStorageKey === currentFreshPayoutBinding.storageKey &&
+    activePayment.payoutIdentityAddress === currentFreshPayoutBinding.address,
+  );
+  const persistedBindingStatus = persistenceDiagnostics?.binding || "no-active-payment";
+  const payoutBindingBlocked = Boolean(
+    (activePayment && !activePayment.completedAt && !activePaymentUsesCurrentPayout) ||
+    persistedBindingStatus === "active-payment-mismatch" ||
+    persistedBindingStatus === "active-payout-without-active-payment" ||
+    persistedBindingStatus === "invalid-persisted-state",
+  );
+  const currentSppSetupReady = !payoutBindingBlocked && (hasCurrentSppSetup() || activePaymentUsesCurrentPayout);
+  const sppSetupNeeded = Boolean(SPP_USDC_POOL_CONTRACT_ID) && paymentPersistenceReady && !currentSppSetupReady;
 
   const downloadSppIdentityBackup = async (): Promise<void> => {
     if (!privateVaultPassphrase) throw new Error("Unlock the SPP Vault before creating the encrypted SPP backup.");
@@ -1350,6 +1394,33 @@ export function SpendPrivatelyTab({
     if (preparationOperationRef.current || preparationBusy || sppBackupBusy) return;
     if (!privateVaultReady) {
       setPreparationError("Unlock the existing Vault before preparing private payment identities.");
+      return;
+    }
+    // Re-read the durable records at the action boundary. A reload, wallet
+    // reconnect, or stale modal must never turn an active payment into a
+    // request for a replacement payout identity.
+    const persisted = loadActivePayment();
+    const binding = freshPayoutIdentityBinding();
+    if (persisted && !persisted.completedAt) {
+      setActivePayment(persisted);
+      setReceipts(persisted.completedReceipts || []);
+      setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
+      setDialogMode(null);
+      const matches = Boolean(
+        binding &&
+        (binding.status === "prepared" || binding.status === "active") &&
+        persisted.payoutIdentityStorageKey === binding.storageKey &&
+        persisted.payoutIdentityAddress === binding.address,
+      );
+      setPayError(matches
+        ? `Payment #${persisted.startedAt} is already bound to its original payout identity. Continue the existing payment from the recovery panel; no replacement was created.`
+        : "The saved payment and payout identity records do not match. Recovery is blocked until the original binding is reconciled; no replacement was created.");
+      return;
+    }
+    if (binding?.status === "active") {
+      setPersistenceDiagnostics(readPaymentPersistenceDiagnostics());
+      setDialogMode(null);
+      setPayError("An active payout identity has no matching saved payment record. Recovery is blocked; no replacement was created.");
       return;
     }
     preparationOperationRef.current = true;
@@ -1534,7 +1605,7 @@ export function SpendPrivatelyTab({
       setPreparationError("Unlock the existing Vault before confirming readiness.");
       return;
     }
-    if (sppSetupNeeded || !backupIntegrityVerified && !hasCurrentSppSetup()) {
+    if (sppSetupNeeded || !backupIntegrityVerified && !currentSppSetupReady) {
       setPreparationError("Prepare the private payment identities and complete the local encrypted-record integrity check first.");
       return;
     }
@@ -1560,7 +1631,16 @@ export function SpendPrivatelyTab({
     if (reviewOperationRef.current || reviewBusy) return;
     setPayError(null);
     setPreparationError(null);
-    if (activePayment && !activePayment.completedAt) {
+    if (!paymentPersistenceReady) {
+      setPayError("Tacenda is restoring the saved payment state. Wait for recovery status to finish before reviewing.");
+      return;
+    }
+    if (payoutBindingBlocked) {
+      setPayError("An existing private payment has an unresolved payout-identity binding. Open the recovery record and continue that payment; no replacement identity will be created.");
+      setDialogMode(null);
+      return;
+    }
+    if (activePayment && !activePayment.completedAt && !activePaymentHasNoSubmittedStage) {
       setPayError("An existing CCTP payment is pending. Resume it below; no new payment can be reviewed yet.");
       return;
     }
@@ -1727,6 +1807,12 @@ export function SpendPrivatelyTab({
       setRetryGasBusy(false);
     });
   }, [gasRetryRequested, paymentPlanReady, gasEligibility, planFingerprint]);
+
+  useEffect(() => {
+    if (!recalculationReviewRequested || !activePayment || activePayment.completedAt || !paymentPlanReady || quoteLoading || reviewBusy) return;
+    setRecalculationReviewRequested(false);
+    void handleReviewPayment();
+  }, [recalculationReviewRequested, activePayment, paymentPlanReady, quoteLoading, planFingerprint, session.evmAddress]);
 
   useEffect(() => {
     if (!privateVaultReady || !vaultUnlockResumeRef.current || dialogMode !== "prepare") return;
@@ -1909,6 +1995,8 @@ export function SpendPrivatelyTab({
           amountUsdc: pending.amountUsdc,
           approvedGrossAmountUsdc: pending.grossAmountUsdc,
           resumeSourceTxHash: pending.sourceTxHash,
+          walletProvider: wallet.walletProvider,
+          walletProviderKey: wallet.walletProviderKey,
           onProgress: progress,
         });
         recordReceipt(receipt);
@@ -1927,6 +2015,8 @@ export function SpendPrivatelyTab({
                 amountUsdc: pending.amountUsdc,
                 sourceStellarAddress: fundingIdentity!.address,
                 sppRuntime: sppRuntime!,
+                walletProvider: wallet.walletProvider,
+                walletProviderKey: wallet.walletProviderKey,
                 resumeSourceTxHash: pending.sourceTxHash,
                 resumeStellarMintTxHash,
                 onProgress: progress,
@@ -1937,6 +2027,8 @@ export function SpendPrivatelyTab({
                 sourceId: pending.sourceId,
                 amountUsdc: pending.amountUsdc,
                 runtime: confidentialRuntime!,
+                walletProvider: wallet.walletProvider,
+                walletProviderKey: wallet.walletProviderKey,
                 resumeSourceTxHash: pending.sourceTxHash,
                 onProgress: progress,
                 onSourceBurn: sourceBurn,
@@ -2049,6 +2141,7 @@ export function SpendPrivatelyTab({
               approvedFeeBps: source.feeBps,
               reviewedSource,
               walletProvider: wallet.walletProvider,
+              walletProviderKey: wallet.walletProviderKey,
               sourceStellarAddress: fundingIdentity!.address,
               sppRuntime: sppRuntime!,
               onProgress: progress,
@@ -2064,6 +2157,7 @@ export function SpendPrivatelyTab({
               approvedFeeBps: source.feeBps,
               reviewedSource,
               walletProvider: wallet.walletProvider,
+              walletProviderKey: wallet.walletProviderKey,
               runtime: confidentialRuntime!,
               onProgress: progress,
               onSourceBurn: sourceBurn,
@@ -2166,7 +2260,10 @@ export function SpendPrivatelyTab({
 
   const startPaymentInternal = async () => {
     setPayError(null);
-    if (activePayment && !activePayment.completedAt) {
+    const existingUnsubmittedPayment = activePayment && !activePayment.completedAt && activePaymentHasNoSubmittedStage
+      ? activePayment
+      : null;
+    if (activePayment && !activePayment.completedAt && !existingUnsubmittedPayment) {
       setPayError("An existing CCTP payment is pending. Resume it below; no new burn will be submitted.");
       return;
     }
@@ -2187,14 +2284,20 @@ export function SpendPrivatelyTab({
       setPayError("Open the SPP Vault and unlock the existing primary identity before authorizing customer funding.");
       return;
     }
-    if (paymentMethod === "private" && SPP_USDC_POOL_CONTRACT_ID && !hasCurrentSppSetup()) {
+    if (paymentMethod === "private" && SPP_USDC_POOL_CONTRACT_ID && !currentSppSetupReady) {
       setPayError("Private payment identities are not ready. Review the preparation steps before authorizing funding.");
       return;
     }
     let freshPayoutBinding: { storageKey: string; address: string } | undefined;
     if (paymentMethod === "private" && SPP_USDC_POOL_CONTRACT_ID) {
       const binding = freshPayoutIdentityBinding();
-      if (!binding || binding.status !== "prepared") {
+      const bindingBelongsToExistingPayment = Boolean(
+        existingUnsubmittedPayment &&
+        binding &&
+        existingUnsubmittedPayment.payoutIdentityStorageKey === binding.storageKey &&
+        existingUnsubmittedPayment.payoutIdentityAddress === binding.address,
+      );
+      if (!binding || (binding.status !== "prepared" && !(binding.status === "active" && bindingBelongsToExistingPayment))) {
         setPayError("The fresh encrypted SPP payout identity is not ready. Complete SPP setup before funding.");
         return;
       }
@@ -2256,7 +2359,10 @@ export function SpendPrivatelyTab({
     };
     const active: ActivePaymentState = {
       version: 1,
-      startedAt: Date.now(),
+      // Recalculation/review of an unsubmitted payment keeps its durable
+      // payment id and exact payout binding. It never creates a second active
+      // record for the same customer journey.
+      startedAt: existingUnsubmittedPayment?.startedAt || Date.now(),
       destinationChain,
       merchantAddress: merchantAddress.trim(),
       amountUsdc: checkoutAmount,
@@ -2290,6 +2396,11 @@ export function SpendPrivatelyTab({
             payoutIdentityAddress: freshPayoutBinding.address,
             payoutIdentityStorageKey: freshPayoutBinding.storageKey,
           }
+        : existingUnsubmittedPayment?.payoutIdentityStorageKey
+          ? {
+              payoutIdentityAddress: existingUnsubmittedPayment.payoutIdentityAddress,
+              payoutIdentityStorageKey: existingUnsubmittedPayment.payoutIdentityStorageKey,
+            }
         : {}),
       progress: {
         stage: "planning",
@@ -2451,7 +2562,7 @@ export function SpendPrivatelyTab({
   const activeProgress = activePayment?.progress;
   const unresolvedPayment = Boolean(activePayment && !activePayment.completedAt);
   const completedPayment = activePayment?.completedAt ? activePayment : null;
-  const identityIntegrityReady = backupIntegrityVerified || hasCurrentSppSetup();
+  const identityIntegrityReady = backupIntegrityVerified || currentSppSetupReady;
   const preparationComplete = privateVaultReady && (!sppEnabled || (!sppSetupNeeded && identityIntegrityReady));
   const pendingStandardSource = activePayment?.pendingStandardCctp?.sourceChain;
   const pendingBurnSource = activePayment?.pendingBurn?.sourceChain;
@@ -2487,8 +2598,8 @@ export function SpendPrivatelyTab({
       : paying
         ? "Continuing payment…"
         : "Continue payment"
-    : paying ? "Resuming existing payment…" : "Resume existing payment (no new burn)";
-  const activePaymentHasNoSubmittedStage = Boolean(activePayment && activePayment.completedReceipts.length === 0 && !activePayment.pendingBurn && !activePayment.pendingStandardCctp && !activePayment.pendingStandardTransfer);
+        : paying ? "Continuing payment…" : "Continue payment";
+  const activePaymentHasNoSubmittedStage = Boolean(activePayment && !paymentHasSubmittedStage(activePayment));
   const recalculationRequired = Boolean(activePaymentHasNoSubmittedStage && activeProgress && (activeProgress.stage === "failed" || activeProgress.stage === "paused") && /network changed|recalculate|review the payment again|no approval or burn was submitted/i.test(activeProgress.error || ""));
   const activeElapsed = activePayment ? paymentElapsedMilliseconds(activePayment, now) : 0;
 
@@ -2536,11 +2647,11 @@ export function SpendPrivatelyTab({
 
   const handleCancelPayment = (): void => {
     if (!activePayment || activePayment.completedAt) return;
-    if (!archiveCancelledPayment(activePayment)) {
-      setPayError("The paused payment record could not be archived; it remains available for recovery.");
+    const cancellation = cancelPersistedPaymentIfSafe();
+    if (!cancellation.ok) {
+      setPayError(cancellation.reason);
       return;
     }
-    persistActivePayment(null);
     setActivePayment(null);
     setReceipts([]);
     setPayStep(null);
@@ -2559,9 +2670,29 @@ export function SpendPrivatelyTab({
     persistPaymentDraft(null);
   };
   const handleRecalculatePayment = (): void => {
-    if (!activePayment || activePayment.completedAt || activePayment.completedReceipts.length > 0 || activePayment.pendingBurn || activePayment.pendingStandardCctp || activePayment.pendingStandardTransfer) return;
-    persistActivePayment(null);
-    setActivePayment(null);
+    if (!activePayment || activePayment.completedAt || paymentHasSubmittedStage(activePayment)) return;
+    // Recalculation is a new review of the same customer journey. Preserve
+    // its durable id, payout binding and Activity visibility; only clear the
+    // operation-scoped review artifacts.
+    const plannedSourceIds = new Set((activePayment.planSnapshot?.sources || activePayment.sources).map((source) => source.id));
+    const preservedDisabledSourceIds = scannedPockets
+      .filter((source) => !plannedSourceIds.has(source.id))
+      .map((source) => source.id);
+    const recalculating: ActivePaymentState = {
+      ...activePayment,
+      pausedAt: Date.now(),
+      progress: {
+        ...(activePayment.progress || { stage: "paused", label: "Payment review needs a fresh read-only check.", requiresWalletAuthorization: false }),
+        stage: "paused",
+        label: "Payment review needs a fresh read-only check.",
+        requiresWalletAuthorization: false,
+        error: "The reviewed network context changed; recalculate and review the same payment again before authorizing.",
+        transactionHash: undefined,
+        approvalTxHash: undefined,
+      },
+    };
+    setActivePayment(recalculating);
+    persistActivePayment(recalculating);
     setReceipts([]);
     setPayStep(null);
     setPayError(null);
@@ -2576,11 +2707,15 @@ export function SpendPrivatelyTab({
       merchantAddress,
       checkoutAmount,
       dustPreferences,
-      disabledSourceIds,
+      disabledSourceIds: preservedDisabledSourceIds,
       dialogMode: "review",
       paymentMethod,
     });
+    setDisabledSourceIds(preservedDisabledSourceIds);
     setDialogMode("review");
+    void Promise.resolve(onRefreshPortfolio?.()).finally(() => {
+      setRecalculationReviewRequested(true);
+    });
   };
   const completedSourceRows = completedPayment ? buildExecutedSourceRows(completedPayment) : [];
   const completedDebit = completedSourceRows.reduce((sum, row) => sum + BigInt(row.grossUnits6), 0n);
@@ -2646,7 +2781,7 @@ export function SpendPrivatelyTab({
           onKeyDown={(event) => { if (event.key === "Escape") setDialogMode(null); }}
           className="fixed inset-0 z-50 m-0 flex min-h-full w-full max-w-none items-center justify-center border-0 bg-black/65 p-3 outline-none backdrop-blur-[2px]"
         >
-          <div className="flex max-h-[calc(100dvh-48px)] w-[calc(100vw-24px)] max-w-[1120px] min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.12] bg-[#111318] p-3 shadow-2xl sm:w-[75vw]">
+          <div className="flex max-h-[calc(100dvh-24px)] w-[calc(100vw-16px)] max-w-[1120px] min-w-0 flex-col overflow-hidden rounded-xl border border-white/[0.12] bg-[#111318] p-2.5 shadow-2xl sm:w-[75vw] lg:max-h-[calc(100dvh-32px)]">
             <div className="flex shrink-0 items-start justify-between gap-4 border-b border-white/[0.08] py-2">
               <div className="min-w-0">
                 <div className="text-[11px] font-medium text-sky-300">{paymentMethod === "private" ? "Private payment" : "Standard payment"}</div>
@@ -2663,8 +2798,9 @@ export function SpendPrivatelyTab({
                 {sppEnabled && <>
                   <div className="flex items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
                     <div><div className="text-xs font-medium text-white">Prepare private payment identities</div><div className="mt-0.5 text-[11px] text-slate-500">Reuse the funding identity and create the required fresh payout identity</div></div>
-                    {!sppSetupNeeded ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={() => void handlePrepareIdentities()} disabled={!privateVaultReady || preparationBusy || sppBackupBusy} className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-40">{preparationBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{preparationBusy ? "Preparing…" : "Prepare identities"}</button>}
+                    {payoutBindingBlocked ? <span className="inline-flex items-center gap-1 text-[11px] text-amber-200"><ShieldAlert className="h-3.5 w-3.5" />Recovery required</span> : !sppSetupNeeded ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Ready</span> : <button type="button" onClick={() => void handlePrepareIdentities()} disabled={!privateVaultReady || preparationBusy || sppBackupBusy} className="inline-flex min-h-[36px] items-center gap-2 rounded-md border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 disabled:cursor-not-allowed disabled:opacity-40">{preparationBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{preparationBusy ? "Preparing…" : "Prepare identities"}</button>}
                   </div>
+                  {payoutBindingBlocked && <p role="alert" className="mt-2 text-[11px] leading-4 text-amber-100">An existing payment or active payout binding needs recovery. Tacenda will not create a replacement identity from this screen.</p>}
                   {!sppSetupNeeded && freshPayoutIdentityBinding() && <div className="rounded-lg border border-emerald-500/15 bg-emerald-500/[0.04] px-3 py-2 text-[10px] text-slate-400">Fresh payout identity bound: <span className="font-mono text-emerald-200">{shortAddress(freshPayoutIdentityBinding()!.address)}</span><span className="ml-1 text-slate-500">(independent from the reused funding identity)</span></div>}
                   <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-2.5">
                     <div className="flex items-center justify-between gap-3"><div><div className="text-xs font-medium text-white">Verify encrypted recovery records</div><div className="mt-0.5 text-[11px] text-slate-500">Local integrity and address binding are checked automatically; export is optional disaster recovery.</div></div>{identityIntegrityReady ? <span className="inline-flex items-center gap-1 text-[11px] text-emerald-300"><CircleCheck className="h-3.5 w-3.5" />Integrity verified</span> : <span className="text-[11px] text-slate-500">Prepare identities first</span>}</div>
@@ -2686,7 +2822,7 @@ export function SpendPrivatelyTab({
                 {preparationError && <div role="alert" className="rounded-lg border border-amber-500/30 bg-amber-500/[0.06] px-3 py-2 text-[11px] leading-5 text-amber-100">{preparationError}</div>}
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="space-y-2">
                 <div className="grid grid-cols-2 gap-2 text-[11px] lg:grid-cols-5">
                   <div className="rounded-lg bg-[#090A0D] px-3 py-2.5"><span className="block text-slate-500">Recipient</span><span className="mt-1 block font-mono font-semibold tabular-nums text-white">${displayAmountUnits(validTargetUnits)} USDC</span></div>
                   <div className="rounded-lg bg-[#090A0D] px-3 py-2.5"><span className="block text-slate-500">Destination</span><span className="mt-1 block font-medium text-white">{CCTP_EVM_TESTNET_ROUTES[destinationChain].label}</span></div>
@@ -2736,7 +2872,7 @@ export function SpendPrivatelyTab({
               </div>
             )}
             </div>
-            <div className="sticky bottom-0 shrink-0 border-t border-white/[0.08] bg-[#111318] py-2.5">
+            <div className="sticky bottom-0 shrink-0 border-t border-white/[0.08] bg-[#111318] py-2">
               {dialogMode === "prepare" ? (
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <span className="text-[11px] text-slate-500">Preparation never submits customer USDC</span>
@@ -2747,8 +2883,8 @@ export function SpendPrivatelyTab({
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center justify-end gap-2">
-                  <button type="button" onClick={() => setDialogMode(null)} disabled={startingPayment || paying} className="min-h-[40px] rounded-lg border border-white/[0.1] px-3.5 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40">Back to edit</button>
-                  <button type="button" onClick={() => void startPayment()} disabled={startingPayment || paying} className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">
+                  <button type="button" onClick={() => setDialogMode(null)} disabled={startingPayment || paying} className="min-h-[40px] rounded-lg border border-white/[0.1] px-3.5 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.04] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]">Back to edit</button>
+                  <button type="button" onClick={() => void startPayment()} disabled={startingPayment || paying} className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]">
                     {startingPayment || paying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ArrowRight className="h-3.5 w-3.5" />}
                     {startingPayment && !paying ? "Preparing payment…" : paying ? "Processing payment…" : "Start payment"}
                   </button>
@@ -2760,32 +2896,46 @@ export function SpendPrivatelyTab({
       )}
 
       <div className="grid min-w-0 gap-3 lg:grid-cols-[3fr_2fr]">
-        <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment ? "hidden" : "space-y-2 rounded-xl border border-sky-500/25 bg-[#111318] p-3"} min-w-0 lg:col-span-1`}>
+        {persistenceDiagnostics && (persistenceDiagnostics.active.present || persistenceDiagnostics.payout.present) && <details className={`lg:col-span-2 rounded-lg border px-3 py-2.5 text-[11px] ${persistenceDiagnostics.binding === "matches-active-payment" ? "border-sky-500/15 bg-sky-500/[0.03]" : "border-amber-500/30 bg-amber-500/[0.05]"}`}>
+          <summary className="cursor-pointer font-medium text-slate-200">Payment recovery status (safe metadata)</summary>
+          <div className="mt-2 grid gap-x-4 gap-y-1.5 text-slate-400 sm:grid-cols-2 lg:grid-cols-4">
+            <span>Saved payment <strong className="font-mono font-medium text-slate-200">{persistenceDiagnostics.active.paymentId || "Not available"}</strong></span>
+            <span>Draft link <strong className="font-medium text-slate-200">{persistenceDiagnostics.draftRelation === "matches-active-fields" ? "Matches active fields" : persistenceDiagnostics.draftRelation === "differs-from-active" ? "Differs from active" : persistenceDiagnostics.draftRelation === "cannot-link-draft" ? "Cannot link by ID" : "No draft"}</strong></span>
+            <span>Activity record <strong className="font-medium text-slate-200">{persistenceDiagnostics.activityRecordVisible ? "Visible" : "Not visible"}</strong></span>
+            <span>Local transaction stage <strong className="font-medium text-slate-200">{persistenceDiagnostics.localTransactionStage === "none-recorded" ? "None recorded" : persistenceDiagnostics.localTransactionStage === "recorded" ? "Recorded" : "Unknown"}</strong></span>
+            <span>Payout identity <strong className="font-mono font-medium text-slate-200">{persistenceDiagnostics.payout.addressHint || "Not available"}</strong></span>
+            <span>Payout status <strong className="font-medium text-slate-200">{persistenceDiagnostics.payout.status || "Not available"}</strong></span>
+            <span>Binding <strong className="font-medium text-slate-200">{persistenceDiagnostics.binding === "matches-active-payment" ? "Matches saved payment" : persistenceDiagnostics.binding.replaceAll("-", " ")}</strong></span>
+            <span>Wallet request <strong className="font-medium text-slate-200">{persistenceDiagnostics.active.requiresWalletAuthorization === true ? "Authorization required" : persistenceDiagnostics.active.requiresWalletAuthorization === false ? "None recorded" : "Unknown"}</strong></span>
+          </div>
+          <p className="mt-2 border-t border-white/[0.08] pt-2 text-[10px] leading-4 text-slate-500">This panel reads lifecycle metadata only. “None recorded” is not proof that no on-chain transaction exists; on-chain outcome still requires the normal recovery verification path.</p>
+        </details>}
+        <form onSubmit={(event) => { event.preventDefault(); handleReviewPayment(); }} className={`${unresolvedPayment ? "hidden" : "space-y-1.5 rounded-xl border border-sky-500/25 bg-[#111318] p-2.5"} min-w-0 lg:col-span-1`}>
           <div className="flex flex-wrap items-start justify-between gap-2">
             <div><div className="text-[10px] font-medium text-sky-300">{withdrawalMode ? "Private Vault withdrawal" : "Pay"}</div><h2 className="mt-0.5 text-base font-semibold tracking-tight text-white">{withdrawalMode ? "Withdraw from your Private Vault" : "Pay a merchant from your real balances"}</h2><p className="mt-0.5 text-[11px] leading-4 text-slate-400">{withdrawalMode ? "Move your own private USDC to a destination wallet. The existing private settlement engine remains the authorization boundary." : "Choose how the payment is delivered, then review the exact route before authorization."}</p></div>
-            {!withdrawalMode && !session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
+            {!withdrawalMode && !session.connected && <button type="button" onClick={onOpenWalletPicker} className="inline-flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 text-xs font-semibold text-sky-200 lg:min-h-[32px]"><Wallet className="h-3.5 w-3.5" />Connect wallet</button>}
           </div>
 
           {!withdrawalMode && session.evmAddress && <div className="rounded-lg border border-white/[0.08] bg-[#090A0D] px-3 py-1.5 text-[11px] text-slate-400"><div className="flex min-h-[30px] items-center justify-between gap-2"><span className="min-w-0 truncate font-medium text-slate-300"><Wallet className="mr-1.5 inline-block h-3.5 w-3.5 align-text-bottom text-sky-400" />External funding wallet <span className="text-slate-500">(EVM)</span> <span className="ml-1 font-mono text-[10px] text-slate-200" title={session.evmAddress}>{shortAddress(session.evmAddress)}</span></span><button type="button" onClick={() => void copyFundingWallet()} className="shrink-0 rounded-md border border-white/[0.1] px-2.5 py-1.5 text-[10px] font-semibold text-slate-200 transition-colors hover:bg-white/[0.05]">{walletCopied ? "Copied" : "Copy full address"}</button></div><details className="border-t border-white/[0.06] pt-1"><summary className="cursor-pointer text-[10px] text-sky-300">Inspect address and privacy boundary</summary><p className="mt-1 text-[10px] text-slate-500">This is the connected EVM funding wallet. It is separate from the app-managed Stellar funding and payout identities.</p><code className="mt-1 block break-all rounded bg-[#111318] p-1.5 font-mono text-[10px] text-slate-300">{session.evmAddress}</code></details></div>}
 
           {withdrawalMode ? <div className="rounded-lg border border-emerald-400/20 bg-emerald-400/[0.05] p-2 text-[11px] leading-4 text-emerald-100">Private Vault withdrawal is selected. Only the synchronized Vault balance can fund this request; no external wallet balance is used.</div> : <fieldset className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-2"><legend className="px-1 text-[10px] font-medium text-slate-300">Settlement mode</legend><div className="grid gap-1.5 sm:grid-cols-2"><button type="button" aria-pressed={paymentMethod === "private"} onClick={() => setPaymentMethod("private")} className={`rounded-lg border px-2 py-1.5 text-left transition-colors ${paymentMethod === "private" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-[11px] font-semibold text-white">Private</span><span className="mt-0.5 block text-[10px] leading-4 text-slate-400">Pay without directly exposing your primary wallet to the recipient.</span></button><button type="button" aria-pressed={paymentMethod === "standard"} onClick={() => setPaymentMethod("standard")} className={`rounded-lg border px-2 py-1.5 text-left transition-colors ${paymentMethod === "standard" ? "border-sky-400/50 bg-sky-400/[0.08]" : "border-white/[0.08] bg-[#111318] hover:border-white/[0.2]"}`}><span className="block text-[11px] font-semibold text-white">Standard</span><span className="mt-0.5 block text-[10px] leading-4 text-slate-400">Make a regular payment without added privacy protection.</span></button></div>{paymentMethod === "standard" && <p className="mt-1.5 text-[10px] leading-4 text-slate-500">Standard mode uses supported external wallet balances and pays network gas separately.</p>}</fieldset>}
 
-          <div className="grid gap-2 sm:grid-cols-2">
-            <div><label htmlFor="merchant-destination" className="mb-1 block text-[10px] font-medium text-slate-400">Destination network</label><select id="merchant-destination" value={destinationChain} onChange={(event) => setDestinationChain(event.target.value as DestinationChain)} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-[11px] font-medium text-white outline-none focus:border-sky-500/60">{DESTINATIONS.map((chain) => <option key={chain} value={chain}>{CCTP_EVM_TESTNET_ROUTES[chain].label}</option>)}</select></div>
-            <div><label htmlFor="merchant-amount" className="mb-1 block text-[10px] font-medium text-slate-400">{withdrawalMode ? "Withdrawal amount (USDC)" : "Recipient amount (USDC)"}</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} placeholder="0.00" aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-white outline-none focus:border-sky-500/60" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
-            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1 block text-[10px] font-medium text-slate-400">{withdrawalMode ? "Destination wallet address" : "Recipient wallet address"}</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder={`${CCTP_EVM_TESTNET_ROUTES[destinationChain].label} recipient 0x…`} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-500/60" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            <div><label htmlFor="merchant-destination" className="mb-1 block text-[10px] font-medium text-slate-400">Destination network</label><select id="merchant-destination" value={destinationChain} onChange={(event) => setDestinationChain(event.target.value as DestinationChain)} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 text-[11px] font-medium text-white outline-none focus:border-sky-500/60 lg:min-h-[32px]">{DESTINATIONS.map((chain) => <option key={chain} value={chain}>{CCTP_EVM_TESTNET_ROUTES[chain].label}</option>)}</select></div>
+            <div><label htmlFor="merchant-amount" className="mb-1 block text-[10px] font-medium text-slate-400">{withdrawalMode ? "Withdrawal amount (USDC)" : "Recipient amount (USDC)"}</label><input id="merchant-amount" type="text" inputMode="decimal" value={checkoutAmount} onChange={(event) => setCheckoutAmount(event.target.value)} placeholder="0.00" aria-invalid={checkoutAmount.length > 0 && validTargetUnits === null ? true : undefined} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 font-mono text-sm font-semibold tabular-nums text-white outline-none focus:border-sky-500/60 lg:min-h-[32px]" />{checkoutAmount.length > 0 && validTargetUnits === null && <p className="mt-1 text-[10px] text-slate-500">Enter a positive USDC amount with up to 6 decimals.</p>}</div>
+            <div className="sm:col-span-2"><label htmlFor="merchant-address" className="mb-1 block text-[10px] font-medium text-slate-400">{withdrawalMode ? "Destination wallet address" : "Recipient wallet address"}</label><input id="merchant-address" value={merchantAddress} onChange={(event) => setMerchantAddress(event.target.value)} placeholder={`${CCTP_EVM_TESTNET_ROUTES[destinationChain].label} recipient 0x…`} className="min-h-[40px] w-full rounded-lg border border-white/[0.1] bg-[#090A0D] px-3 py-1.5 font-mono text-[11px] text-white outline-none focus:border-sky-500/60 lg:min-h-[32px]" /><p className="mt-1 text-[10px] text-slate-500">Used exactly as entered; never replaced with the connected wallet.</p></div>
           </div>
 
           <section className="rounded-lg border border-white/[0.08] bg-[#090A0D] p-2">
             <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-2 text-[11px] font-medium text-slate-300"><Layers className="h-3.5 w-3.5 text-sky-400" />Funding sources</div><span className="text-[10px] text-slate-500">Select the sources to use</span></div>
-            {scannedPockets.length === 0 ? <p className="mt-3 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-2 space-y-1.5">{scannedPockets.map((source) => {
+            {scannedPockets.length === 0 ? <p className="mt-2 text-xs text-slate-500">Connect a live wallet and refresh balances to discover executable USDC sources.</p> : <div className="mt-1.5 space-y-1">{scannedPockets.map((source) => {
               const lockedVault = source.id === "stellar-vault" && source.balanceKnown === false;
               const excludedByMode = paymentMethod === "standard" && source.chainId === "stellar";
               const excludedByWithdrawal = withdrawalMode && source.chainId !== "stellar";
               const disabled = disabledSourceIds.includes(source.id) || lockedVault || excludedByMode || excludedByWithdrawal;
               const plan = computedSources.find((item) => item.id === source.id);
               const finality = quotes.sourceFinality[String(source.chainId)];
-              return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => lockedVault && paymentMethod === "private" ? (setPreparationError(null), setDialogMode("prepare")) : excludedByMode || excludedByWithdrawal ? undefined : setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[38px] w-full items-center gap-2 rounded-lg border px-2.5 py-1 text-left transition-colors active:scale-[0.98] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-70" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-medium text-white">{source.label}</span><span className="block truncate font-mono text-[10px] tabular-nums text-slate-400">{lockedVault ? "Locked — unlock Vault to read available balance" : excludedByWithdrawal ? "Not used for Vault withdrawal" : excludedByMode ? "Not used in Standard mode" : `Available $${pocketBalanceDisplay(source)}${plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}${finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}`}</span></span>{lockedVault ? <span className="shrink-0 rounded-md border border-sky-400/30 px-2 py-1 text-[10px] font-semibold text-sky-200">Unlock Vault</span> : excludedByMode || excludedByWithdrawal ? <span className="text-[10px] text-slate-500">Excluded</span> : disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>;
+              return <button key={source.id} type="button" aria-pressed={!disabled} onClick={() => lockedVault && paymentMethod === "private" ? (setPreparationError(null), setDialogMode("prepare")) : excludedByMode || excludedByWithdrawal ? undefined : setDisabledSourceIds((current) => current.includes(source.id) ? current.filter((id) => id !== source.id) : [...current, source.id])} className={`flex min-h-[40px] w-full items-center gap-2 rounded-lg border px-2.5 py-1 text-left transition-colors active:scale-[0.98] lg:min-h-[32px] ${disabled ? "border-white/[0.05] bg-[#111318] opacity-70" : "border-sky-500/20 bg-sky-500/[0.04] hover:border-sky-500/45"}`}><ChainTokenBadge chainId={source.chainId ?? source.id} chainName={source.chain} symbol="USDC" /><span className="min-w-0 flex-1"><span className="block truncate text-[11px] font-medium text-white">{source.label}</span><span className="block truncate font-mono text-[10px] tabular-nums text-slate-400">{lockedVault ? "Locked — unlock Vault to read available balance" : excludedByWithdrawal ? "Not used for Vault withdrawal" : excludedByMode ? "Not used in Standard mode" : `Available $${pocketBalanceDisplay(source)}${plan ? ` · plan $${formatUnits6(plan.amountUnits6)}` : " · no contribution"}${finality ? ` · ${finality === 1000 ? "Fast" : "Standard"}` : ""}`}</span></span>{lockedVault ? <span className="shrink-0 rounded-md border border-sky-400/30 px-2 py-1 text-[10px] font-semibold text-sky-200">Unlock Vault</span> : excludedByMode || excludedByWithdrawal ? <span className="text-[10px] text-slate-500">Excluded</span> : disabled ? <span className="text-[10px] text-slate-500">Excluded</span> : <Check className="h-4 w-4 shrink-0 text-sky-300" />}</button>;
             })}</div>}
             {gasBlockedSources.length > 0 && <div className="mt-3 rounded-md border border-amber-500/25 bg-amber-500/[0.05] px-3 py-2 text-[10px] leading-4 text-amber-100"><div className="font-medium">{hasUnknownGasBlock ? "Network gas could not be verified" : "Insufficient network gas"}</div>{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => { const eligibility = gasEligibility[chain as CctpEvmChain]; return <div key={chain} className="mt-1 flex items-center justify-between gap-3"><span>{isEvmSourceChain(chain) ? CCTP_EVM_TESTNET_ROUTES[chain].label : chain}</span><span className="text-right text-amber-200">{eligibility?.status === "unknown" ? "Retry required" : "Insufficient native ETH"}</span></div>; })}<div className="mt-1 text-amber-100/70">{hasUnknownGasBlock ? "No authorization was requested. Retry the network gas check to restore this source when the read-only check succeeds." : "The source remains excluded until it has enough native gas. Your utilization ceiling and authorized debit are not increased silently."}</div>{hasUnknownGasBlock && <><button type="button" onClick={handleRetryGasCheck} disabled={reviewBusy || retryGasBusy} className="mt-2 inline-flex min-h-[34px] items-center gap-2 rounded-md border border-amber-300/40 px-2.5 py-1.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-300/10 disabled:cursor-not-allowed disabled:opacity-50">{retryGasBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}{retryGasBusy ? "Checking gas…" : "Retry gas check"}</button><details className="mt-2 border-t border-amber-500/20 pt-2 text-slate-400"><summary className="cursor-pointer">Technical details</summary><div className="mt-1 space-y-1 font-mono">{Array.from(new Set(gasBlockedSources.map((source) => String(source.chainId)))).map((chain) => <div key={chain}>{CCTP_EVM_TESTNET_ROUTES[chain as CctpEvmChain]?.label || chain}: {gasEligibility[chain as CctpEvmChain]?.reason || "Gas check failed."}</div>)}</div></details></>}</div>}
             <details className="group mt-3 border-t border-white/[0.08] pt-3"><summary className="flex cursor-pointer list-none items-center justify-between gap-3 text-[11px] font-medium text-slate-300"><span>Funding preferences</span><span className="flex items-center gap-2 text-[10px] text-slate-500"><span>{dustPreferences.fundingPriority === "smallest" ? "Smallest first" : "Largest first"} · {dustPreferences.utilizationPercent}% ceiling · {dustPreferences.adaptiveIncrease ? "Adaptive on" : "Adaptive off"}</span><ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" /></span></summary><div className="mt-3 grid gap-2 sm:grid-cols-2"><label className={selectedFundingSourceCount > 1 ? "text-[11px] text-slate-400" : "text-[11px] text-slate-600"}>Funding priority<select value={dustPreferences.fundingPriority} disabled={selectedFundingSourceCount <= 1} onChange={(event) => setDustPreferences((current) => ({ ...current, fundingPriority: event.target.value as FundingPriority }))} aria-label="Funding priority" className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60"><option value="smallest">Smallest balances first</option><option value="largest">Largest balances first</option></select></label><label className="text-[11px] text-slate-400">Utilization ceiling<select id="dust-utilization" value={dustPreferences.utilizationPercent} onChange={(event) => setDustPreferences((current) => ({ ...current, utilizationPercent: Number(event.target.value) }))} className="mt-1.5 min-h-[38px] w-full rounded-md border border-white/[0.1] bg-[#111318] px-2.5 text-[11px] text-slate-300 outline-none focus:border-sky-500/60">{[5, 25, 50, 75, 100].map((percent) => <option key={percent} value={percent}>{percent}% of each source</option>)}</select></label><label className="flex items-start gap-2 text-[11px] text-slate-400 sm:col-span-2"><input type="checkbox" checked={dustPreferences.adaptiveIncrease} onChange={(event) => setDustPreferences((current) => ({ ...current, adaptiveIncrease: event.target.checked }))} className="mt-0.5 accent-sky-400" /><span>Adaptive increase in 5-point steps when the strict ceiling cannot cover the requested amount</span></label>{effectiveUtilizationPercent > dustPreferences.utilizationPercent && <p className="text-[10px] text-amber-300 sm:col-span-2">Planner raised utilization to {effectiveUtilizationPercent}% to cover the requested amount.</p>}</div></details>
@@ -2796,11 +2946,15 @@ export function SpendPrivatelyTab({
 
 
           {payError && <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-200">{payError}</div>}
-          <button type="submit" disabled={paying || reviewBusy || readinessBusy || retryGasBusy || unresolvedPayment || validTargetUnits === null} className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40">{reviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}</button>
+          <button type="submit" disabled={paying || reviewBusy || readinessBusy || retryGasBusy || unresolvedPayment || validTargetUnits === null} className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-sky-400 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px]">{reviewBusy ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowRight className="h-4 w-4" />}{unresolvedPayment ? "Resume active payment below" : reviewBusy ? "Checking live wallet authorizations…" : "Review payment"}</button>
         </form>
 
         {unresolvedPayment && activePayment && <section role="status" aria-live="polite" className={`space-y-3 rounded-xl border p-3 lg:col-span-1 ${activeStatus.tone === "amber" ? "border-amber-500/[0.3] bg-amber-500/[0.06]" : activeStatus.tone === "sky" ? "border-sky-500/25 bg-sky-500/[0.05]" : "border-white/[0.08] bg-[#111318]"}`}><div className="flex flex-wrap items-center justify-between gap-2"><div><div className={`font-semibold ${activeStatus.tone === "amber" ? "text-amber-100" : activeStatus.tone === "sky" ? "text-sky-100" : "text-white"}`}>{activeStatus.label}</div><div className="mt-0.5 text-[11px] text-slate-400">{activePayment.merchantAddress} · {CCTP_EVM_TESTNET_ROUTES[activePayment.destinationChain].label}</div></div><span className="font-mono tabular-nums text-[11px] text-slate-400">Elapsed {formatElapsed(activeElapsed)}</span></div><ol aria-label="Payment progress" className="flex items-center gap-1.5 overflow-x-auto py-1 text-[10px]" data-stage={activeProgress?.stage || "unknown"}>{paymentProgressStages(activePayment, activeProgress || null).map((stage, index, stages) => <React.Fragment key={stage.key}><li aria-current={stage.status === "active" ? "step" : undefined} className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 ${stage.status === "completed" ? "bg-emerald-500/10 text-emerald-200" : stage.status === "active" ? "bg-sky-500/15 font-semibold text-sky-100 ring-1 ring-sky-400/30" : "bg-white/[0.04] text-slate-500"}`}><span className="font-mono">{stage.status === "completed" ? "✓" : index + 1}</span>{stage.label}</li>{index < stages.length - 1 && <li aria-hidden="true" className={`h-px min-w-4 flex-1 ${stage.status === "completed" ? "bg-emerald-400/50" : "bg-white/10"}`} />}</React.Fragment>)}</ol><div className="grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-2"><span>Current operation <strong className="font-medium text-white">{customerProgressLabel(activeProgress)}</strong></span><span>Authorization <strong className="font-medium text-white">{activeProgress?.requiresWalletAuthorization ? "Action required in wallet" : "No customer action pending"}</strong></span><span>Cross-chain status <strong className="font-medium text-white">{customerAttestationLabel(activeProgress?.attestationStatus)}</strong></span><span>Last successful check <strong className="font-medium text-white">{formatCheckTime(activeProgress?.lastSuccessfulCheckAt)}</strong></span></div><AuthorizationContextPanel context={activeProgress?.authorizationContext} />{activeProgress?.estimate && <p className="text-[11px] text-slate-300">Circle average for this source route: {activeProgress.estimate}; this is an estimate, not a guarantee.</p>}{activeProgress?.error && <p className={`text-[11px] ${activeProgress.stage === "failed" ? "text-amber-200" : "text-slate-400"}`}>{activeProgress.error}</p>}<details className="border-t border-white/[0.08] pt-2"><summary className="cursor-pointer text-[11px] font-medium text-slate-300">Transaction details ({paymentTransactionDetails(activePayment).length})</summary><div className="mt-2 space-y-1.5 font-mono text-[10px] text-slate-300">{paymentTransactionDetails(activePayment).map((detail) => detail.url ? <a key={`${detail.label}-${detail.hash}`} href={detail.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-2 hover:text-white"><span>{detail.label}</span><span className="truncate">{detail.hash}</span><ExternalLink className="h-3 w-3 shrink-0" /></a> : <div key={`${detail.label}-${detail.hash}`} className="flex items-center justify-between gap-2"><span className="font-sans text-slate-400">{detail.label}</span><span className="truncate">{detail.hash}</span></div>)}</div></details>{activeStatus.tone === "amber" || activeStatus.tone === "sky" ? <>{recalculationRequired ? <button type="button" onClick={handleRecalculatePayment} className="min-h-[40px] rounded-lg bg-sky-500 px-3 text-[11px] font-semibold text-slate-950 hover:bg-sky-400">Recalculate and review</button> : <button type="button" onClick={() => void handleResumePayment()} disabled={recoveryActionDisabled} className="min-h-[40px] rounded-lg border border-sky-400/40 bg-sky-400/10 px-3 text-[11px] font-semibold text-sky-100 transition-colors hover:bg-sky-400/20 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">{recoveryActionLabel}</button>}{(activeProgress?.stage === "paused" || activeProgress?.stage === "failed") && <><button type="button" onClick={handleCancelPayment} disabled={paying} className="ml-2 min-h-[40px] rounded-lg border border-white/[0.12] px-3 text-[11px] font-semibold text-slate-300 transition-colors hover:bg-white/[0.05] active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50">Cancel payment</button>{standardRecoveryCheckError && activePaymentIsStandard && <p className="mt-2 text-[11px] text-amber-200">{standardRecoveryCheckError}</p>}</>}</> : <p className="text-[11px] text-slate-500">No customer action is required while this stage is waiting or relaying automatically.</p>}</section>}
 
+
+        {payoutBindingBlocked && !unresolvedPayment && <section className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3 lg:col-span-2" role="status" aria-live="polite" data-testid="payment-recovery-card"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2 text-xs font-semibold text-amber-100"><ShieldAlert className="h-3.5 w-3.5" />Payment recovery required</div><p className="mt-1.5 max-w-2xl text-[11px] leading-5 text-amber-100/75">Tacenda found a blocking payout-identity record but no active payment that this origin can continue. The record has not been replaced or discarded. Refresh the saved state or open Activity to reconcile the original payment.</p></div><span className="font-mono text-[10px] text-slate-400">{persistenceDiagnostics?.binding || "reconciling"}</span></div><div className="mt-2 grid gap-x-4 gap-y-1.5 text-[11px] text-slate-300 sm:grid-cols-3"><span>Saved payment <strong className="font-medium text-white">{persistenceDiagnostics?.active.paymentId || "not visible"}</strong></span><span>Payout identity <strong className="font-mono font-medium text-white">{persistenceDiagnostics?.payout.addressHint || "not visible"}</strong></span><span>On-chain result <strong className="font-medium text-white">Not read by this check</strong></span></div><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => { setPayError(null); reconcilePersistedPaymentState(); }} disabled={!paymentPersistenceReady} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-sky-500 px-3.5 text-[11px] font-semibold text-slate-950 transition hover:bg-sky-400 disabled:cursor-not-allowed disabled:opacity-50"><RefreshCw className="h-3.5 w-3.5" />Refresh payment status</button><button type="button" onClick={onOpenActivity} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]">Open Activity</button></div></section>}
+
+        {unresolvedPayment && activePayment && <button type="button" onClick={() => { setPayError(null); reconcilePersistedPaymentState(); }} className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-white/[0.12] px-3.5 text-[11px] font-semibold text-slate-300 transition hover:bg-white/[0.05]" data-testid="refresh-payment-status"><RefreshCw className="h-3.5 w-3.5" />Refresh payment status</button>}
 
         <aside className="min-w-0 space-y-2 lg:col-span-1">
           {!withdrawalMode && <ConnectedWalletAssets
