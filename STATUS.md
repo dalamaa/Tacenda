@@ -3,7 +3,7 @@
 ## MetaMask Account 2 Receive #1 provider-binding correction — 2027-01-01
 
 Status: **LOCALLY VERIFIED THROUGH THE FIRST METAMASK APPROVAL PROMPT; NO
-TRANSACTION SUBMITTED; LOCAL PUBLICATION COMMIT PENDING**.
+TRANSACTION SUBMITTED; PUBLISHED TO `dalamaa/Tacenda` `main`**.
 
 The independent Receive #1 checkout now uses explicit EIP-6963 MetaMask
 identity when available and carries the selected discovery key through review,
@@ -23,7 +23,9 @@ request-bound Stellar destination and CCTP domains. See
 
 The recipient Vault, Receive #1 request and identities remain preserved. No
 full regression suite was rerun. Existing unrelated dirty files remain
-excluded from the publication set; push remains outside this local checkpoint.
+excluded from the publication set. The GitHub push published source and
+documentation to `main`; deployment behavior remains subject to the repository
+hosting configuration and was not claimed from this local browser check.
 
 ## Post-cancellation private payment evidence checkpoint — published 2026-12-31
 

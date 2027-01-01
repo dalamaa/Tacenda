@@ -24,8 +24,10 @@ The exact burn parameters and browser evidence are in
 The next customer action is to approve only that exact allowance after checking
 Account 2, Base Sepolia, native USDC and the TokenMessenger address. Do not
 approve the later burn until it is separately displayed and reviewed. The
-changes are ready for a narrow local publication commit; unrelated dirty files
-remain unstaged and no push has occurred.
+changes were published in local commit `fd82370` to `dalamaa/Tacenda` `main`;
+unrelated dirty files remain unstaged. This is source publication, not proof of
+a hosted deployment, and no deployment status is claimed from the local
+browser check.
 
 ## Verified post-cancellation payment checkpoint — published 2026-12-31
 
