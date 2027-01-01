@@ -1,5 +1,74 @@
 # Tacenda project status
 
+## Connected Wallet Assets USDT visibility correction — 2027-01-01
+
+Status: **LOCALLY VERIFIED; NO FINANCIAL TRANSACTION PERFORMED**.
+
+The portfolio API already returned the Ethereum Sepolia USDT balance, but the
+collapsed network summary displayed only the USDC subtotal. The summary now
+includes non-USDC discovered token balances, so the 100 USDT appears under
+Ethereum Sepolia in All discovered as `not Private Pay eligible`. The existing
+supported-USDC filter and Private Pay source selection are unchanged.
+
+Focused UI and Pay regressions pass **11/11** and **6/6**; TypeScript and the
+production build pass. No wallet, browser storage, balance or transaction state
+was accessed or changed.
+
+## Public submission entry-point correction — 2027-01-01
+
+Status: **LOCALLY VERIFIED; NO FINANCIAL TRANSACTION PERFORMED**.
+
+The public submission experience no longer exposes the Demo Simulator toggle,
+the sample fragmented wallet, or the Guided Demo header link. Next.js redirects
+`/guided-demo` to `/` while retaining `frontend/src/app/guided-demo/` unchanged
+as rollback material. Real wallet connection, Pay, Receive, Vault, Activity and
+Gas Station code paths remain in the live application; no transaction logic was
+changed and no browser or wallet state was modified.
+
+README navigation now presents the actual `/` workspace as the starting point.
+The simulator screenshot is omitted from the submission screenshot manifest but
+the file remains preserved for historical rollback context.
+
+Focused UI/Gas Station regressions pass **32/32**; TypeScript and production
+build pass. A separate temporary Chrome profile rendered the real application at
+1440px, 390px and 360px with no horizontal overflow. Pay, Receive, Vault,
+Activity and Pay return navigation were clicked without wallet prompts. The
+built app returned HTTP 200 for `/` and HTTP 307 from `/guided-demo` to `/`.
+Existing browser profiles, wallet sessions, Vault data and Testnet state were
+not accessed or changed.
+
+## Final sponsor security and submission accuracy review — 2027-01-01
+
+Status: **LOCALLY VERIFIED; NO FINANCIAL TRANSACTION PERFORMED**.
+
+The smart-account relayer now requires host-function-bound address
+authorization for smart-account execution and deployment. Unauthenticated
+direct token/SAC operations are rejected; the only intentionally permissionless
+operation is the shaped CCTP `mint_and_forward` path. Server-side sponsor
+controls add request-size, duplicate-request, per-client/global rate,
+concurrency and prepared-fee limits. Stellar Testnet simulation remains the
+boundary that verifies the submitted authorization signature, nonce and
+expiration; the route does not independently verify WebAuthn cryptography.
+
+Focused relayer tests pass 3/3. The deterministic CI-equivalent frontend suite
+passes 176/176; TypeScript, diff checks and production build pass. No wallet,
+Vault, browser state or Testnet transaction was accessed or changed.
+
+`rules.md` now labels Receive as manual/request-bound rather than a genuine
+muxed-invoice capability and labels auditor/selective disclosure as incomplete.
+README navigation now leads with five capabilities, verified Receive #1 and Gas
+Station evidence, and exact clone/setup steps. The production-only package-lock
+audit reports 28 advisories; no indiscriminate
+dependency upgrade was applied. A minimal GitHub Actions workflow runs the
+locked deterministic checks, TypeScript and production build while excluding
+the live-RPC and local-Chromium tests.
+
+Remaining blockers: the deployed Next.js/dependency tree still has advisories
+requiring a separately reviewed upgrade, and the relayer's in-memory abuse
+controls are per process rather than a distributed quota. Permissionless CCTP
+forwarding remains intentionally callable, bounded by contract validation and
+the sponsor controls above.
+
 ## Guided Demo implementation — 2027-01-01
 
 Status: **IMPLEMENTED BUT UNVERIFIED FOR RENDERED BROWSER ACCEPTANCE**.

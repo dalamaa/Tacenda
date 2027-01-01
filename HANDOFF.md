@@ -1,5 +1,59 @@
 # Tacenda handoff
 
+## Connected Wallet Assets USDT visibility correction — 2027-01-01
+
+The Ethereum Sepolia USDT discovery path was already correct. The missing
+visible balance was a collapsed network-summary issue: groups with USDC showed
+only the USDC subtotal and hid other discovered token symbols until Details was
+opened. `ConnectedWalletAssets` now includes non-USDC balances in the All
+discovered summary, including `100 USDT · not Private Pay eligible`, while the
+Supported funding view and Private Pay USDC filter remain unchanged.
+
+Evidence: UI regression **11/11**, Pay regression **6/6**, TypeScript and
+production build pass. No wallet, browser storage, balance or transaction state
+was accessed or changed.
+
+## Public submission entry-point correction — 2027-01-01
+
+The public header no longer exposes the Demo Simulator / Live Testnet toggle,
+the sample fragmented wallet, or `Explore Guided Demo`. Next.js redirects
+`/guided-demo` to `/` while the existing Guided Demo source and styles remain
+unchanged as rollback material. The real Testnet-first application and its
+wallet, Pay, Receive, Vault, Activity and Gas Station flows are unchanged.
+
+README navigation points judges to the actual `/` workspace, and the historical
+simulator screenshot is no longer listed as a submission capture. Focused UI/Gas
+Station regressions pass **32/32**, TypeScript and production build pass. An
+isolated temporary Chrome profile rendered 1440px, 390px and 360px without
+horizontal overflow; Pay, Receive, Vault and Activity navigation was clicked
+without wallet prompts. The built `/guided-demo` request returns HTTP 307 to
+`/`. Existing browser profiles, wallet sessions, Vault data and Testnet state
+were not accessed or changed.
+
+## Final sponsor security and submission accuracy checkpoint — 2027-01-01
+
+The `/api/relayer/smart-account` boundary was reviewed and corrected locally.
+Smart-account execution and shared-deployer deployment now require decoded
+address credentials whose root invocation matches the submitted host function;
+the Stellar Testnet simulation/submission path remains responsible for actual
+signature, nonce and expiration verification. Direct unauthenticated token and
+SAC invocations are no longer accepted. The only public exception is the
+request-shaped CCTP `mint_and_forward` call used by the verified inbound route.
+
+The route now has bounded request size, duplicate fingerprint rejection,
+per-client/global in-memory rate limits, in-flight limits and a maximum
+prepared fee before sponsor signing. These limits are process-local and do not
+replace a distributed quota or independent WebAuthn verifier.
+
+Evidence: `smart-account-relayer-regression.test.mjs` 3/3; deterministic
+frontend regressions 176/176; TypeScript, diff check and production build pass.
+No wallet or financial transaction was performed. `rules.md` and the opening
+README navigation were corrected for the current implementation boundary, and
+`.github/workflows/ci.yml` runs deterministic tests, TypeScript and build while
+excluding only live-RPC and local-Chromium tests. `npm audit` still reports 28
+production-path advisories; dependency upgrades remain a separate reviewed
+decision.
+
 ## Guided Demo implementation checkpoint — 2027-01-01
 
 The submission-critical isolated Guided Demo is implemented at

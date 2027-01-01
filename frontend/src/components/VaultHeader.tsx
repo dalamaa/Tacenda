@@ -1,12 +1,10 @@
 "use client";
 
 import React, { useState } from "react";
-import Link from "next/link";
 import {
   Eye,
   EyeOff,
   Fingerprint,
-  Layers,
   Lock,
   ShieldCheck,
   Smartphone,
@@ -15,7 +13,6 @@ import {
 } from "lucide-react";
 import {
   AuthProvider,
-  NetworkMode,
   SettlementRail,
   WalletSession,
 } from "@/lib/types";
@@ -30,8 +27,6 @@ interface VaultHeaderProps {
   onDisconnectStellar: () => void;
   onDisconnectEvm: () => void;
   vaultBalanceUsdc: number;
-  networkMode: NetworkMode;
-  onToggleNetworkMode: (mode: NetworkMode) => void;
   testnetStatus: TestnetStatus;
   vaultDecrypted?: boolean;
   onToggleVaultDecrypted?: () => void;
@@ -48,8 +43,6 @@ export function VaultHeader({
   onDisconnectStellar,
   onDisconnectEvm,
   vaultBalanceUsdc,
-  networkMode,
-  onToggleNetworkMode,
   testnetStatus,
   vaultDecrypted,
   onToggleVaultDecrypted,
@@ -111,12 +104,6 @@ export function VaultHeader({
 
           {/* Right Controls */}
           <div className="flex w-full min-w-0 flex-wrap items-center justify-end gap-2 sm:w-auto sm:flex-1 lg:flex-nowrap">
-            <Link
-              href="/guided-demo"
-              className="inline-flex min-h-[32px] items-center whitespace-nowrap rounded-md border border-sky-400/25 bg-sky-400/[0.06] px-2.5 text-[10px] font-semibold text-sky-200 transition hover:border-sky-400/45 hover:bg-sky-400/[0.12]"
-            >
-              Explore Guided Demo
-            </Link>
             {(connectionBusy || connectionError) && (
               <div
                 role={connectionBusy ? "status" : "alert"}
@@ -131,32 +118,6 @@ export function VaultHeader({
                 {connectionBusy ? "Connecting to selected wallet…" : connectionError}
               </div>
             )}
-            {/* Testnet / Live Demo Simulator Toggle */}
-            <div className="hidden items-center rounded-md border border-white/[0.08] bg-[#111318] p-0.5 text-[10px] sm:flex">
-              <button
-                type="button"
-                onClick={() => onToggleNetworkMode("simulator")}
-                  className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
-                  networkMode === "simulator"
-                    ? "bg-white/10 text-white"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Demo Simulator
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleNetworkMode("testnet")}
-                  className={`whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
-                  networkMode === "testnet"
-                    ? "bg-sky-500/20 text-sky-300"
-                    : "text-slate-400 hover:text-slate-200"
-                }`}
-              >
-                Live Testnet
-              </button>
-            </div>
-
             {/* Stellar Testnet Status Badge */}
             <div
               className="hidden h-7 items-center gap-1.5 rounded-md border border-white/[0.08] bg-[#111318] px-2 text-[10px] text-slate-300 lg:flex"
@@ -369,39 +330,6 @@ export function VaultHeader({
                 </div>
               </div>
 
-              {/* Sample Fragmented Wallet for Testnet Auto-Combine */}
-              <div className="border-t border-white/[0.08] pt-3">
-                <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90">
-                  Testnet Quick-Start (No Pre-Funded Wallet Needed)
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    chooseWallet(
-                      "sample",
-                      "base",
-                      "Sample Fragmented Wallet"
-                    )
-                  }
-                    className="flex min-h-[46px] w-full items-center justify-between rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-left transition hover:bg-emerald-500/15"
-                >
-                  <div className="flex items-center gap-2.5">
-                    <Layers className="h-4 w-4 shrink-0 text-emerald-400" />
-                    <div>
-                      <div className="text-xs font-semibold text-white">
-                        Try Sample Fragmented Wallet
-                      </div>
-                      <div className="text-[11px] text-slate-300">
-                        $4.00 Base Sepolia + $3.00 Arbitrum Sepolia + $5.00
-                        Solana Devnet
-                      </div>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                    $12 Testnet
-                  </span>
-                </button>
-              </div>
             </div>
           </div>
         </div>

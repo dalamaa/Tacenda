@@ -14,6 +14,23 @@ passphrase, seed, ciphertext or note contents:
 | [`portable-vault-brave-unlocked-reopened-2026-12-31.png`](portable-vault-brave-unlocked-reopened-2026-12-31.png) | Reopened recovered Vault | Customer-unlocked Brave Vault after the preserved Lock step; aggregate balance, note count, identities and preflight remain visible |
 | [`portable-vault-brave-withdrawal-confirmed-2026-12-31.png`](portable-vault-brave-withdrawal-confirmed-2026-12-31.png) | Confirmed authorized withdrawal | Brave runtime after the authorized withdrawal; confirmed hash, `0.0096030 USDC` remaining, `11` notes, `2` spendable and `0` pending |
 
+## README-ready product captures — 2027-01-01
+
+These six files are genuine Tacenda application screenshots supplied for the
+README. They show captured UI states and do not independently prove a new
+wallet authorization, blockchain transaction or completed route. The separate
+OKX wallet screenshot supplied with them is intentionally excluded because it
+shows external wallet UI rather than Tacenda.
+
+| Filename | Screen | Evidence boundary |
+| --- | --- | --- |
+| [`tacenda-pay-workspace-2027-01-01.png`](tacenda-pay-workspace-2027-01-01.png) | Pay workspace | Connected Wallet Assets, Private mode, supported source balances, destination and fee-aware payment estimate |
+| [`tacenda-private-payment-preparation-2027-01-01.png`](tacenda-private-payment-preparation-2027-01-01.png) | Private Pay preparation | Existing SPP Vault readiness, payout-identity preparation, reserve/trustline checks and encrypted-backup verification |
+| [`tacenda-private-payment-review-2027-01-01.png`](tacenda-private-payment-review-2027-01-01.png) | Private Pay review | Exact amount, source allocation, fee reserve, destination, network authorization and start boundary |
+| [`tacenda-private-payment-progress-2027-01-01.png`](tacenda-private-payment-progress-2027-01-01.png) | Private Pay progress | Captured in-progress cross-chain confirmation state; not presented as a completed receipt |
+| [`tacenda-payment-confirmed-2027-01-01.png`](tacenda-payment-confirmed-2027-01-01.png) | Payment receipt | Captured Tacenda confirmation receipt with amount, route and fee summary; verify hashes against the evidence ledger before treating it as proof |
+| [`tacenda-gas-station-refill-2027-01-01.png`](tacenda-gas-station-refill-2027-01-01.png) | Gas Station receipt | Captured refill UI showing funding method, destination gas amount and delivery result; not a new transaction record |
+
 The remaining submission screenshots are still pending and must be captured
 only from preserved browser state.
 
@@ -35,8 +52,11 @@ Capture into this directory only after opening the existing application origin a
 ## Responsive audit captures — 2026-12-31
 
 These captures are isolated headless-Chrome renders of the local app, not
-physical-device screenshots and not wallet or transaction evidence. The full
-assessment is in [`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](../MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
+physical-device screenshots and not wallet or transaction evidence. Only the
+real application screens below are submission-facing; the historical simulator
+render remains in the repository for rollback context and is intentionally not
+listed as a submission capture. The full assessment is in
+[`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](../MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
 
 | Filename | Screen | Evidence |
 | --- | --- | --- |
@@ -47,7 +67,6 @@ assessment is in [`MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md`](../MOBILE_COMPATIB
 | [`mobile-render-360-vault-2026-12-31.png`](mobile-render-360-vault-2026-12-31.png) | Vault at 360px | Unlock and reconstruction controls |
 | [`mobile-render-360-activity-2026-12-31.png`](mobile-render-360-activity-2026-12-31.png) | Activity at 360px | Empty activity state and refresh control |
 | [`mobile-render-360-wallet-picker-2026-12-31.png`](mobile-render-360-wallet-picker-2026-12-31.png) | Wallet picker at 360px | Mobile wallet selection surface |
-| [`mobile-render-360-gas-station-simulator-2026-12-31.png`](mobile-render-360-gas-station-simulator-2026-12-31.png) | Gas Station at 360px | Isolated Demo Simulator overlay; no transaction was submitted |
 
 ## Exact capture procedure
 

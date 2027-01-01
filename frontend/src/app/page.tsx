@@ -82,11 +82,6 @@ export default function HomePage() {
   // Start in a clean disconnected state when localStorage is empty
   const [session, setSession] = useState<WalletSession>(DISCONNECTED_SESSION);
 
-  const handleNetworkModeChange = (mode: NetworkMode) => {
-    if (mode === "testnet" && session.isSampleWallet) return;
-    setNetworkMode(mode);
-  };
-
   useEffect(() => {
     void requestEip6963Providers();
     fetchTestnetStatus().then(setTestnetStatus);
@@ -95,10 +90,9 @@ export default function HomePage() {
     window.addEventListener("storage", refreshActivityCount);
     window.addEventListener("tacenda:activity-changed", refreshActivityCount);
     const saved = loadPersistedSession();
-    if (saved) {
-      const deductions = saved.isSampleWallet ? loadSessionDeductions() : [];
-      setHasSessionDeductions(deductions.length > 0);
-      setSession(applySessionDeductions(saved, deductions));
+    if (saved && !saved.isSampleWallet) {
+      setHasSessionDeductions(false);
+      setSession(saved);
       if (saved.isRealWallet) {
         setNetworkMode("testnet");
       }
@@ -268,8 +262,6 @@ export default function HomePage() {
         connectionBusy={connectionBusy}
         connectionError={connectionError}
         vaultBalanceUsdc={vaultBalanceUsdc}
-        networkMode={networkMode}
-        onToggleNetworkMode={handleNetworkModeChange}
         testnetStatus={testnetStatus}
         vaultDecrypted={vaultDecrypted}
         onToggleVaultDecrypted={() => setVaultDecrypted((prev) => !prev)}

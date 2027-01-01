@@ -76,6 +76,21 @@ function groupTone(group: NetworkGroup, filter: AssetFilter): string {
     : "border-white/[0.08] bg-[#090A0D]";
 }
 
+function formatGroupAssetSummary(assets: DiscoveredAsset[], stableValue: number): string {
+  const parts: string[] = [];
+  if (stableValue > 0) parts.push(`$${stableValue.toFixed(2)} USDC`);
+
+  for (const asset of assets) {
+    const symbol = asset.symbol.toUpperCase();
+    if (["ETH", "XLM", "USDC"].includes(symbol)) continue;
+    parts.push(`${formatTokenBalance(asset)} ${symbol} · not Private Pay eligible`);
+  }
+
+  return parts.length > 0
+    ? parts.join(" · ")
+    : `${assets.length} discovered asset${assets.length === 1 ? "" : "s"}`;
+}
+
 function readinessFor(group: NetworkGroup, gasPreflight: EvmGasPreflightResult | null | undefined) {
   const chain = group.id === "eth-sepolia" || group.id === "base" || group.id === "arbitrum"
     ? gasPreflight?.chains.find((item) => item.chain === group.id)
@@ -199,9 +214,10 @@ export function ConnectedWalletAssets({
               const nativeAsset = visibleAssets.find((asset) => ["ETH", "XLM"].includes(asset.symbol.toUpperCase()));
               const tokenAssets = visibleAssets.filter((asset) => asset !== nativeAsset);
               const readiness = readinessFor(group, gasPreflight);
-              const stableValue = group.assets.filter((asset) => asset.symbol.toUpperCase() === "USDC").reduce((sum, asset) => sum + getDiscoveredAssetUsdValue(asset), 0);
+              const summaryAssets = assetFilter === "all" ? group.assets : visibleAssets;
+              const stableValue = summaryAssets.filter((asset) => asset.symbol.toUpperCase() === "USDC").reduce((sum, asset) => sum + getDiscoveredAssetUsdValue(asset), 0);
               return <div key={group.id} className={`rounded-lg border ${groupTone(group, assetFilter)}`}>
-                <button type="button" aria-expanded={expanded} onClick={() => toggleNetwork(group.id)} className="flex min-h-[40px] w-full items-center gap-2 px-2.5 py-1 text-left"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.1] bg-white/[0.04] text-[10px] font-semibold text-slate-300">{networkIcon(group.id)}</span><span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-medium text-white">{group.label}</span><span className="block text-[10px] leading-4 text-slate-500">{stableValue > 0 ? `$${stableValue.toFixed(2)} USDC` : `${group.assets.length} discovered asset${group.assets.length === 1 ? "" : "s"}`}</span></span><span className="text-[10px] text-slate-500">{expanded ? "Hide" : "Details"}</span><ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${expanded ? "rotate-180" : ""}`} /></button>
+                <button type="button" aria-expanded={expanded} onClick={() => toggleNetwork(group.id)} className="flex min-h-[40px] w-full items-center gap-2 px-2.5 py-1 text-left"><span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.1] bg-white/[0.04] text-[10px] font-semibold text-slate-300">{networkIcon(group.id)}</span><span className="min-w-0 flex-1"><span className="block truncate text-[12px] font-medium text-white">{group.label}</span><span className="block text-[10px] leading-4 text-slate-500">{formatGroupAssetSummary(summaryAssets, stableValue)}</span></span><span className="text-[10px] text-slate-500">{expanded ? "Hide" : "Details"}</span><ChevronDown className={`h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform ${expanded ? "rotate-180" : ""}`} /></button>
                 {expanded && <div className="space-y-1 border-t border-white/[0.08] px-2.5 py-1.5">
                   {nativeAsset && <div className="rounded-md border border-white/[0.06] bg-[#090A0D] px-2.5 py-1.5"><div className="flex items-center justify-between gap-3 text-[11px]"><span className="font-medium text-slate-200">Native {nativeAsset.symbol.toUpperCase()}</span><span className="font-mono tabular-nums text-slate-200">{formatTokenBalance(nativeAsset)}</span></div><div className="mt-1 flex items-center justify-between gap-3 text-[10px]"><span className="text-slate-500">Operation gas readiness</span><span className={readiness.tone}>{readiness.label}</span></div><div className="mt-1 text-[10px] leading-4 text-slate-500">{group.id === "stellar" && group.nativeGas?.availableUnits ? `${formatNativeUnits(group.nativeGas.availableUnits, 7)} XLM spendable after reserve. ` : ""}{readiness.detail}</div>{group.id === "arbitrum" && <button type="button" onClick={onRefuel} className="mt-2 min-h-[32px] rounded-md border border-amber-400/30 bg-amber-400/10 px-2.5 text-[10px] font-semibold text-amber-100 transition hover:bg-amber-400/20"><Fuel className="mr-1 inline-block h-3 w-3" />Refuel Arbitrum</button>}{group.id === "base" && <div className="mt-2 text-[10px] text-slate-500">Refuel unavailable on Base Sepolia.</div>}{group.id === "eth-sepolia" && <div className="mt-2 text-[10px] text-slate-500">Refuel unavailable on Ethereum Sepolia.</div>}</div>}
                   {!nativeAsset && group.nativeGas && <div className="rounded-md border border-white/[0.06] bg-[#090A0D] px-2.5 py-1.5"><div className="flex items-center justify-between gap-3 text-[11px]"><span className="font-medium text-slate-200">Native {group.nativeGas.symbol}</span><span className="font-mono tabular-nums text-slate-300">{formatNativeUnits(group.nativeGas.balanceUnits, group.nativeGas.symbol === "XLM" ? 7 : 18)}</span></div><div className="mt-1 text-[10px] text-slate-500">Operation gas readiness: <span className={readiness.tone}>{readiness.label}</span></div></div>}

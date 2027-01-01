@@ -123,6 +123,9 @@ test("Connected Wallet Assets scales with grouped filters and explicit fixtures"
   assert.match(assets, /max-h-\[28rem\]/);
   assert.match(assets, /aria-expanded/);
   assert.match(assets, /discovered stablecoins/);
+  assert.match(assets, /const summaryAssets = assetFilter === "all" \? group\.assets : visibleAssets/);
+  assert.match(assets, /formatGroupAssetSummary\(summaryAssets, stableValue\)/);
+  assert.match(assets, /not Private Pay eligible/);
 });
 
 test("Gas Station remains one shared panel with close/return actions and no automatic authorization", () => {

@@ -1,6 +1,15 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  async redirects() {
+    return [
+      {
+        source: "/guided-demo",
+        destination: "/",
+        permanent: false,
+      },
+    ];
+  },
   webpack(config, { isServer }) {
     if (isServer) config.externals.push("@stellar/stellar-sdk");
     // The official SPP browser SDK ships its worker entrypoints as standalone

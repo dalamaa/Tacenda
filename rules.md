@@ -6,9 +6,9 @@ This file is permanent product policy. It changes only when the user explicitly 
 
 Tacenda is a cross-chain personal financial privacy product for freelancers, remote workers and everyday crypto users. Stellar is the indispensable settlement and privacy core; supported external wallets and merchant chains are connected to that core through verified routes. Its promise is:
 
-1. **Receive Privately:** create a genuine Stellar muxed invoice/contract-address flow, accept supported USDC, place the received value into the user’s confidential balance, and avoid exposing the user’s primary wallet or unrelated activity.
-2. **Pay Privately:** discover real supported stablecoin balances from one connected wallet, allocate the smallest fragments first, move only the required value through Stellar's confidential-token infrastructure, and settle a merchant through the supported connected Stellar signer path.
-3. **Prove When Needed:** provide genuine cryptographic auditor access or transaction-scoped selective disclosure without exposing unrelated transfers or the whole confidential balance.
+1. **Receive Privately (product goal; partially implemented):** use a request-bound receiving identity, accept supported USDC, shield the verified arrival into the protected settlement path and avoid exposing the user’s primary wallet relationship. The current implementation is manual and request-bound; a genuine Stellar muxed invoice or muxed contract-address flow is not an implemented capability.
+2. **Pay Privately (supported Testnet path; evidence-scoped):** discover real supported stablecoin balances from one connected wallet, allocate the smallest fragments first, move only the required value through Stellar's confidential-token infrastructure, and settle a merchant through the supported connected Stellar signer path. This remains Testnet-only and is not a production-readiness claim.
+3. **Prove When Needed (protocol goal; not a completed product feature):** preserve transaction evidence and expose only the disclosure semantics the selected official mechanism actually supports. The current product must not claim cryptographic auditor access, transaction-scoped selective disclosure or a global auditor guarantee without matching implementation and evidence.
 
 The UI may demonstrate an experience before all three pillars are implemented, but public documentation and demo claims must say which parts are real.
 

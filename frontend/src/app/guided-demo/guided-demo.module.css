@@ -269,12 +269,14 @@
 }
 
 .summaryStepName {
+  display: block;
   color: var(--demo-secondary);
   font-size: 12px;
   font-weight: 500;
 }
 
 .summaryStepDesc {
+  display: block;
   color: var(--demo-muted);
   font-size: 11px;
 }

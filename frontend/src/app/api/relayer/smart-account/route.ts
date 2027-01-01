@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { createHash } from "node:crypto";
 import {
   Address,
   Keypair,
@@ -8,6 +9,10 @@ import {
   rpc,
   xdr,
 } from "../../../../../node_modules/smart-account-kit/node_modules/@stellar/stellar-sdk/lib/esm/index.js";
+import {
+  hasBoundAuthorization,
+  isPublicCctpForwardInvocation,
+} from "../../../../lib/smartAccountRelayerPolicy.mjs";
 
 export const dynamic = "force-dynamic";
 
@@ -31,6 +36,19 @@ const ALLOWED_TOKEN_METHODS = new Set([
   "set_spender",
   "revoke_spender",
 ]);
+
+const MAX_REQUESTS_PER_WINDOW = 8;
+const MAX_GLOBAL_REQUESTS_PER_WINDOW = 32;
+const MAX_IN_FLIGHT_REQUESTS = 2;
+const MAX_TRACKED_CLIENTS = 2_048;
+const RATE_WINDOW_MS = 60_000;
+const REPLAY_WINDOW_MS = 10 * 60_000;
+const DEFAULT_MAX_FEE_STROOPS = 5_000_000;
+
+const clientBuckets = new Map<string, { startedAt: number; count: number }>();
+const replayedRequests = new Map<string, number>();
+let globalBucket = { startedAt: 0, count: 0 };
+let inFlightRequests = 0;
 
 function contractAddress(scAddress: xdr.ScAddress): string {
   return Address.fromScAddress(scAddress).toString();
@@ -96,26 +114,76 @@ async function smartAccountExecuteIsAllowed(
 async function hostFunctionIsAllowed(
   server: rpc.Server,
   func: xdr.HostFunction,
+  auth: xdr.SorobanAuthorizationEntry[],
 ): Promise<boolean> {
   const kind = func.type;
   if (kind === "hostFunctionTypeCreateContractV2") {
     const executable = func.createContractV2.executable;
     if (executable.type !== "contractExecutableWasm") return false;
     const hash = Buffer.from(executable.wasmHash.toBytes()).toString("hex");
-    return hash === SMART_ACCOUNT_WASM_HASH;
+    return hash === SMART_ACCOUNT_WASM_HASH && hasBoundAuthorization(func, auth);
   }
   if (kind !== "hostFunctionTypeInvokeContract") return false;
 
   const call = func.invokeContract;
   const target = contractAddress(call.contractAddress);
   const method = call.functionName.toString();
-  if (invocationIsAllowed(target, method)) return true;
-  if (method === "execute") return smartAccountExecuteIsAllowed(server, call);
+  if (target === CCTP_FORWARDER) {
+    return isPublicCctpForwardInvocation(call, CCTP_FORWARDER, target) && auth.length === 0;
+  }
+  if (method === "execute") {
+    return hasBoundAuthorization(func, auth) && smartAccountExecuteIsAllowed(server, call);
+  }
   return false;
 }
 
-function invalid(message: string, status = 400) {
-  return NextResponse.json({ success: false, error: message }, { status });
+function invalid(message: string, status = 400, headers?: HeadersInit) {
+  return NextResponse.json({ success: false, error: message }, { status, headers });
+}
+
+function requestClientKey(request: Request): string {
+  const forwarded = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  return forwarded || request.headers.get("x-real-ip")?.trim() || "unknown";
+}
+
+function acquireSponsorSlot(request: Request): (() => void) | null {
+  const now = Date.now();
+  if (now - globalBucket.startedAt >= RATE_WINDOW_MS) globalBucket = { startedAt: now, count: 0 };
+  for (const [trackedKey, trackedBucket] of clientBuckets) {
+    if (now - trackedBucket.startedAt >= RATE_WINDOW_MS) clientBuckets.delete(trackedKey);
+  }
+  const key = requestClientKey(request);
+  if (!clientBuckets.has(key) && clientBuckets.size >= MAX_TRACKED_CLIENTS) return null;
+  const current = clientBuckets.get(key);
+  const bucket = !current || now - current.startedAt >= RATE_WINDOW_MS
+    ? { startedAt: now, count: 0 }
+    : current;
+  if (globalBucket.count >= MAX_GLOBAL_REQUESTS_PER_WINDOW || bucket.count >= MAX_REQUESTS_PER_WINDOW) return null;
+  if (inFlightRequests >= MAX_IN_FLIGHT_REQUESTS) return null;
+  globalBucket.count += 1;
+  bucket.count += 1;
+  clientBuckets.set(key, bucket);
+  inFlightRequests += 1;
+  return () => { inFlightRequests = Math.max(0, inFlightRequests - 1); };
+}
+
+function requestFingerprint(func: string, auth: string[]): string {
+  return createHash("sha256").update(func).update("\0").update(auth.join("\0")).digest("hex");
+}
+
+function isReplay(fingerprint: string): boolean {
+  const now = Date.now();
+  for (const [key, expiresAt] of replayedRequests) {
+    if (expiresAt <= now) replayedRequests.delete(key);
+  }
+  if (replayedRequests.has(fingerprint)) return true;
+  replayedRequests.set(fingerprint, now + REPLAY_WINDOW_MS);
+  return false;
+}
+
+function maxFeeStroops(): number {
+  const configured = Number(process.env.STELLAR_SPONSOR_MAX_FEE_STROOPS || DEFAULT_MAX_FEE_STROOPS);
+  return Number.isSafeInteger(configured) && configured > 0 ? configured : DEFAULT_MAX_FEE_STROOPS;
 }
 
 export async function POST(request: Request) {
@@ -124,11 +192,21 @@ export async function POST(request: Request) {
     return invalid("Testnet fee sponsorship is not configured on this server.", 503);
   }
 
+  const releaseSponsorSlot = acquireSponsorSlot(request);
+  if (!releaseSponsorSlot) {
+    return invalid("The Testnet sponsor is temporarily rate-limited; retry later.", 429, { "Retry-After": "60" });
+  }
+
   let stage = "request validation";
   try {
+    const contentLength = Number(request.headers.get("content-length") || 0);
+    if (contentLength > 128 * 1024) return invalid("The smart-account relayer request is too large.", 413);
     const body = (await request.json()) as { func?: unknown; auth?: unknown };
     if (typeof body.func !== "string" || !Array.isArray(body.auth) || body.auth.some((item) => typeof item !== "string")) {
       return invalid("The smart-account relayer requires a host-function XDR and authorization-entry XDRs.");
+    }
+    if (isReplay(requestFingerprint(body.func, body.auth as string[]))) {
+      return invalid("This relayer request was already submitted or is still within its replay window.", 409);
     }
 
     stage = "XDR decoding";
@@ -137,7 +215,7 @@ export async function POST(request: Request) {
       xdr.SorobanAuthorizationEntry.fromXDR(entry, "base64"),
     );
     const server = new rpc.Server("https://soroban-testnet.stellar.org");
-    if (!(await hostFunctionIsAllowed(server, func))) {
+    if (!(await hostFunctionIsAllowed(server, func, auth))) {
       return invalid("This relayer only sponsors the configured Testnet smart-account, confidential-token and CCTP operations.", 403);
     }
 
@@ -154,6 +232,10 @@ export async function POST(request: Request) {
       .build();
 
     const prepared = await server.prepareTransaction(transaction);
+    const preparedFee = Number((prepared as unknown as { fee?: string }).fee);
+    if (!Number.isSafeInteger(preparedFee) || preparedFee <= 0 || preparedFee > maxFeeStroops()) {
+      return invalid("The sponsored transaction exceeds the server fee limit.", 403);
+    }
     stage = "sponsored transaction submission";
     prepared.sign(sponsor);
     const sent = await server.sendTransaction(prepared);
@@ -164,5 +246,7 @@ export async function POST(request: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "Smart-account relayer failure.";
     return invalid(`Smart-account relayer failed during ${stage}: ${message}`, 502);
+  } finally {
+    releaseSponsorSlot();
   }
 }

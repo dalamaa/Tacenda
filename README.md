@@ -14,11 +14,77 @@ The workflows below are demonstrated with real Testnet transactions. They do not
 
 [Open the live application](https://tacenda-theta.vercel.app/) · [Browse the source](https://github.com/dalamaa/Tacenda) · [Read the license](LICENSE) · [Open the official hackathon page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
-![Tacenda Pay workspace](docs/screenshots/ui-final-workspace-1440x900-100.png)
+![Tacenda Pay workspace](docs/screenshots/tacenda-pay-workspace-2027-01-01.png)
 
-*The Pay workspace shows the task-first flow: settlement mode, destination, exact amount, supported funding sources, fee-aware estimate and review boundary. This is UI evidence, not a new wallet transaction.*
+*The Pay workspace shows the task-first flow: settlement mode, destination, exact amount, supported funding sources, fee-aware estimate and review boundary. This is a genuine application capture, not a new wallet transaction.*
 
 Tacenda is not a mainnet product and does not claim anonymity, production readiness or real-money adoption. The evidence below separates live Testnet journeys, component proofs, automated tests, controlled browser captures and unfinished work.
+
+## How to Use Tacenda
+
+Tacenda is a Testnet-only workspace. Keep using the same browser origin for a browser-local Private Vault; do not clear its storage during a live workflow.
+
+1. **Connect an existing supported EVM wallet.** Click **Connect Wallet**, choose MetaMask or OKX, and select the account that holds supported USDC on Ethereum Sepolia, Base Sepolia or Arbitrum Sepolia. This is the external funding wallet: it authorizes EVM approvals, CCTP burns and any public merchant transfer. It does not unlock the Private Vault or authorize Stellar operations.
+
+2. **First-time Private Vault users.** The supported private system is the **SPP Private Vault**, not the legacy OpenZeppelin **Confidential USDC Wallet**. The current app does not expose a fresh-browser SPP create/register form in the Vault tab; that tab only unlocks or reconstructs an existing SPP identity. Do not use **Legacy recovery details** / **Create & register** for SPP. After an SPP identity is available and unlocked, the Private Pay preparation dialog's **Prepare identities** action creates the independent fresh payout identity, prepares Testnet reserves/trustlines, registers SPP public keys when required, and verifies an encrypted SPP backup. A blank browser stops fail-closed rather than creating an unverified Vault.
+
+3. **Returning users: unlock the Vault.** Open **Vault** and choose **Unlock SPP Vault**, or use the equivalent **Unlock and continue** prompt in Private Pay / **Unlock and sync Vault** in Receive. Enter the existing Vault recovery passphrase. This synchronizes the saved SPP note owner and withdrawal signer; it does not create a wallet, register a replacement identity or submit a transaction.
+
+4. **Fragmented Private Pay.** In **Pay**, select **Private**, choose the supported USDC balances to use, enter the merchant's supported destination chain/address and the exact positive amount, then review. If prompted, unlock the Vault and complete **Prepare identities**. Review every source contribution, fee, destination, payout identity and authorization before selecting **Start payment**. The EVM wallet authorizes source funding; the SPP Private Vault authorizes the Stellar private-settlement and payout stages.
+
+5. **Receive Privately.** Open **Receive**, enter the amount, supported sender network and optional reference, then unlock the Vault and select **Create payment request**. Share the generated receiving instructions/link with the payer. When the payer has paid, import the confirmed source burn hash and select **Verify received payment**. After the Stellar arrival is verified, select **Shield verified payment into Vault** and wait for the receipt. This is a manual, request-bound flow today; it is not a genuine muxed invoice flow.
+
+6. **Gas Station.** Open **Gas Station** from the wallet assets panel or Pay. Choose **Fund with XLM** or the supported **Fund with USDC · no ETH** path, select an executable destination network and choose an emergency, small-reserve or custom native-gas amount. Get a fresh quote, review the expected and maximum charge, authorize it, and wait for the destination balance and delivery receipt to be verified. XLM funding uses a separate public Stellar/Freighter signer; USDC funding uses the external EVM wallet for the bounded USDC authorization while Tacenda's Stellar treasury funds delivery with XLM. The protected SPP Vault owner must not be used as the public Gas Station signer.
+
+7. **Activity and evidence.** Open **Activity** to review completed receipts, unresolved recovery records and transaction evidence. Expand a receipt's technical details to inspect the source, Stellar and destination hashes and explorer links. Treat a payment as complete only after Tacenda verifies the destination amount and recipient; a local draft or simulated state is not blockchain evidence.
+
+The wallet roles are intentionally separate: the external EVM wallet supplies and authorizes supported EVM-chain USDC, the SPP Private Vault holds browser-encrypted Stellar private-note state and authorizes private Stellar settlement, and direct-XLM Gas Station funding uses a separate public Stellar signer. The OpenZeppelin Confidential USDC Wallet is a legacy, separate route and is not the SPP Private Vault.
+
+![Tacenda private payment preparation](docs/screenshots/tacenda-private-payment-preparation-2027-01-01.png)
+
+*Private Pay preparation: an existing SPP Vault is ready before the independent payout identity and Testnet reserve checks are prepared.*
+
+![Tacenda private payment review](docs/screenshots/tacenda-private-payment-review-2027-01-01.png)
+
+*Private Pay review: the destination, exact source plan, fees and authorization state are visible before **Start payment**.*
+
+![Tacenda Gas Station refill](docs/screenshots/tacenda-gas-station-refill-2027-01-01.png)
+
+*Gas Station capture: the refill receipt shows the selected funding path, native-gas amount and delivery result. These images are UI evidence, not a request to repeat a Testnet transaction.*
+
+## Judge quick start
+
+**What it does:** Tacenda helps freelancers, remote workers and small merchants pay and receive supported USDC when funds are fragmented across networks, while keeping the Private route centered on Stellar. Stellar provides the confidential settlement state, receiving/payout separation and XLM-funded Gas Station delivery; it does not make every route anonymous or wallet-free.
+
+### Five capabilities
+
+1. **Reviewed fragmented Pay** — choose supported USDC sources, exact amounts and fees before authorization.
+2. **Private Pay** — route selected value through Stellar Private Payments before merchant settlement.
+3. **Request-bound Receive** — verify a payer's CCTP arrival and shield it into the protected Vault path. This is manual/request-bound today; it is not a genuine muxed invoice flow.
+4. **Private Vault** — synchronize browser-local protected notes, withdraw through a separate payout identity and recover from an encrypted backup.
+5. **Gas Station** — explicitly authorize XLM or bounded USDC, then use Stellar-funded delivery to provide destination gas.
+
+### Verified evidence at a glance
+
+| Journey | Evidence |
+| --- | --- |
+| Receive #1 — `0.050000 USDC` arrival / `0.0499000 USDC` protected credit | [Base burn](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f) · [Stellar arrival](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117) · [Vault shielding](https://stellar.expert/explorer/testnet/tx/137ed2e6dc923a269b2b319a4dc29c7b46a3b5bececc91514c794d132b904a86) |
+| Gas Station — XLM-funded Arbitrum delivery | [Stellar source](https://stellar.expert/explorer/testnet/tx/b0c81188236624c1cc3ad965f1c1cf74afae6ccfbf1d32a9756ff713a7408cc2) · [delivery](https://sepolia.arbiscan.io/tx/0x19050b255dc7e2d769afc176c12a1649fc83a8b253d16cbfec695bee82996b96) · [acceptance](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md) |
+| Gas Station — USDC-funded Arbitrum delivery | [USDC collection](https://sepolia.arbiscan.io/tx/0xa20c0761cf5f7c5c02b1f3945d4ccedb5a5a844183b46a39e9bc70b9deabba43) · [Stellar source](https://stellar.expert/explorer/testnet/tx/8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079) · [delivery](https://sepolia.arbiscan.io/tx/0x99afae6629306b0fe6d1ed0a5289818f68c116b452d165f1e4ca0fc5a5c1a328) · [acceptance](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) |
+
+These links are historical Testnet evidence, not a request to repeat a transaction. See the [verified journey index](docs/SUBMISSION_JOURNEY_INDEX.md) and [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) for the complete graph and limitations.
+
+### Exact clone and walletless setup
+
+```bash
+git clone --branch main https://github.com/dalamaa/Tacenda.git
+cd Tacenda/frontend
+cp .env.example .env.local
+npm install
+npm run dev
+```
+
+Use Node 22.12+ and allow disk space for the committed proving/runtime assets. The repository does not require Git LFS or submodules; the public `/public/spp-v5` and `/public/confidential-bb` artifacts are ordinary Git files. The walletless UI and deterministic checks need no private environment values or existing browser/Vault state. Run the [local checks](#run-locally) before any optional Testnet wallet flow.
 
 ## Read this first
 
@@ -287,7 +353,7 @@ The [engineering decision brief](docs/SUBMISSION_ENGINEERING_DECISIONS.md) expla
 - [Stellar attribution](docs/SUBMISSION_STELLAR_ATTRIBUTION.md) — upstream credit, Tacenda contribution and removal test.
 - [Evidence audit](docs/SUBMISSION_EVIDENCE_AUDIT.md) — checkpoint, verdicts and current limitations.
 - [Gas-awareness audit](docs/SUBMISSION_GAS_AUDIT.md) — EVM preflight and remaining Stellar fee boundaries.
-- [Demo and screenshot guidance](docs/SUBMISSION_DEMO.md) · [screenshot manifest](docs/screenshots/README.md).
+- [Submission capture guidance](docs/SUBMISSION_DEMO.md) · [screenshot manifest](docs/screenshots/README.md).
 
 ## Run locally
 
@@ -312,7 +378,7 @@ npm exec tsc -- --noEmit --incremental false --pretty false
 npm run build
 ```
 
-The [verification snapshot](docs/SUBMISSION_VERIFICATION_2027-01-01.md) records the latest command results and environment-bound failures. The Demo Simulator is isolated UX state, never blockchain evidence.
+The [verification snapshot](docs/SUBMISSION_VERIFICATION_2027-01-01.md) records the latest command results and environment-bound failures. The public `/` path opens the actual Testnet-first workspace; simulated balances and transactions are not part of the submission flow or evidence.
 
 ## Privacy and limitations
 

@@ -9,10 +9,14 @@ const frontendDir = path.resolve(scriptDir, "..");
 const routeFile = path.join(frontendDir, "src/app/guided-demo/page.tsx");
 const styleFile = path.join(frontendDir, "src/app/guided-demo/guided-demo.module.css");
 const liveHeaderFile = path.join(frontendDir, "src/components/VaultHeader.tsx");
+const homePageFile = path.join(frontendDir, "src/app/page.tsx");
+const nextConfigFile = path.join(frontendDir, "next.config.mjs");
 
 const routeSource = fs.readFileSync(routeFile, "utf8");
 const styleSource = fs.readFileSync(styleFile, "utf8");
 const liveHeaderSource = fs.readFileSync(liveHeaderFile, "utf8");
+const homePageSource = fs.readFileSync(homePageFile, "utf8");
+const nextConfigSource = fs.readFileSync(nextConfigFile, "utf8");
 
 test("guided demo is a standalone route with no live execution imports", () => {
   assert.match(routeSource, /"use client"/);
@@ -56,7 +60,13 @@ test("guided demo is responsive and keyboard-visible", () => {
   assert.match(styleSource, /prefers-reduced-motion: reduce/);
 });
 
-test("live app exposes a passive guided demo entry point", () => {
-  assert.match(liveHeaderSource, /href="\/guided-demo"/);
-  assert.match(liveHeaderSource, /Explore Guided Demo/);
+test("public app has no simulator or guided-demo entry point", () => {
+  assert.doesNotMatch(liveHeaderSource, /href="\/guided-demo"/);
+  assert.doesNotMatch(liveHeaderSource, /Explore Guided Demo/);
+  assert.doesNotMatch(liveHeaderSource, /Demo Simulator/);
+  assert.doesNotMatch(liveHeaderSource, /Try Sample Fragmented Wallet/);
+  assert.doesNotMatch(liveHeaderSource, /chooseWallet\(\s*"sample"/);
+  assert.match(homePageSource, /if \(saved && !saved\.isSampleWallet\)/);
+  assert.match(nextConfigSource, /source:\s*"\/guided-demo"/);
+  assert.match(nextConfigSource, /destination:\s*"\/"/);
 });
