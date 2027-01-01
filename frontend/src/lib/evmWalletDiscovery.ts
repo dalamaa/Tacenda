@@ -3,6 +3,8 @@
 export interface DiscoveredEvmProvider {
   provider: Eip1193Provider;
   brand: "metamask" | "okx" | "unknown";
+  /** How strongly the extension identified itself to the discovery layer. */
+  identitySource: "eip6963" | "explicit-injected" | "legacy-compatibility" | "unknown";
   key: string;
   name: string;
   discoveryPath: string;
@@ -43,13 +45,30 @@ function classifyProvider(
   info: Eip6963ProviderInfo | undefined,
   path: string,
 ): "metamask" | "okx" | "unknown" {
-  const haystack = `${info?.name || ""} ${info?.rdns || ""}`.toLowerCase();
+  const name = (info?.name || "").trim().toLowerCase();
+  const rdns = (info?.rdns || "").trim().toLowerCase();
   // Some OKX EIP-1193 wrappers expose `isMetaMask` for compatibility. The
   // explicit OKX identity is stronger than that compatibility flag and must
   // win, otherwise explicit OKX selection can reject both OKX snapshots while
   // the error still displays their human-readable name as "OKX Wallet".
-  if (path === "window.okxwallet" || haystack.includes("okx") || haystack.includes("okex")) return "okx";
-  if (provider.isMetaMask || haystack.includes("metamask")) return "metamask";
+  if (path === "window.okxwallet" || name.includes("okx") || name.includes("okex") || rdns.includes("okx") || rdns.includes("okex")) return "okx";
+  // `isMetaMask` is only a legacy fallback. Rabby and other extensions can
+  // expose it for compatibility, so an EIP-6963 provider is MetaMask only
+  // when its own announcement identifies it as MetaMask.
+  if (name === "metamask" || rdns === "io.metamask") return "metamask";
+  if (path === "window.ethereum" && provider.isMetaMask) return "metamask";
+  return "unknown";
+}
+
+function identitySource(
+  provider: Eip1193Provider,
+  info: Eip6963ProviderInfo | undefined,
+  path: string,
+): DiscoveredEvmProvider["identitySource"] {
+  if (path.startsWith("eip6963:")) return "eip6963";
+  if (path === "window.okxwallet") return "explicit-injected";
+  if (path === "window.ethereum" && provider.isMetaMask) return "legacy-compatibility";
+  if (info?.name || info?.rdns) return "explicit-injected";
   return "unknown";
 }
 
@@ -72,6 +91,7 @@ function registerProvider(
   const discovered: DiscoveredEvmProvider = {
     provider,
     brand: classifyProvider(provider, info, path),
+    identitySource: identitySource(provider, info, path),
     key,
     name: info?.name || (path === "window.okxwallet" ? "OKX Wallet" : provider.isMetaMask ? "MetaMask" : "Injected EVM wallet"),
     discoveryPath: path,
@@ -142,6 +162,18 @@ export function selectDiscoveredEvmProvider(
     return null;
   }
   if (preferred) {
+    const explicitMatching = providers.find(
+      (item) => item.brand === preferred && item.identitySource !== "legacy-compatibility",
+    );
+    if (explicitMatching) return explicitMatching;
+    // Once EIP-6963 has announced providers, a bare `isMetaMask` flag is not
+    // enough to identify MetaMask. Do not select a Rabby-compatible injected
+    // object merely because no explicit MetaMask announcement was found.
+    const hasEip6963Providers = providers.some((item) => item.discoveryPath === "eip6963:announceProvider");
+    if (preferred === "metamask" && hasEip6963Providers) {
+      if (requirePreferred) return null;
+      return providers[0] || null;
+    }
     const matching = providers.find((item) => item.brand === preferred);
     if (matching) return matching;
     if (requirePreferred) return null;
@@ -178,7 +210,10 @@ export async function resolveDiscoveredEvmProvider(
   // an extension can expose multiple accounts.
   if (!preferred || !/^0x[0-9a-f]{40}$/i.test(expectedAccount || "")) return null;
   const normalizedAccount = expectedAccount!.toLowerCase();
-  const sameBrand = providers.filter((item) => item.brand === preferred);
+  const hasEip6963Providers = providers.some((item) => item.discoveryPath === "eip6963:announceProvider");
+  const sameBrand = providers.filter(
+    (item) => item.brand === preferred && (!hasEip6963Providers || item.identitySource !== "legacy-compatibility"),
+  );
   const matches: DiscoveredEvmProvider[] = [];
   for (const item of sameBrand) {
     try {

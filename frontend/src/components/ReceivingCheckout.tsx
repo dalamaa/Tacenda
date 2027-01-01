@@ -94,7 +94,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
     if (!request || !quote || !payerReview) { setError("Review the payer wallet before validation."); return; }
     setBusy("validate"); setError(null);
     try {
-      await validateReviewedEvmSource({ sourceChain: request.sourceChain, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, walletProvider: "metamask" });
+      await validateReviewedEvmSource({ sourceChain: request.sourceChain, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, walletProvider: "metamask", walletProviderKey: payerReview.providerIdentity.stableKey });
       setValidated(true);
     } catch (nextError) { setError(errorMessage(nextError)); }
     finally { setBusy(null); }
@@ -104,7 +104,7 @@ export function ReceivingCheckout({ encodedRequest }: { encodedRequest: string }
     if (!request || !quote || !payerReview || !validated) { setError("Complete the read-only wallet review and validation first."); return; }
     setBusy("authorize"); setError(null); setProgress(null);
     try {
-      const next = await executeEvmToStellarReceiving({ sourceChain: request.sourceChain, sourceId: request.requestId, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, receivingStellarAddress: request.receivingAddress, walletProvider: "metamask", onProgress: setProgress });
+      const next = await executeEvmToStellarReceiving({ sourceChain: request.sourceChain, sourceId: request.requestId, amountUsdc: formatSixDecimalUnits(BigInt(request.amountUnits6)), approvedGrossAmountUsdc: quote.expectedGrossUsdc, approvedMaximumGrossAmountUsdc: quote.maximumGrossUsdc, approvedBalanceUnits6: payerReview.balanceUnits6, approvedFeeBps: String(quote.feeBps), reviewedSource: payerReview, receivingStellarAddress: request.receivingAddress, walletProvider: "metamask", walletProviderKey: payerReview.providerIdentity.stableKey, onProgress: setProgress });
       setReceipt(next);
     } catch (nextError) { setError(errorMessage(nextError)); }
     finally { setBusy(null); }

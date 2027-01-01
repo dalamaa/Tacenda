@@ -1,5 +1,32 @@
 # Tacenda handoff
 
+## MetaMask Account 2 Receive #1 provider-binding checkpoint — 2027-01-01
+
+The checkout provider correction is implemented and browser-verified through
+the first MetaMask transaction prompt. EIP-6963 metadata is authoritative for
+MetaMask selection; a Rabby-compatible `isMetaMask` flag is not enough, and the
+existing provider-change safety comparison remains enforced. The reviewed
+provider key is carried through validation and CCTP execution. Focused wallet,
+receive-balance and receive-request checks pass 29/29; TypeScript and diff
+checks pass.
+
+The preserved Receive #1 request remains
+`receive-909d3dff-f5a7-41d4-80a9-bfc4f3f3f680` for `0.050000 USDC` to
+`GDGP7TZ4PS3ANGQ7IN3BFLHOPOI6K2K7YMIEZF2K3WEGD2WSH52YSXTM`. MetaMask Account
+2 is `0xbAf228755E5D97112F6EfBf79E03d179eE534fdA`; Base Sepolia read-only
+evidence shows `0.059974 USDC`, `0.000500 ETH`, zero TokenMessenger allowance
+and pending nonce `0x1`. The exact `0.050006 USDC` allowance prompt to Circle
+TokenMessenger is open and has not been confirmed. No approval, burn, Stellar
+arrival or Vault mutation exists from this checkpoint.
+
+The exact burn parameters and browser evidence are in
+[`docs/METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md`](docs/METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md).
+The next customer action is to approve only that exact allowance after checking
+Account 2, Base Sepolia, native USDC and the TokenMessenger address. Do not
+approve the later burn until it is separately displayed and reviewed. The
+changes are ready for a narrow local publication commit; unrelated dirty files
+remain unstaged and no push has occurred.
+
 ## Verified post-cancellation payment checkpoint — published 2026-12-31
 
 The preserved Brave profile records historical Payment #2

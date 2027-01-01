@@ -180,6 +180,42 @@ test("the reported five-provider snapshot selects OKX despite MetaMask compatibi
   assert.equal(discovery.selectDiscoveredEvmProvider("okx", "eip6963:obsolete-okx", true, providers), null);
 });
 
+test("explicit MetaMask selection ignores a Rabby EIP-6963 provider that exposes isMetaMask", async () => {
+  const account = "0xbAf228755E5D97112F6EfBf79E03d179eE534fdA";
+  const rabby = makeProvider("Rabby Wallet", account, { isMetaMask: true });
+  const metamask = makeProvider("MetaMask", account, { isMetaMask: true });
+  const fakeWindow = makeActualFiveProviderWindow(
+    {
+      rabby: { provider: rabby, info: { uuid: "rabby-uuid", name: "Rabby Wallet", rdns: "io.rabby" } },
+      metamask: { provider: metamask, info: { uuid: "metamask-uuid", name: "MetaMask", rdns: "io.metamask" } },
+    },
+    { okx: undefined, metamask: rabby },
+  );
+  const discovery = await loadDiscoveryModule(fakeWindow);
+
+  await discovery.requestEip6963Providers();
+  const providers = discovery.listDiscoveredEvmProviders();
+  const selected = discovery.selectDiscoveredEvmProvider("metamask", undefined, true, providers);
+  assert.equal(selected.provider, metamask);
+  assert.equal(selected.brand, "metamask");
+  assert.equal(selected.identitySource, "eip6963");
+  assert.equal(selected.key, "eip6963:metamask-uuid");
+  assert.notEqual(selected.provider, rabby);
+});
+
+test("MetaMask selection fails closed when only an EIP-6963 Rabby compatibility provider is present", async () => {
+  const account = "0xbAf228755E5D97112F6EfBf79E03d179eE534fdA";
+  const rabby = makeProvider("Rabby Wallet", account, { isMetaMask: true });
+  const fakeWindow = makeActualFiveProviderWindow(
+    { rabby: { provider: rabby, info: { uuid: "rabby-uuid", name: "Rabby Wallet", rdns: "io.rabby" } } },
+    { okx: undefined, metamask: rabby },
+  );
+  const discovery = await loadDiscoveryModule(fakeWindow);
+
+  await discovery.requestEip6963Providers();
+  assert.equal(discovery.selectDiscoveredEvmProvider("metamask", undefined, true), null);
+});
+
 test("explicit reconnect refreshes the selected provider without falling through to another extension", async () => {
   const account = "0x532647B5E7a59F53f531e0e2ae793db96C2aff98";
   const oldOkx = makeProvider("OKX", account);

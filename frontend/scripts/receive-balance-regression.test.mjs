@@ -14,6 +14,7 @@ const REPLACEMENT_APPROVAL = "0xd250bc1f98dd0b89d93e5b72cb7bb38fbdb470364364ae9d
 
 const runtimeSource = await readFile(new URL("../src/lib/cctp-runtime.ts", import.meta.url), "utf8");
 const harnessSource = await readFile(new URL("../src/app/receive-test/page.tsx", import.meta.url), "utf8");
+const checkoutSource = await readFile(new URL("../src/components/ReceivingCheckout.tsx", import.meta.url), "utf8");
 
 function hexUnits(value) {
   return `0x${BigInt(value).toString(16).padStart(64, "0")}`;
@@ -510,6 +511,13 @@ test("receive harness forwards the captured provider and payer binding into the 
   assert.match(harnessSource, /CONFIRMED_CLIENT_B_BURN/);
   assert.match(harnessSource, /resumeSourceTxHash/);
   assert.match(harnessSource, /eth_accounts/);
+});
+
+test("the customer checkout carries the explicit reviewed MetaMask discovery key through validation and burn", () => {
+  assert.equal((checkoutSource.match(/walletProviderKey: payerReview\.providerIdentity\.stableKey/g) || []).length, 2);
+  assert.match(checkoutSource, /walletProvider: "metamask", walletProviderKey: payerReview\.providerIdentity\.stableKey/);
+  assert.match(runtimeSource, /walletProviderKey\?: string;/);
+  assert.match(runtimeSource, /walletProviderKey: params\.walletProviderKey/);
 });
 
 test("Review to Validate uses the bound read-only EVM path without opening SPP", async () => {

@@ -1,5 +1,30 @@
 # Tacenda project status
 
+## MetaMask Account 2 Receive #1 provider-binding correction — 2027-01-01
+
+Status: **LOCALLY VERIFIED THROUGH THE FIRST METAMASK APPROVAL PROMPT; NO
+TRANSACTION SUBMITTED; LOCAL PUBLICATION COMMIT PENDING**.
+
+The independent Receive #1 checkout now uses explicit EIP-6963 MetaMask
+identity when available and carries the selected discovery key through review,
+validation and burn. Rabby-compatible providers exposing `isMetaMask` cannot be
+selected as MetaMask when EIP-6963 is present, and the existing provider-change
+identity/brand safety check remains active. Focused wallet/receive/request
+regressions passed 29/29 and TypeScript passed.
+
+The preserved checkout was browser-validated with MetaMask Account 2
+`0xbAf228755E5D97112F6EfBf79E03d179eE534fdA` on Base Sepolia. Read-only RPC
+evidence at `2027-01-01T05:34:02.656Z` reported `0.059974 USDC`, `0.000500 ETH`,
+zero allowance to the Circle TokenMessenger and pending nonce `0x1`. The exact
+`0.050006 USDC` approval prompt is open and waiting for the customer; it has
+not been confirmed. The deterministic burn plan is documented, including the
+request-bound Stellar destination and CCTP domains. See
+[`docs/METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md`](docs/METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md).
+
+The recipient Vault, Receive #1 request and identities remain preserved. No
+full regression suite was rerun. Existing unrelated dirty files remain
+excluded from the publication set; push remains outside this local checkpoint.
+
 ## Post-cancellation private payment evidence checkpoint — published 2026-12-31
 
 Status: **LIVE TESTNET PAYMENT RECONCILED; EVIDENCE AND PAY CORRECTION

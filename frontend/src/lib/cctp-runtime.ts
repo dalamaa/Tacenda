@@ -437,8 +437,11 @@ function providerObjectId(provider: Eip1193Provider): string {
 }
 
 function providerBrand(provider: Eip1193Provider, path: string): "metamask" | "okx" | "unknown" {
-  if (provider.isMetaMask) return "metamask";
   if (path === "window.okxwallet") return "okx";
+  // This path is retained only for browsers without usable EIP-6963
+  // metadata. EIP-6963 selections carry the explicit discovered brand into
+  // makeProviderSelection and never reach this compatibility fallback.
+  if (path === "window.ethereum" && provider.isMetaMask) return "metamask";
   return "unknown";
 }
 
@@ -2977,6 +2980,7 @@ export async function executeEvmToStellarReceiving(params: {
   reviewedSource?: EvmSourceReview;
   receivingStellarAddress: string;
   walletProvider?: "metamask" | "okx";
+  walletProviderKey?: string;
   resumeSourceTxHash?: string;
   resumeStellarMintTxHash?: string;
   onStep?: (step: string) => void;
@@ -2997,6 +3001,7 @@ export async function executeEvmToStellarReceiving(params: {
     reviewedSource: params.reviewedSource,
     stellarRecipient: params.receivingStellarAddress,
     walletProvider: params.walletProvider,
+    walletProviderKey: params.walletProviderKey,
     resumeSourceTxHash: params.resumeSourceTxHash,
     resumeStellarMintTxHash: params.resumeStellarMintTxHash,
     stopAfterStellarArrival: true,
