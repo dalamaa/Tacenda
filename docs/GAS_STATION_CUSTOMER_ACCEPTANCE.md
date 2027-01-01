@@ -2,7 +2,31 @@
 
 Checkpoint date: 2026-12-30
 Branch: `checkpoint/arbitrum-customer-acceptance-2026-12-30`
-Classification: **PASS — BNB customer acceptance complete; gasless USDC remains investigation-only**
+Classification: **PASS — XLM-funded native routes and limited USDC-funded Arbitrum acceptance complete**
+
+## Customer-language boundary
+
+Tacenda separates the asset the customer uses to pay from the infrastructure
+that funds delivery, the transport protocol and the native gas received:
+
+1. **Customer-funded XLM:** the customer authorizes XLM from a Stellar wallet.
+2. **Customer-funded USDC:** the customer authorizes a bounded USDC charge; the
+   relayer collects USDC and the Stellar treasury funds delivery with XLM.
+
+Both branches use the same Stellar-funded cross-chain gas delivery through
+LayerZero. LayerZero is transport, not the Stellar privacy layer. Native ETH on
+Arbitrum or native tBNB on BNB is what the destination customer receives. The
+USDC branch therefore does not require the customer to hold XLM or USDC on
+Stellar, although the service-controlled treasury does use XLM. The USDC
+collection/delivery boundary is custodial, non-atomic and Testnet-only.
+
+The XLM-funded Arbitrum workflow is reconciled below, including source,
+delivery, GUID consumption and the subsequent `0.250000 USDC` payment. The
+bounded USDC-funded Arbitrum workflow is reconciled in
+[`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md):
+the customer charge is [`0xa20c0761…abba43`](https://sepolia.arbiscan.io/tx/0xa20c0761cf5f7c5c02b1f3945d4ccedb5a5a844183b46a39e9bc70b9deabba43),
+the Stellar source is [`8e8764b9…a4e079`](https://stellar.expert/explorer/testnet/tx/8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079),
+and the exact native delivery is [`0x99afae66…c1a328`](https://sepolia.arbiscan.io/tx/0x99afae6629306b0fe6d1ed0a5289818f68c116b452d165f1e4ca0fc5a5c1a328).
 
 ## BNB customer acceptance — PASS — 2026-12-30
 
@@ -98,10 +122,12 @@ new refill, or unrelated change was made.
 
 ## Scope
 
-This checkpoint covers the already verified native Gas Station routes:
+This checkpoint covers the already verified native Gas Station routes and links
+the separately reconciled limited USDC-funded route:
 
 - Stellar Testnet EID `40600` → Arbitrum Sepolia EID `40231`, native ETH.
 - Stellar Testnet EID `40600` → BNB Chain Testnet EID `40102`, native tBNB.
+- Bounded USDC authorization/collection → Stellar treasury XLM source → Arbitrum Sepolia native ETH; see [`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) for the customer charge, treasury debit, delivery and subsequent Standard payment.
 
 Solana remains deferred after the second-pass audit. Its findings, including the
 generic OApp architecture, nativeDrop replay limitation and read-only NEAR

@@ -4,6 +4,18 @@ Audit date: 2026-12-31
 Scope: final local acceptance checkpoint, repository evidence, historical Testnet transactions and read-only public verification
 Network policy: Testnet only; no customer transaction, browser-storage reset, identity replacement or financial broadcast was performed by this audit
 
+## 2027-01-01 addendum
+
+Receive #1 now has independently reconciled Base burn, Circle Iris completion
+and Stellar arrival evidence for `0.050000 USDC`. The recipient-side verifier
+was corrected to authenticate the configured TokenMessenger `DepositForBurn`
+event inside a MetaMask wrapper transaction rather than requiring the outer
+transaction destination to equal TokenMessenger. Final SPP shielding and Vault
+credit have not been verified, so this remains a partial Receive acceptance and
+does not change the complete checkout-to-Vault count of zero. See the
+[journey index](SUBMISSION_JOURNEY_INDEX.md) and
+[provider correction](METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md).
+
 The post-cancellation evidence checkpoint `f335f9d` and tag
 `checkpoint-post-cancellation-private-payment-accepted-2026-12-31` are published
 to `dalamaa/Tacenda` `main`. The follow-up Pay correction evidence is in
@@ -66,6 +78,22 @@ The verified route boundary is deliberately narrow:
 | Receiving | Controlled Testnet walkthrough: CCTP arrives at an independent receiving G, and the delegated SPP deposit binds the primary note owner while the receiving G signs the public deposit. |
 | Stellar asset | Testnet classic `USDC` issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`, Circle USDC SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`, and confidential token `CCP6ISY2B2JC5K6DHUP5WXYIKNTVNBU5ITSRCVMRT6OAXMQFIY5GB6HW`. |
 | Unsupported | BNB stablecoin Pay/Receive, Solana, Tron, generic USDT routes and mainnet. BNB native Gas Station is a separate executable route with historical customer acceptance; Solana remains research-only until a concrete tested route exists. |
+
+### Customer benefit and Stellar attribution
+
+The submission narrative now connects each Stellar-dependent customer benefit
+to the capability that enables it. Stellar provides private settlement and
+fresh payout separation for Private Pay, delegated receiving identities for
+Private Receive, protected note/balance state for the Vault and the XLM-funded
+source infrastructure for both Gas Station customer branches. In the Gas
+Station XLM branch, the customer authorizes XLM directly; in the USDC branch,
+the customer authorizes bounded USDC, the relayer collects it and the Stellar
+treasury funds LayerZero delivery with XLM. LayerZero transports the message;
+native ETH/tBNB is delivered. Standard fragmented allocation remains a
+Tacenda/Circle capability and is not attributed to Stellar. See the
+[customer value map](SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md),
+[attribution matrix](SUBMISSION_STELLAR_ATTRIBUTION.md) and
+[architecture](SUBMISSION_ARCHITECTURE.md).
 
 ## 3. Capability verdict summary
 

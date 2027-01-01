@@ -54,6 +54,57 @@ flowchart LR
 
 Standard deliberately does not use SPP, the Vault or confidential notes. It is a public payment method and should be described separately in a submission.
 
+## Gas Station — two customer assets, one Stellar-powered delivery path
+
+The customer problem is ordinary: stablecoins can be spendable in principle but
+the destination chain still requires native gas. Tacenda separates four things
+that are easy to conflate: the asset the customer authorizes, the infrastructure
+that funds and initiates delivery, the transport protocol and the native asset
+received at the destination.
+
+```mermaid
+flowchart LR
+  X[Customer authorizes XLM
+  from Stellar wallet]
+  U[Customer authorizes bounded USDC
+  EIP-3009 charge]
+  R[Relayer collects USDC]
+  S[Stellar source / treasury
+  funds LayerZero with XLM]
+  L[LayerZero transport]
+  V[Value-bearing receiver
+  trusted peer + GUID consumption]
+  N[Native gas delivered
+  ETH or tBNB]
+  P[Customer continues Pay
+  or native transfer]
+
+  X --> S
+  U --> R --> S
+  S --> L --> V --> N --> P
+```
+
+The direct-XLM path is customer-funded: the customer authorizes XLM from a
+Stellar wallet. The USDC path is customer-funded only in the payment-asset
+sense: the customer authorizes a bounded USDC charge, the relayer collects that
+charge, and the Stellar treasury funds the LayerZero delivery using XLM. Thus
+both paths are Stellar-funded cross-chain gas delivery, even though only one
+asks the customer to authorize XLM. LayerZero is the transport; native ETH on
+Arbitrum or native tBNB on BNB is the received asset.
+
+The accepted receiver binds the destination recipient and amount, consumes the
+GUID once and forwards the native value atomically. The USDC branch is a
+limited Testnet service boundary: collection and delivery are separate,
+custodial and non-atomic. The customer does not need to hold XLM or already
+hold USDC on Stellar for the USDC branch. BNB native refill evidence does not
+enable BNB USDC Pay/Receive.
+
+Evidence: [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md)
+for the XLM-funded Arbitrum and BNB workflows, and
+[`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md)
+for the bounded USDC collection, Stellar treasury debit, LayerZero delivery
+and subsequent Standard payment.
+
 ## Ordinary payment, direct burner and Tacenda Private payment
 
 This comparison is a claim boundary. “Direct burner” describes the common privacy pattern and the historical failure mode that motivated the independent payout role; it is not presented as a separate Tacenda product capability.
@@ -169,3 +220,4 @@ The current code protects against stale reviewed balances, provider/account/netw
 - Confidential token state and its Soroban proof/recovery foundation disappear.
 - The approved Private route cannot be replaced by direct EVM settlement without changing the product’s privacy claim.
 - Standard CCTP payments can still exist as a separate public route, but they are no longer Tacenda’s private settlement architecture.
+- The approved Stellar-funded Gas Station path also disappears. LayerZero can exist independently, but the accepted source/treasury path that funds these customer gas deliveries with XLM is gone.

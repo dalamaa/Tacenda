@@ -9,6 +9,17 @@ Status labels are intentionally strict:
 - **INCOMPLETE** — meaningful implementation exists, but a required customer or security boundary is not demonstrated.
 - **RESEARCHED FUTURE FEATURE** — documented direction only; not implemented in the supported route.
 
+## Current evidence addendum — 2027-01-01
+
+Receive #1 has advanced beyond the earlier deposit-only checkpoint. The
+request-bound Base burn
+[`0x868751…412f`](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f),
+Circle Iris attestation and Stellar arrival
+[`2d9fb760…f117`](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117)
+are verified for `0.050000 USDC`. Final recipient-side SPP shielding and Vault
+credit remain pending, so the complete Receive Privately counter stays **0**.
+This partial run is indexed in [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md).
+
 ## Major customer acceptance matrix — 2026-12-31
 
 These are the acceptance counters used for final submission decisions. A count
@@ -22,8 +33,8 @@ single Pay Privately capability.
 | **Pay Privately** | 4 | 3 | 0 | P1, P2, `.490000` private-only and the reconciled `1.200000` Base + Ethereum fragmented payment completed private settlements. P2 remains excluded from corrected-cap acceptance. |
 | **Receive Privately** | 0 | 3 | 3 | Client A/Base and Client B/Arbitrum are independently reconciled deposit graphs, not complete checkout-to-Vault journeys. |
 | **Fragmented payments with verified spending limits** | 1 | 3 | 2 | The reconciled `1.200000` Base + Ethereum run matched reviewed debits `0.397090` and `0.803341` exactly. P2 is excluded because its Base debit exceeded its reviewed cap by two raw units. See [`FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md`](FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md). |
-| **USDC-funded gas refill followed by payment** | 1 | 3 | 2 if practical | `d5129b5` is one limited custodial Testnet workflow: exact USDC collection, fixed ETH refill and subsequent Standard payment. |
-| **XLM-funded gas refill followed by payment** | 2 | 3 | 1 if practical | `c68dc09` is Arbitrum refill + Standard payment; `0c156a6` is BNB refill + native transfer. BNB stablecoin Pay/Receive is not enabled. |
+| **Customer-funded USDC gas refill followed by payment** | 1 | 3 | 2 if practical | `d5129b5` is one limited custodial Testnet workflow: the customer authorizes exact USDC, the relayer collects it, the Stellar treasury funds LayerZero with XLM, and native ETH is delivered before the subsequent Standard payment. |
+| **Customer-funded XLM gas refill followed by payment** | 2 | 3 | 1 if practical | `c68dc09` is Arbitrum refill + Standard payment; `0c156a6` is BNB refill + native transfer. The customer authorizes XLM from Stellar and both routes use the same Stellar-funded LayerZero delivery model. BNB stablecoin Pay/Receive is not enabled. |
 | **Portable Vault recovery and recovered spending** | Accepted | N/A | 0 | Accepted at `839ea8e` and tag `portable-vault-withdrawal-accepted-2026-12-31`; no three-run quota applies. |
 | **Ethereum Sepolia live coverage** | 1 | 1 | 0 | The reconciled `0.803341 USDC` Ethereum Sepolia burn and attested Stellar arrival are part of Fragmented Private #1; this is route coverage, not three Ethereum private payments. |
 
@@ -42,6 +53,18 @@ with its route-specific receiver and RPC. It does not expose BNB stablecoin
 Pay/Receive. Historical customer acceptance remains valid even when unrelated
 research files are dirty; historical evidence and current-release support are
 separate claims.
+
+### Gas Station customer benefit and attribution
+
+The customer asset is not the same thing as the delivery infrastructure. In the
+XLM branch, the customer authorizes XLM from a Stellar wallet. In the USDC
+branch, the customer authorizes bounded USDC and the relayer collects it. Both
+branches converge on Stellar-funded LayerZero delivery, with the Stellar
+treasury/source paying XLM to initiate the message; native ETH or tBNB is what
+the customer receives. This is why a customer can benefit from Stellar without
+already holding XLM or USDC on Stellar in the USDC branch. LayerZero is the
+transport, not the privacy layer. See the [customer value map](SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md)
+and [Gas Station acceptance](GAS_STATION_CUSTOMER_ACCEPTANCE.md).
 
 ## Capability matrix
 

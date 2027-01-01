@@ -11,6 +11,22 @@ service. It is limited to Arbitrum Sepolia, native Circle USDC, one fixed
 Station. The service-controlled collection-wallet design is custodial and
 non-atomic; no trustless, atomic or production-ready claim is made.
 
+## What the customer is actually choosing
+
+Have stablecoins but no native gas? Tacenda lets the customer authorize a
+bounded USDC charge for the refill. The relayer collects that USDC, while the
+Stellar treasury funds and initiates the cross-chain delivery with XLM through
+LayerZero. The customer receives native ETH on Arbitrum, not XLM. This is the
+USDC-funded branch of the same Stellar-powered delivery infrastructure used by
+the direct customer-funded-XLM branch; Stellar is not being presented as an
+alternative payment asset.
+
+The customer does not need to hold XLM or already hold USDC on Stellar for this
+branch. The treasury's XLM expenditure is real and separately reconciled below.
+The customer benefit is obtaining the native gas needed to spend existing
+USDC, with the custody, non-atomic collection/delivery boundary and Testnet
+scope visible.
+
 ## Live acceptance — PASS — 2026-12-30
 
 Request `gasless-myb0xcds-2c3f5e8dc63b` settled successfully after the corrected

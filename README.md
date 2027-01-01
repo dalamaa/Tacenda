@@ -1,110 +1,170 @@
-# Tacenda — Cross-chain payments with Stellar private settlement
+# Tacenda — Everyday Crypto Payments, Powered by Stellar
 
-> Spend supported USDC across chains. Choose public settlement or a Stellar-centered private route.
+> **Your money. Wherever it is. Your privacy. Whoever you pay.**
 
-**Public Testnet hackathon application.** [Open the live application](https://tacenda-theta.vercel.app/). The [2–3 minute demo script](docs/SUBMISSION_DEMO.md), [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) and [screenshot manifest](docs/screenshots/README.md) identify the verified journeys and their evidence boundaries.
+Tacenda is a **Testnet-first payment workspace** for stablecoin users who want to pay from fragmented balances, keep ordinary counterparties away from their primary holdings where the selected route supports it, and recover from interrupted operations without fabricated receipts.
 
-Tacenda is an everyday crypto payment application for consumers, freelancers, remote workers and independent businesses. It addresses two familiar problems:
+[Open the live application](https://tacenda-theta.vercel.app/) · [Browse the source](https://github.com/dalamaa/Tacenda) · [Open the official hackathon page](https://dorahacks.io/hackathon/stellar-hacks-full-orbit/detail)
 
-1. **Fragmented money.** A customer may have 40 USDC on Base and 80 USDC on Arbitrum, but still need to manually bridge funds, calculate fees and manage balances before paying 100 USDC.
-2. **Unnecessary financial exposure.** Stablecoin payments can expose wallet balances, payment history and unrelated activity to every counterparty. A directly funded burner wallet may create a new address, but its funding transaction can still publicly connect the original wallet to the payment.
+![Tacenda Pay workspace](docs/screenshots/ui-final-workspace-1440x900-100.png)
 
-These examples illustrate the problem; they are not claims of measured market demand.
+*The Pay workspace shows the task-first flow: settlement mode, destination, exact amount, supported funding sources, fee-aware estimate and review boundary. This is UI evidence, not a new wallet transaction.*
 
-### Current release checkpoint — 2026-12-31
+Tacenda is not a mainnet product and does not claim anonymity, production readiness or real-money adoption. The evidence below separates live Testnet journeys, component proofs, automated tests, controlled browser captures and unfinished work.
 
-The published evidence checkpoint is `f335f9d`, tagged
-`checkpoint-post-cancellation-private-payment-accepted-2026-12-31`. The current
-Pay correction release is `f3c5942` on `main` and presents execution-derived
-`Operation x of y — label`
-progress, keeps recovery metadata contextual to an unfinished/orphaned payment,
-and requires an explicit Vault funding-source selection after unlock. Existing
-reviewed plans retain their source snapshots and strict utilization caps. The
-independent on-chain reconciliation of the successful `0.500000 USDC` journey
-is documented in
-[`docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md).
-The read-only reconciliation and correction verification are also documented in
-[`docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md`](docs/POST_CANCELLATION_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md)
-and [`docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md`](docs/PAY_WORKSPACE_CORRECTIONS_2026-12-31.md).
-No new Testnet transaction was required for this release.
+## Read this first
 
-## The product
+| 30-second overview | 5-minute tour | Detailed review |
+| --- | --- | --- |
+| [What it is](#30-second-overview) · [Try it](https://tacenda-theta.vercel.app/) · [Why Stellar](#why-stellar-is-essential) | [Pay](#pay) · [Receive](#receive) · [Private Vault](#private-vault) · [Gas Station](#gas-station) · [For the judges](#for-the-judges) | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md) · [Transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) · [Architecture](docs/SUBMISSION_ARCHITECTURE.md) · [Engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md) · [Run locally](#run-locally) |
 
-Tacenda presents three current customer actions:
+## 30-second overview
 
-- **Pay:** choose a public Standard payment or a Stellar-centered Private payment. Tacenda discovers supported balances from one connected EVM wallet, plans exact source fragments and displays fees, debits, destination and authorization stages.
-- **Receive:** create a receiver-only private USDC request with a fresh independent Stellar receiving signer, share an unsigned public `/receive-checkout` link with a payer, verify the payer’s source burn and complete the delegated SPP deposit. The current evidence covers two independent deposit graphs; end-to-end checkout acceptance remains an open final gate. `/receive-test` remains a controlled evidence harness.
-- **Vault:** inspect, withdraw and spend existing private holdings from browser-local SPP state. Withdrawals reuse the existing private-only settlement engine and do not require an external funding wallet. A separate Brave reconstruction verified the protected identity, `0.0097040 USDC` balance and `10` synchronized notes from the encrypted backup; the original Chrome profile remains preserved, with aggregate, expanded-note, preflight and withdrawal screenshots linked in the [screenshot manifest](docs/screenshots/README.md).
+Stablecoin users often have money spread across multiple networks and must manually bridge, estimate fees and expose a wallet history to a counterparty. A Lagos freelancer, for example, may have USDC on Base and Arbitrum and want to pay a remote collaborator without first consolidating every balance into one public wallet. Tacenda turns that into one reviewed payment flow.
 
-The supported Testnet configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia native USDC through Circle CCTP into Stellar Testnet. Live historical evidence covers Ethereum, Base and Arbitrum; Ethereum Sepolia has one live customer execution through the reconciled Fragmented Private #1 run, which is route coverage rather than a three-payment quota. A separate native Gas Station route is executable on Arbitrum Sepolia and BNB Chain Testnet; BNB stablecoin Pay/Receive is not enabled. The separate Standard route is intentionally public and does not use SPP or the Vault.
+The customer chooses between:
 
-## Why Stellar?
+- **Pay:** allocate supported USDC fragments from one connected EVM wallet. Standard stays public; Private settles through Stellar so the primary note owner does not have to be the merchant-facing payout signer.
+- **Receive:** create a request-bound checkout link. Stellar receiving infrastructure lets a payer use a supported EVM wallet while a separate receiving identity handles the public deposit toward protected notes. Discovery is not automatic: the current workflow includes manual burn-hash import and verification.
+- **Private Vault:** synchronize protected Stellar SPP notes, withdraw private holdings through a fresh payout identity and use an encrypted identity backup for recovery in another browser context.
+- **Gas Station:** when a customer has stablecoins but no native gas, Tacenda uses Stellar-powered delivery to obtain the gas needed to spend them. The customer can authorize supported USDC or fund the refill directly with XLM.
 
-Stellar is the indispensable settlement and private-state core of Tacenda’s distinctive Private route.
+Stellar is the privacy and settlement core of the Private route. Circle CCTP transports native USDC into and out of Stellar; SPP holds the confidential note state; a fresh payout G signs the public exit. The separate Standard route is intentionally public and does not use SPP or the Vault.
+
+## Current proof at a glance
+
+These are customer journeys, not counts of individual approvals, burns, mints or deposits. See the [verified journey index](docs/SUBMISSION_JOURNEY_INDEX.md) and [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) for the evidence boundary.
+
+| Capability | Current evidence | Status |
+| --- | --- | --- |
+| Pay Privately | Four completed historical private settlements: `.130000`, `.500000`, `.490000` private-only and corrected fragmented `1.200000 USDC`. | **Verified historically.** One corrected-cap run is verified; P2 exceeded its historical Base cap by two raw units and reused the Standard merchant. |
+| Standard Pay | One fragmented public payment delivered exactly `1.000000 USDC`. | **Verified historically.** No SPP or Vault is involved. |
+| Receive Privately | Client A and B are complete deposit graphs. Receive #1 now has a verified Base burn, Circle attestation and Stellar arrival for `0.050000 USDC`; shielding is still pending. | **Partial.** Complete checkout-to-Vault journeys: **0**. |
+| Private Vault | Portable encrypted-backup reconstruction in a separate Brave context and a verified `0.0000010 USDC` withdrawal. | **Accepted Testnet milestone.** Seed-only recovery and universal browser compatibility are not claimed. |
+| Gas Station | Customer-funded XLM and customer-funded USDC both converge on Stellar-funded LayerZero delivery: exact native ETH/tBNB reaches the destination, with one bounded USDC-funded Arbitrum refill followed by Standard Pay. | **Verified in bounded Testnet scope.** The USDC path is custodial and non-atomic; BNB stablecoin Pay/Receive remains unsupported. |
+
+## Five-minute product tour
+
+### Pay
+
+Pay accepts a destination chain/address and a positive six-decimal USDC amount. The review shows the exact source plan, gross debit, Circle fees, SPP fees where applicable, destination and authorization stages before customer funding begins. The planner uses raw integer units, smallest-first or configured priorities, strict utilization ceilings and fail-closed stale-plan checks.
+
+The Private route uses Base Sepolia, Arbitrum Sepolia and Ethereum Sepolia native USDC through Circle CCTP into Stellar Testnet where the route is verified. The Standard route is a separate public CCTP/consolidation flow. BNB stablecoin Pay/Receive, Solana, Tron, generic USDT and mainnet are not supported.
+
+### Receive
+
+Receive creates an independent request-specific receiving identity and a shareable `/receive-checkout` link. The payer does not need the recipient's Vault credentials or Stellar wallet. The recipient imports the payer's confirmed source burn hash, verifies the authenticated Circle event and attestation against the request, then can shield the Stellar arrival into the protected note owner.
+
+Receive #1 is the newest partial acceptance: the Base burn [`0x868751…412f`](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f), Circle Iris completion and Stellar arrival [`2d9fb760…f117`](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117) are verified. Final shielding and Vault credit are not yet verified, so this is not counted as a complete Receive journey.
+
+### Private Vault
+
+The Vault uses browser-local encrypted identity material and the pinned SPP SDK to synchronize private notes. Recovery in a second browser context reconstructed `0.0097040 USDC` across ten notes after the documented withdrawal. The [portable recovery report](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md) and [screenshot manifest](docs/screenshots/README.md) show the evidence boundary. An ordinary MetaMask seed phrase alone does not recover this Vault.
+
+### Gas Station
+
+Have stablecoins but no native gas? Tacenda uses Stellar to help you obtain the gas needed to spend your money. Pay for the refill using supported USDC authorization or fund it directly with XLM.
+
+The two funding choices are different customer payment assets, not different delivery infrastructures:
+
+- **Customer-funded XLM:** the customer authorizes XLM from the Stellar wallet.
+- **Customer-funded USDC:** the customer authorizes a bounded USDC charge; the relayer collects that charge and the Stellar treasury funds the delivery with XLM.
+
+In both cases, Stellar funds and initiates the cross-chain gas delivery through **LayerZero**. LayerZero is the transport protocol; native ETH on Arbitrum or native tBNB on BNB is what the customer receives. The accepted receiver binds the recipient and amount, consumes the GUID once and reconciles the destination balance before returning to Pay. The USDC route is explicitly custodial, non-atomic and Testnet-only; the BNB workflow is native gas evidence, not BNB USDC Pay/Receive evidence.
+
+### Screenshots and demo evidence
+
+The repository includes [responsive UI renders](docs/screenshots/README.md), Pay workspace/review captures and portable Vault captures. These demonstrate layout and controlled browser state; they do not prove physical mobile-wallet execution or a new live payment. No accessible demo video is linked because no verified recording is included in the repository.
+
+## For the judges
+
+The official event page describes four criteria. This table maps each one to a concrete claim, implementation and evidence without assigning an invented score.
+
+| Criterion | What Tacenda demonstrates | Evidence | Material limitation |
+| --- | --- | --- | --- |
+| **Working product — 30%** | Customer-facing Pay, Receive, Vault and Gas Station surfaces; exact historical Testnet settlements; recoverable payment state; public transaction evidence. | [Journey index](docs/SUBMISSION_JOURNEY_INDEX.md), [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md), [Gas Station acceptance](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md), [portable Vault recovery](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md). | Current public deployment is HTTP-available, but a current wallet-connected Pay run is not claimed. Receive #1 stops before shielding; complete checkout-to-Vault count is zero. |
+| **Innovation — 25%** | An external-stablecoin workflow that uses Stellar for private settlement, independent receiving, protected Vault state and both Gas Station funding branches, while keeping Standard public settlement separate. | [Customer value map](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md), [Stellar attribution](docs/SUBMISSION_STELLAR_ATTRIBUTION.md), [architecture](docs/SUBMISSION_ARCHITECTURE.md). | SPP, CCTP, Confidential Tokens, Soroban and LayerZero are upstream technologies. Tacenda's original contribution is orchestration, accounting, role separation, recovery, exact-once delivery and evidence safety—not a new cryptographic primitive. |
+| **Market fit — 25%** | A direct workflow for freelancers, remote workers, small merchants and stablecoin users managing fragmented balances, public exposure and missing native gas—even when their USDC is not on Stellar. | [Product tour](#five-minute-product-tour), [market-fit section](#market-fit-in-customer-terms), [journey index](docs/SUBMISSION_JOURNEY_INDEX.md). | No adoption, interview, revenue or market-size statistic is claimed. Testnet, wallet prompts, manual Receive verification and browser-local recovery limit present readiness. |
+| **Code quality — 20%** | Raw-unit accounting, provider/account/chain binding, exact fee reporting, replay and duplicate guards, durable recovery stages, encrypted local identities and typed route capabilities. | [Capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md), [engineering decisions](docs/SUBMISSION_ENGINEERING_DECISIONS.md), [verification snapshot](docs/SUBMISSION_VERIFICATION_2027-01-01.md), [source tree](frontend/src/). | Current full-suite verification has two environment-bound failures; Stellar resource-fee and generic sponsorship coverage remain partial. |
+
+## Why Stellar is essential
 
 ```mermaid
 flowchart LR
-  W[One connected wallet\nEthereum / Base / Arbitrum USDC] --> C[Circle CCTP\ntransport into Stellar]
-  C --> S[Stellar Testnet\nSPP pool and private notes]
-  S --> P[Fresh payout G\npublic withdrawal signer]
-  P --> E[Stellar CCTP\nattestation and destination mint]
-  E --> M[Requested merchant\nEthereum / Base / Arbitrum]
+  W[One connected EVM wallet] --> C[Circle CCTP]
+  C --> S[Stellar Testnet]
+  S --> P[SPP private notes]
+  P --> Q[Fresh payout G]
+  Q --> X[Stellar CCTP exit]
+  X --> M[Merchant on supported EVM chain]
 ```
 
-Tacenda uses the upstream [Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments) protocol and its deployed USDC pool `CC6ULCID5W2HKGL6T6YU4Q7HVCBFOBBZJI77PVSNA7CY6BDFMP2KWYQX`. SPP provides the private pool, encrypted note lifecycle, deposit and withdrawal operations, and the delegated receiving boundary. The primary note owner can remain different from the receiving signer or fresh payout signer.
+Stellar is not a logo placed beside an otherwise ordinary bridge. It solves specific customer problems:
 
-Soroban executes the Stellar contract operations. Stellar Asset Contracts provide the USDC asset boundary, and client-generated proofs protect the separate confidential-token foundation. Tacenda also uses the pinned [OpenZeppelin Confidential Tokens foundation](docs/SUBMISSION_STELLAR_ATTRIBUTION.md), including browser proof generation, encrypted openings, event recovery and backing-asset checks. That foundation is a separately verified Testnet experiment; the historical SPP payment route must not be described as an OpenZeppelin Confidential Tokens transaction.
+- **Private Pay:** Stellar receives the supported USDC, holds the SPP private note state and performs the private withdrawal, so the primary note owner does not have to sign the merchant-facing exit. The customer gains a narrower direct funding-to-payout edge; the public graph and correlation limits remain.
+- **Private Receive:** Stellar SPP makes the receiving G / primary note-owner split possible. A customer can share a receiving identity without sharing the primary wallet relationship, while the payer still uses a supported external EVM chain.
+- **Private Vault:** Stellar Soroban state, SPP notes and the confidential-token foundation give the Vault protected balances, spending and withdrawal state to synchronize and recover. The encrypted browser backup is the recovery tool; it is not a seed-phrase claim.
+- **Gas Station:** Stellar is the funding infrastructure for both customer choices. Direct XLM authorization and bounded USDC authorization converge on the same Stellar-funded LayerZero delivery path, even though the customer's payment asset differs.
 
-Circle CCTP is transport into and out of Stellar, not the privacy primitive. Public Stellar forwarding and configured destination `receiveMessage` calls can be fee-relayed. Customer-owned approvals, source burns, SPP proofs, withdrawals and payout authorization remain subject to the relevant wallet boundary.
+Circle CCTP is the external transport for supported USDC; LayerZero is the Gas Station transport. Stellar supplies the private settlement state or the XLM-funded gas-delivery infrastructure. The separate Standard route is intentionally public and does not use SPP or the Vault.
 
-**Stellar removal test:** the Standard CCTP route could still exist without Stellar, but removing Stellar removes the SPP private pool, private notes, delegated receiving, confidential settlement state and the observed separation between note ownership and the public payout signer. That would change Tacenda from a Stellar-centered private payment application into an ordinary public bridge/consolidation workflow.
+Tacenda uses upstream [Stellar Private Payments](https://github.com/NethermindEth/stellar-private-payments), [OpenZeppelin Stellar Contracts](https://github.com/OpenZeppelin/stellar-contracts), the pinned [confidential-token SDK](https://github.com/brozorec/stellar-confidential-token-sdk), and Circle CCTP. The [attribution matrix](docs/SUBMISSION_STELLAR_ATTRIBUTION.md) distinguishes upstream protocol work from Tacenda's product/orchestration work.
 
-Tacenda did not invent SPP, CCTP, Confidential Tokens, Soroban or their cryptography. Its original work is the payment orchestration, accounting, role separation, recovery and evidence layer around those upstream technologies. See the [Stellar attribution matrix](docs/SUBMISSION_STELLAR_ATTRIBUTION.md).
+**Stellar removal test:** Standard public CCTP Pay could still exist without Stellar. Tacenda would lose SPP private notes, private settlement, delegated receiving, the tested payout-signer separation, the confidential-token foundation and Stellar-funded Gas Station. Removing Stellar therefore removes the distinctive Private product rather than only one backend service.
 
-## Engineering innovation
+## Customer problem → Stellar benefit
 
-The implementation contributes a practical payment workflow around the protocols:
+The full six-question map is in [`SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md`](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md). In short: Tacenda starts with an ordinary payment or gas problem, performs the customer-controlled action, uses Stellar where Stellar supplies the protected state or XLM-funded delivery infrastructure, and links the gain to reconciled Testnet evidence. Standard fragmented allocation remains a Tacenda/Circle capability and is not artificially attributed to Stellar.
 
-- exact fragmented funding with smallest-fragment-first or configured funding priority;
-- strict utilization ceilings and separately tested adaptive planning;
-- integer-based six-decimal EVM and seven-decimal Stellar fee accounting;
-- wallet, provider, account, chain, asset, balance, quote and amount binding at review and execution;
-- just-in-time private funding for supported routes;
-- independent receiving and fresh payout identities;
-- persisted progress, recoverable stages and duplicate destination-mint prevention;
-- immutable receipts that separate source debit, bridge fee, pool fee, private withdrawal and final recipient credit.
+## Innovation: extending Stellar to external stablecoin users
 
-The first private architecture retained the funding identity in the withdrawal authorization. That exposed a direct public relationship even though a pool was involved. The corrected architecture separates the private note owner from a fresh withdrawal signer and payout identity. This removes that deterministic signer edge in the verified historical executions. It does not hide public amounts, timing, pool activity, destination records or historical wallet-graph correlation. It is not anonymity or guaranteed unlinkability.
+Tacenda's ecosystem contribution is making Stellar useful before a customer has moved their stablecoins onto Stellar. A customer can hold USDC on Base, Arbitrum or Ethereum Sepolia, choose a Private payment and reach Stellar confidential settlement through CCTP. A customer with USDC but no destination gas can authorize a bounded USDC charge while the Stellar treasury funds LayerZero delivery with XLM. The customer does not need to pre-position USDC on Stellar, and the USDC-funded Gas Station path does not require the customer to hold XLM.
 
-## Verified results
+Tacenda's original work is the application boundary around upstream primitives: exact allocation, provider/amount binding, role separation, recoverable lifecycle, exact-once delivery and evidence-first receipts. The [customer value map](docs/SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md), [attribution matrix](docs/SUBMISSION_STELLAR_ATTRIBUTION.md) and [architecture](docs/SUBMISSION_ARCHITECTURE.md) show which benefit comes from Stellar and which does not.
 
-The following Testnet records prove the listed executions. The new Fragmented Private #1 graph was completed in the local customer browser and independently reconciled on-chain; the public Vercel browser still cannot access that local wallet/Vault state. Full source/destination details, fees, contracts, commits and explorer links are in the [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md).
+## Market fit in customer terms
 
-| Journey | Result | Evidence status |
-| --- | --- | --- |
-| Private single-source payment | Arbitrum → Stellar SPP → Base; exact `0.130000 USDC` merchant credit | [Final mint](https://sepolia.basescan.org/tx/0x49f44a507d4195b0a1ea01f945b33adbeb5678a9d0dc9262fbc965da48a95370); one historical execution |
-| Fragmented Private payment | One connected wallet, Base + Arbitrum → Stellar SPP → Base; exact `0.500000 USDC` credit | [Final mint](https://sepolia.basescan.org/tx/0x84a4c219236ea27f9ae83753f2d87f8ab4ed9373d03ed9d46b153e5a7b19ba25); recipient was reused, not fresh |
-| Standard payment | Arbitrum CCTP consolidation + Base contribution → one exact public merchant transfer | [Merchant transfer](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86); exact `1.000000 USDC` |
-| Private-only spend | Existing browser-local SPP holdings → fresh payout G → Base; exact `0.490000 USDC` credit | [SPP withdrawal](https://stellar.expert/explorer/testnet/tx/3ab2c316b460dcce15cb326808677f8d8e61b4791b99f13abe338ad16e17d11f) → [Base mint](https://sepolia.basescan.org/tx/0xfaba5d75a3779472451c2b443be221cb90988151f366e6e62f54f92fc8ed27dd) |
-| Corrected Fragmented Private #1 | Base + Ethereum Sepolia → Stellar SPP → Base; exact `1.200000 USDC` credit and exact reviewed source debits | [Reconciliation](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md); [Base mint](https://sepolia.basescan.org/tx/0x1d16ba7a3462b351dd42a7d2d948ba14b6bef9f2b0d02847def4511d67567a98); Ethereum coverage included |
-| Independent receiving | Client A Base deposit and Client B Arbitrum deposit into separate receiving G identities | [Client A deposit](https://stellar.expert/explorer/testnet/tx/2b053993577f14e83437645c5daf016ebdb08e93a4dca5846359266dd7f893f7), [Client B deposit](https://stellar.expert/explorer/testnet/tx/b348656361008721c36b4a08edf36687913820d7216d6ce5468bfcf3274d7239) |
-| Confidential Tokens foundation | Isolated Soroban confidential-token deposit, transfer, withdrawal, proof verification and backing conservation | [Foundation ledger and transactions](TESTING.md); separate from SPP route |
+For a freelancer, remote worker or small merchant, the pain is practical: money is spread across networks, a recipient should not need a new Tacenda account, and a public wallet history can reveal more than the payment requires. Tacenda extends Stellar's privacy and delivery infrastructure to that existing stablecoin reality. Customers can use external-chain USDC for Private settlement and can use supported USDC for the Gas Station refill; they do not need to already hold USDC on Stellar or, for the USDC-funded refill, XLM. The current product remains Testnet-only, request-bound/manual for Receive and browser-local for Vault recovery.
 
-Important corrections remain part of the evidence. The historical `.500000` execution exceeded its exact Base five-percent ceiling by two raw units. Later integer-accounting tests do not rewrite that transaction. The historical final merchant was the same address used by the Standard payment. The Client A/B deposits and `.490000` private-only spend are successful separately, but exact receiving-note lineage into that spend is not proven.
+## Verified customer journeys
 
-The acceptance counters are capability-based: P1, P2, private-only and the new Fragmented Private #1 are four completed Pay Privately journeys; one qualifies for corrected fragmented-cap acceptance. Receive Privately has zero complete checkout-to-Vault journeys, two corrected fragmented runs remain, and Ethereum Sepolia live coverage is now verified by Fragmented Private #1. The full counters and remaining sequence are in the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) and [handoff](HANDOFF.md).
+The [verified journey index](docs/SUBMISSION_JOURNEY_INDEX.md) organizes evidence by customer objective. The [transaction ledger](docs/SUBMISSION_TRANSACTION_LEDGER.md) contains the full stage-by-stage hashes, amounts, contracts, Circle messages and limitations.
 
-Gas Station evidence is separated by proof type. `c68dc09` is a complete Arbitrum customer refill followed by Standard payment, `0c156a6` is a complete BNB customer refill followed by a native transfer, and `d5129b5` is one limited USDC-funded refill followed by Standard payment. `3ccffed` and `375d799` are contract-level proofs, not customer workflows.
+| Objective | Representative proof |
+| --- | --- |
+| Private Pay, `.130000 USDC` | [Base destination mint](https://sepolia.basescan.org/tx/0x49f44a507d4195b0a1ea01f945b33adbeb5678a9d0dc9262fbc965da48a95370) |
+| Corrected fragmented Private Pay, `1.200000 USDC` | [Reconciliation](docs/FRAGMENTED_PRIVATE_1_RECONCILIATION_2026-12-31.md) · [Base destination mint](https://sepolia.basescan.org/tx/0x1d16ba7a3462b351dd42a7d2d948ba14b6bef9f2b0d02847def4511d67567a98) |
+| Successful post-cancellation Private Pay, `.500000 USDC` | [Reconciliation](docs/SUCCESSFUL_PRIVATE_PAYMENT_RECONCILIATION_2026-12-31.md) · [Arbitrum destination mint](https://sepolia.arbiscan.io/tx/0xddb8b9371d142de0d26166da38fcf8f02051ae8110bd5f479a478d5b4ee94e4b) |
+| Public Standard Pay, `1.000000 USDC` | [Merchant transfer](https://sepolia.basescan.org/tx/0x33669c70b60499c1666cb23fb0c6b5aaa54890bff9d26002723922b5b55b8a86) |
+| Receive #1 partial acceptance, `0.050000 USDC` | [Base burn](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f) · [Stellar arrival](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117) · shielding pending |
+| Portable Vault recovery and withdrawal | [Withdrawal](https://stellar.expert/explorer/testnet/tx/5008e17edd22ef8bf37942888d889994a46398ccb78e54d3c1a93b41dac66efa) · [recovery report](docs/PORTABLE_VAULT_RECOVERY_EVIDENCE_2026-12-31.md) |
+| XLM-funded Arbitrum Gas Station | [Stellar source](https://stellar.expert/explorer/testnet/tx/b0c81188236624c1cc3ad965f1c1cf74afae6ccfbf1d32a9756ff713a7408cc2) · [delivery](https://sepolia.arbiscan.io/tx/0x19050b255dc7e2d769afc176c12a1649fc83a8b253d16cbfec695bee82996b96) · [customer acceptance](docs/GAS_STATION_CUSTOMER_ACCEPTANCE.md) |
+| USDC-funded Arbitrum Gas Station | [USDC collection](https://sepolia.arbiscan.io/tx/0xa20c0761cf5f7c5c02b1f3945d4ccedb5a5a844183b46a39e9bc70b9deabba43) · [Stellar source](https://stellar.expert/explorer/testnet/tx/8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079) · [delivery](https://sepolia.arbiscan.io/tx/0x99afae6629306b0fe6d1ed0a5289818f68c116b452d165f1e4ca0fc5a5c1a328) · [acceptance](docs/GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) |
 
-## Current evidence and setup
+## Engineering decisions that matter
 
-Start with the [submission evidence audit](docs/SUBMISSION_EVIDENCE_AUDIT.md), then use the [capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md), [architecture and privacy boundary](docs/SUBMISSION_ARCHITECTURE.md), [demo script](docs/SUBMISSION_DEMO.md), [rubric scoring](docs/SUBMISSION_RUBRIC.md) and [gas audit](docs/SUBMISSION_GAS_AUDIT.md).
+The [engineering decision brief](docs/SUBMISSION_ENGINEERING_DECISIONS.md) explains the problem, chosen boundary, verification and customer benefit for the strongest technical work:
 
-### Public inspection
+- integer-unit fragmented funding and strict caps;
+- private note-owner / receiving-signer / payout-signer separation;
+- authenticated verification of wrapped MetaMask CCTP receipts;
+- durable payment recovery and duplicate prevention;
+- exact-once Gas Station delivery;
+- bounded USDC-funded gas refill and its custodial boundary;
+- explicit wallet-provider binding and final read-only simulation.
 
-Open [the deployed application](https://tacenda-theta.vercel.app/) or its controlled [receiving walkthrough](https://tacenda-theta.vercel.app/receive-test). This proves public availability and allows UI inspection. The Vercel origin cannot access the developer’s localhost OPFS, encrypted identities or private SPP balance.
+## Architecture and evidence map
 
-### Fresh local evaluator
+- [Architecture and privacy boundary](docs/SUBMISSION_ARCHITECTURE.md) — Standard, Private, Receive, Vault, role separation and public-graph exposure.
+- [Capability matrix](docs/SUBMISSION_CAPABILITY_MATRIX.md) — implementation status, customer behavior, Stellar dependency and evidence class.
+- [Stellar attribution](docs/SUBMISSION_STELLAR_ATTRIBUTION.md) — upstream credit, Tacenda contribution and removal test.
+- [Evidence audit](docs/SUBMISSION_EVIDENCE_AUDIT.md) — checkpoint, verdicts and current limitations.
+- [Gas-awareness audit](docs/SUBMISSION_GAS_AUDIT.md) — EVM preflight and remaining Stellar fee boundaries.
+- [Demo and screenshot guidance](docs/SUBMISSION_DEMO.md) · [screenshot manifest](docs/screenshots/README.md).
+
+## Run locally
+
+The repository's supported local app is the Next.js frontend on `http://localhost:3001`. Run only one development server.
 
 ```bash
 git clone https://github.com/dalamaa/Tacenda.git
@@ -114,50 +174,40 @@ npm install
 npm run dev
 ```
 
-The app uses `http://localhost:3001`. A fresh evaluator can inspect the UI and run non-financial tests. A live Testnet payment requires the documented public configuration, Testnet USDC, native gas/reserves, a supported wallet and explicit authorization. Environment variable names are listed in [`frontend/.env.example`](frontend/.env.example); values and private keys must never be copied into the repository or recording.
+The environment file documents variable names and safe defaults. Never commit private keys, seeds, passphrases or real environment values. A fresh evaluator can inspect the UI and run non-financial tests without access to the preserved developer Vault. Live Testnet execution additionally requires a supported wallet, Testnet USDC, native gas/reserves and explicit authorization at every wallet prompt.
 
-The preserved developer Vault is not a public demo account. A new evaluator cannot access its private notes. Existing private identity recovery is a separate browser-origin operation and must preserve the original encrypted storage, OPFS and wallet state.
+Useful checks:
 
-### Evidence-only verification
+```bash
+cd frontend
+node --test scripts/*.test.mjs
+npm exec tsc -- --noEmit --incremental false --pretty false
+npm run build
+```
 
-Inspect the linked explorers and Circle Iris records in the transaction ledger. Do not submit a new transaction merely to reproduce a screenshot or demo receipt. The Demo Simulator is isolated UX-only state and is not blockchain evidence.
+The [verification snapshot](docs/SUBMISSION_VERIFICATION_2027-01-01.md) records the latest command results and environment-bound failures. The Demo Simulator is isolated UX state, never blockchain evidence.
 
-## Limitations and future work
+## Privacy and limitations
 
-Current limitations:
+Tacenda aims to reduce deterministic linkage between ordinary counterparties and a customer's primary holdings on the selected Private route. It does not eliminate public-chain correlation.
 
-- Testnet only; executable external routes are Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia USDC. Ethereum Sepolia now has one live customer execution through the reconciled Fragmented Private #1 run; this is route coverage, not a three-payment Ethereum quota.
-- The separate BNB native Gas Station route is executable and historically customer-verified; BNB stablecoin Pay/Receive remains unsupported.
-- The SPP browser SDK and confidential-token SDK are experimental and require clean-console browser verification.
-- The old invoice preview has been removed from the primary Receive surface; the new shareable request is unsigned and requires trusted-channel verification. `/receive-test` is a controlled Testnet harness and live customer receiving remains pending browser acceptance.
-- Current Vercel browser, wallet-extension, OPFS and private Vault synchronization remain unverified.
-- Browser-local encrypted identity recovery is verified in an isolated desktop Brave profile, but physical-device, mobile-browser and seed-phrase-only recovery remain untested; see the [mobile compatibility audit](docs/MOBILE_COMPATIBILITY_AUDIT_2026-12-31.md).
-- The historical P2 strict allocation cap failed by two raw units; the new Fragmented Private #1 run matched both reviewed source debits exactly. Adaptive live execution was not used.
-- Public wallet relationships, addresses, amounts, timing, CCTP records, pool activity and merchant history remain correlation risks.
-- EVM gas awareness is implemented locally for the supported Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia customer-paid approval, burn and Standard merchant-transfer legs, including Base L1 data fees and fail-closed planner integration. Portfolio discovery also reports classic Stellar XLM above the account reserve, but Soroban resource fees, USDC trustline/future-trustline requirements, SPP fees, generic sponsorship and browser payment verification remain partial or pending.
-- Selective disclosure and genuine invoice support are not implemented current capabilities.
+Public observers can still see source-wallet relationships, approvals, CCTP burns and mints, Stellar arrivals, pool operations, payout G addresses, amounts, timing and destination activity. A fresh address or source burner is not a privacy proof. SPP and Confidential Tokens are experimental/unaudited for production use in this project.
 
-Future improvements are not submission claims: complete Stellar XLM/resource-fee awareness, Stellar-sponsored receiving identities and fee-bumped private settlement, additional Gas Station repeatability, additional networks/assets, portable encrypted recovery, verified selective disclosure and genuine invoice support.
+Material current limitations:
 
-The isolated LayerZero gas-station PoC now contains a state-aware read-only
-preflight under [`poc/layerzero-gas-station`](poc/layerzero-gas-station). It
-binds fresh quotes to the exact recipient/amount/route/simulation, accounts for
-resource and inclusion fees, detects restoration/TTL signals, checks XLM above
-reserve and fails closed when the current RPC does not expose enough TTL/rent
-data. That document describes a separate historical `nativeDrop` experiment,
-not the current accepted value-forwarding Gas Station route. Its custom Stellar
-and Arbitrum OApps reached Testnet, but the Executor credited the native-drop
-recipient twice, so that experimental path remains an exact-once blocker. See the
-[deployment evidence](poc/layerzero-gas-station/evidence/custom-oapp-deployment-2026-12-29.md).
+- Testnet only; no mainnet funds or real-money customer adoption.
+- Complete Receive checkout-to-Vault journeys: zero at this checkpoint. Receive #1 is verified through Stellar arrival only; final shielding is pending.
+- Receive verification is manual and request-bound; automatic payment discovery and a genuine invoice/muxed-contract flow are not current capabilities.
+- Historical P2 exceeded its Base strict cap by two raw units and reused the Standard merchant. The corrected `1.200000 USDC` fragmented run matched its reviewed source debits exactly, but repeatability is not established.
+- Browser-local Vault recovery is accepted in a separate Brave context; seed-only recovery, physical mobile wallet execution and universal browser database compatibility are not claimed.
+- Gas Station routes have explicit network boundaries. BNB stablecoin Pay/Receive is unsupported; the USDC-funded refill is limited, custodial and non-atomic; mainnet economics are unknown.
+- Stellar Soroban resource-fee, future-trustline and generic SPP sponsorship coverage remains partial.
+- Selective disclosure, global auditor guarantees, anonymity and universal unlinkability are not implemented claims.
 
-The official rubric categories are Working product, Innovation, Market fit and Code quality. This README links the evidence needed to evaluate each category; internal scoring remains in the supporting rubric document and is not presented as a product claim.
+## Submission requirements checklist
 
-## Frozen checkpoint
+See the [requirements checklist](docs/SUBMISSION_REQUIREMENTS_CHECKLIST.md) for the official event requirements, evidence status and the remaining external submission actions. The current package includes the public repository, clear README, live Testnet application, contract identifiers, transaction hashes, run commands, architecture/evidence links and explicit unfinished/mock boundaries. No video is linked because no accessible verified recording is included.
 
-- Published evidence checkpoint: `f335f9d`, tag `checkpoint-post-cancellation-private-payment-accepted-2026-12-31`; Pay correction release: `f3c5942`
-- Correction verification: 162/162 regression tests, TypeScript, production build and diff check passed; no wallet signature or broadcast
-- Branch: `checkpoint/bnb-customer-acceptance-2026-12-30`
-- Public deployment: [Tacenda on Vercel](https://tacenda-theta.vercel.app/) and [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) returned HTTP 200 and served the correction bundle markers in a read-only check.
-- Network and budget: Stellar Testnet and approved EVM Testnets; $0 budget
+## Frozen documentation boundary
 
-The detailed engineering history remains in [`STATUS.md`](STATUS.md), [`HANDOFF.md`](HANDOFF.md), [`TESTING.md`](TESTING.md) and the linked submission evidence documents. The orphaned Payment #2 has a read-only no-funding reconciliation and is safe to cancel financially, but local retirement was not executed because its authoritative active record is missing; see [`docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md`](docs/PAYMENT_2_READ_ONLY_RECONCILIATION_2026-12-31.md). No mainnet activity, new contract, new dependency, new network or new financial transaction is part of this checkpoint.
+This README is documentation only. It does not include the unrelated dirty application/contract experiments in the worktree, does not reset browser state, does not change wallet configuration and does not initiate a transaction. Current release facts and historical evidence are linked to their source reports rather than inferred from this page.

@@ -13,7 +13,8 @@ Use these exact screens and timing. The explorer links are historical evidence; 
 | 0:55–1:20 | Private progress / receipt evidence | Open the preserved receipt or evidence ledger and trace the SPP deposit, withdrawal, outbound burn, Circle attestation and Base mint. State that Pay Privately has three completed historical variant journeys, while corrected-cap and Receive repeatability remain open. |
 | 1:20–1:45 | Receive walkthrough | Show Client A and Client B's independent receiving G records. State that this is a controlled Testnet harness, not a live invoice preview, and that exact note lineage to the later spend is unproven. |
 | 1:45–2:10 | Vault | Show only the private balance/note-count state after unlocking the preserved origin. Then show the private-only `.490000` evidence path and fresh payout signer. Never show the passphrase, seed, ciphertext or raw note opening. |
-| 2:10–2:30 | Architecture / limitations | Show the role-separation diagram. Close with why Stellar matters: it supplies the confidential pool and note state; CCTP alone would leave a public bridge/payment path. State Testnet, experimental SDK, partial gas preflight and correlation limitations. |
+| 2:10–2:40 | Gas Station | Say: “Have stablecoins but no native gas? Tacenda uses Stellar to help you obtain the gas needed to spend your money.” Show customer-authorized XLM and bounded USDC collected by a relayer while Stellar treasury XLM funds LayerZero. State that LayerZero transports the refill and native ETH/tBNB is received. Link the acceptance evidence; do not imply BNB USDC Pay/Receive. |
+| 2:40–3:00 | Architecture / limitations | Show the role-separation diagram. Close with why Stellar matters: it supplies confidential settlement, delegated receiving, protected Vault state and both accepted Gas Station delivery paths; CCTP alone would leave a public bridge/payment path. State Testnet, experimental SDK, partial gas preflight and correlation limitations. |
 
 If the preserved browser profile is unavailable, replace the screen capture with the repository diagrams and linked historical explorer records and say “historical evidence” on screen. Do not present a simulator balance or a source screenshot as a live transaction receipt.
 
@@ -25,7 +26,8 @@ If the preserved browser profile is unavailable, replace the screen capture with
 4. Standard demo: historical `.1.000000 USDC` public fragmented settlement.
 5. Private-only demo: historical `.490000 USDC` from private holdings.
 6. Receiving evidence: Client A and Client B as a separate controlled walkthrough.
-7. Privacy and limitations: show role separation, public exit graph, P2 recipient reuse and unproven note lineage.
+7. Gas Station: show XLM and bounded-USDC funding as two inputs to the same Stellar-powered LayerZero delivery, then show the native asset received.
+8. Privacy and limitations: show role separation, public exit graph, P2 recipient reuse and unproven note lineage.
 
 ## Screen 1 — Product orientation
 
@@ -33,7 +35,7 @@ Show the public application at [`https://tacenda-theta.vercel.app/`](https://tac
 
 Narration:
 
-> Tacenda is an everyday crypto payment application for people with stablecoins spread across supported chains. It offers a public Standard route and a Stellar-centered Private route. The customer sees destination, source fragments, fees, authorizations, progress and receipt evidence. Receive and Vault are separate customer actions; the invoice preview is intentionally unavailable rather than simulated.
+> Tacenda is an everyday crypto payment application for people with stablecoins spread across supported chains. It offers a public Standard route and a Stellar-centered Private route, plus a Gas Station for customers who have stablecoins but lack destination gas. The customer sees destination, source fragments, fees, authorizations, progress and receipt evidence. Receive and Vault are separate customer actions; the invoice preview is intentionally unavailable rather than simulated.
 
 Capture:
 
@@ -117,6 +119,19 @@ Narration:
 
 > Each payer reaches an independent receiving G. The delegated SPP deposit binds the primary note owner while the receiving G signs the public deposit. Client B is Arbitrum Sepolia. These records prove two receiving deposits, not a complete note-lineage-to-spend journey.
 
+## Screen 7 — Gas Station, two inputs and one Stellar-powered delivery
+
+Show the Gas Station review or the repository architecture diagram. Do not
+start a new refill for the recording.
+
+Narration:
+
+> Have stablecoins but no native gas? Tacenda uses Stellar to help obtain the gas needed to spend them. The customer can authorize XLM directly from a Stellar wallet, or authorize a bounded USDC charge that the relayer collects. In both cases the Stellar source or treasury funds the LayerZero message with XLM. LayerZero is the transport, and native ETH or tBNB is what reaches the destination. The accepted XLM-funded Arbitrum and BNB workflows and the limited USDC-funded Arbitrum workflow are linked in the evidence package.
+
+Immediately state the boundary:
+
+> The USDC branch is custodial, non-atomic and Testnet-only. BNB native refill evidence does not enable BNB USDC Pay or Receive. The customer does not need to hold XLM or USDC on Stellar for the USDC branch, but the service treasury does use XLM.
+
 ## Required screenshots
 
 Capture the following from the actual browser session or mark the item “not captured”; do not substitute a build log for a rendered screenshot.
@@ -137,15 +152,15 @@ Capture the following from the actual browser session or mark the item “not ca
 
 ### Product
 
-Tacenda is an everyday crypto payment application for consumers, freelancers, remote workers and independent businesses who use stablecoins across chains. It makes fragmented balances usable for one payment and routes the Private option through Stellar confidential settlement, while preserving a separate Standard public payment method. Receive and Vault extend the same model: receiving can use an independent Stellar identity, and private holdings can be spent through a fresh payout identity.
+Tacenda is an everyday crypto payment application for consumers, freelancers, remote workers and independent businesses who use stablecoins across chains. It makes fragmented balances usable for one payment and routes the Private option through Stellar confidential settlement, while preserving a separate Standard public payment method. Receive and Vault extend the same model: Stellar receiving infrastructure can use an independent identity, and Stellar private holdings can be spent through a fresh payout identity. When stablecoins lack destination gas, Stellar also powers both the direct-XLM and bounded-USDC Gas Station delivery paths.
 
 ### Innovation
 
-Tacenda composes Circle CCTP transport with Stellar Private Payments and confidential-token infrastructure. Its original work is the payment workflow around those upstream primitives: exact fragment/fee accounting, provider and amount binding, independent receiving and payout roles, recoverable transaction stages, duplicate prevention and evidence that distinguishes private settlement from public Standard settlement. It does not claim to have invented SPP, Confidential Tokens or CCTP.
+Tacenda extends Stellar's usefulness to customers whose stablecoins remain on other supported networks. Circle CCTP transports USDC into Stellar private settlement; SPP and confidential-token infrastructure provide protected state; and the Gas Station uses Stellar-funded XLM delivery through LayerZero whether the customer pays the refill with XLM or bounded USDC. Tacenda's original work is the payment workflow around those upstream primitives: exact fragment/fee accounting, provider and amount binding, independent receiving and payout roles, recoverable transaction stages, duplicate prevention and evidence that distinguishes private settlement from public Standard settlement. It does not claim to have invented SPP, Confidential Tokens, CCTP, Soroban or LayerZero.
 
 ### Market fit
 
-People can hold enough money and still struggle to pay because value is split across chains. They can also expose unnecessary financial history when a payment is made on a public ledger. Tacenda targets ordinary crypto payment use—paying a merchant, receiving money, or spending received private value—without requiring the merchant to create a Tacenda account. The current submission is Testnet-only; the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia, while the native Gas Station also has an accepted BNB Testnet route.
+People can hold enough money and still struggle to pay because value is split across chains or because the destination wallet lacks native gas. They can also expose unnecessary financial history when a payment is made on a public ledger. Tacenda targets ordinary crypto payment use—paying a merchant, receiving money, spending protected value or obtaining destination gas—without requiring the merchant to create a Tacenda account. Stellar is useful here even when the customer's USDC is external: CCTP reaches Stellar for Private settlement, and the USDC-funded Gas Station branch does not require the customer to hold XLM or USDC on Stellar. The current submission is Testnet-only; the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia, while the native Gas Station also has accepted Arbitrum and BNB Testnet routes.
 
 ### Technical honesty
 
@@ -165,7 +180,7 @@ Tacenda is an everyday crypto payment application, not merely a bridge, wallet o
 
 ### Stellar technology usage
 
-Tacenda uses Stellar Testnet as the central confidential settlement layer. Circle CCTP moves supported USDC into and out of Stellar; Stellar Private Payments supplies the upstream private pool, note deposit/withdrawal flow and delegated receiving boundary; OpenZeppelin Confidential Tokens supplies the separate confidential-token foundation, browser proving and event recovery. Tacenda's original contribution is the application orchestration around these upstream systems: exact fragmented funding and fee accounting, provider and amount binding, independent receiving and payout roles, recoverable stages, duplicate prevention and evidence-first receipts. Tacenda does not claim to have invented CCTP, Stellar Private Payments, Confidential Tokens or their proving systems.
+Tacenda uses Stellar Testnet as the central confidential settlement layer and as the funding infrastructure for accepted Gas Station delivery. Circle CCTP moves supported USDC into and out of Stellar; Stellar Private Payments supplies the upstream private pool, note deposit/withdrawal flow and delegated receiving boundary; OpenZeppelin Confidential Tokens supplies the separate confidential-token foundation, browser proving and event recovery; LayerZero transports native gas after the Stellar source/treasury funds the message with XLM. The customer may pay that refill with direct XLM or bounded USDC, but native ETH/tBNB is what arrives. Tacenda's original contribution is the application orchestration around these upstream systems: exact fragmented funding and fee accounting, provider and amount binding, independent receiving and payout roles, recoverable stages, duplicate prevention and evidence-first receipts. Tacenda does not claim to have invented CCTP, Stellar Private Payments, Confidential Tokens, Soroban or LayerZero.
 
 ### Working product evidence
 
