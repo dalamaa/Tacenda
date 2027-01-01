@@ -11,7 +11,7 @@ Use these exact screens and timing. The explorer links are historical evidence; 
 | 0:00–0:25 | Pay workspace | Show Pay / Receive / Vault. Open with: “Your money doesn't have to be on Stellar to benefit from Stellar.” Say the customer problems: fragmented balances, unnecessary public financial exposure and missing destination gas. Point out that Standard is public and Private settles through Stellar. |
 | 0:25–0:55 | Pay review | Show the corrected fragmented funding review with Base Sepolia and Ethereum Sepolia source rows, exact gross debit, fees, destination and payout identity. Do not submit. State that the historical P2 and the later post-cancellation `.500000` payment are separate records. |
 | 0:55–1:20 | Private progress / receipt evidence | Open the evidence ledger and trace a representative SPP deposit, withdrawal, outbound burn, Circle attestation and destination mint. State that five distinct historical Private Pay journeys are indexed, including the verified corrected-cap `1.200000 USDC` execution. |
-| 1:20–1:45 | Receive checkout | Show the request-bound independent payer checkout and the verified Base burn, Circle attestation and Stellar arrival. State that final recipient-side shielding and Vault credit for Receive #1 remain unverified; Client A/B are separate completed deposit graphs. |
+| 1:20–1:45 | Receive checkout | Show the request-bound independent payer checkout and the verified Base burn, Circle attestation, Stellar arrival and SPP shielding transaction. State that Receive #1 is one complete preserved checkout-to-Vault acceptance with `0.0499000 USDC` protected credit; Client A/B remain separate completed deposit graphs. |
 | 1:45–2:10 | Vault | Show only the private balance/note-count state after unlocking the preserved origin. Then show the private-only `.490000` evidence path and fresh payout signer. Never show the passphrase, seed, ciphertext or raw note opening. |
 | 2:10–2:40 | Gas Station | Say: “Your money doesn't have to be on Stellar to benefit from Stellar. You have USDC in your wallet but cannot send it because you don't have enough money in the right token to cover the gas fee. Tacenda uses Stellar to help you cover gas fees using the USDC you already have, without having to buy another token first.” Show explicit direct-XLM and bounded-USDC authorization converging on Stellar-funded LayerZero delivery. State that native ETH/tBNB is received; do not imply automatic refill, Stellar fee sponsorship of EVM gas or BNB USDC Pay/Receive. |
 | 2:40–3:00 | Architecture / limitations | Show the role-separation diagram. Close with why Stellar matters: it supplies confidential settlement, delegated receiving, protected Vault state and both accepted Gas Station delivery paths; CCTP alone would leave a public bridge/payment path. State Testnet, experimental SDK, partial gas preflight and correlation limitations. |
@@ -27,7 +27,7 @@ If the preserved browser profile is unavailable, replace the screen capture with
 5. Corrected fragmented private demo: `1.200000 USDC` Base + Ethereum settlement matching reviewed debits.
 6. Standard demo: historical `1.000000 USDC` public fragmented settlement.
 7. Private-only demo: historical `.490000 USDC` from private holdings.
-8. Receive checkout: Receive #1 arrival plus Client A/B deposit evidence; final shielding is pending.
+8. Receive checkout: Receive #1 complete checkout-to-Vault evidence plus Client A/B deposit evidence. Mention the Vault-first unlock sequence and the direct Receive inline unlock UX inconsistency.
 9. Gas Station: show XLM and bounded-USDC funding as two inputs to the same Stellar-powered LayerZero delivery, then show the native asset received.
 10. Privacy and limitations: show role separation, public exit graph, historical P2 limitation and unproven Receive note lineage.
 
@@ -130,7 +130,7 @@ Say the limitation:
 
 ## Screen 8 — Receive checkout and separate deposit evidence
 
-Show the request-bound independent payer checkout and the Receive #1 evidence first. The older [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) surface is a controlled Testnet evidence view, not a general invoice product.
+Show the request-bound independent payer checkout and the Receive #1 evidence first. The older [`/receive-test`](https://tacenda-theta.vercel.app/receive-test) surface is a controlled Testnet evidence view, not a general invoice product. For the preserved acceptance, show Vault unlocked first, then return to Receive and show the completed receipt without exposing the passphrase or note contents.
 
 Show Client A and Client B records:
 
@@ -141,7 +141,7 @@ Also show the Client A and Client B records as separate historical deposit evide
 
 Narration:
 
-> Receive #1 is a request-bound independent payer checkout: the Base burn, Circle attestation and `0.050000 USDC` Stellar arrival are verified. Client A and Client B add two historical receiving deposit graphs through independent receiving G identities. Final recipient-side shielding and Vault credit for Receive #1 are not yet verified, so the package does not claim a complete checkout-to-Vault journey or a later spend funded by a specific received note.
+> Receive #1 is a request-bound independent payer checkout: the Base burn, Circle attestation and `0.050000 USDC` Stellar arrival are verified, followed by a successful SPP shielding transaction encoding `0.0499000 USDC` of protected credit after the pool fee. Client A and Client B add two historical receiving deposit graphs through independent receiving G identities. The accepted sequence unlocked Vault first, returned to Receive and shielded the existing arrival. The direct Receive inline unlock still has a signer-discovery UX inconsistency, but no replacement signer or new payer transaction was used.
 
 ## Screen 9 — Gas Station, two inputs and one Stellar-powered delivery
 
@@ -208,7 +208,7 @@ Tacenda uses Stellar Testnet as the central confidential settlement layer and as
 
 ### Working product evidence
 
-The repository contains independently reconciled historical Testnet evidence for five distinct Private Pay journeys (`.130000`, historical P2 `.500000`, post-cancellation `.500000`, `.490000` private-only and corrected fragmented `1.200000`), one `1.000000` Standard payment, separate Client A/B receiving deposits, a partially accepted Receive #1 checkout and Gas Station customer workflows. The transaction ledger links source debits, Circle fees, Stellar operations, destination credits, contracts, hashes, explorers and implementation commits. Targeted route, accounting, smart-account and external-wallet tests pass at the documented checkpoint. Current browser screenshots, corrected-fragmented repeatability, complete Receive checkout-to-Vault completion and a complete receiving-to-spend lineage remain unverified.
+The repository contains independently reconciled historical Testnet evidence for five distinct Private Pay journeys (`.130000`, historical P2 `.500000`, post-cancellation `.500000`, `.490000` private-only and corrected fragmented `1.200000`), one `1.000000` Standard payment, separate Client A/B receiving deposits, one complete Receive #1 checkout-to-Vault acceptance and Gas Station customer workflows. The transaction ledger links source debits, Circle fees, Stellar operations, destination credits, contracts, hashes, explorers and implementation commits. Targeted route, accounting, smart-account and external-wallet tests pass at the documented checkpoint. Current public-deployment wallet replay, corrected-fragmented repeatability and a complete receiving-to-spend note lineage remain unverified.
 
 ### Code quality
 
@@ -216,4 +216,4 @@ Tacenda uses pinned upstream versions, integer raw-unit accounting, fail-closed 
 
 ### Current limitations
 
-Tacenda is Testnet-only and the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia through Stellar Testnet. The invoice preview is unavailable, Receive #1 remains pending final shielding/Vault credit, the historical P2 recipient was reused from the Standard route, the historical strict five-percent cap failed by two raw units, BNB stablecoin Pay/Receive is unsupported, gas awareness is incomplete, and browser-local encrypted identity recovery is not cross-device recovery. Public addresses, amounts, timing, CCTP burn/mint and pool activity remain correlation risks. No complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery or three-run completion claim for the open categories is made.
+Tacenda is Testnet-only and the USDC payment configuration covers Ethereum Sepolia, Base Sepolia and Arbitrum Sepolia through Stellar Testnet. The invoice preview is unavailable, Receive #1 is complete only in the preserved local/Testnet acceptance and still requires manual verification plus Vault-first unlock in the demonstrated sequence, the direct Receive inline unlock has a signer-discovery UX inconsistency, the historical P2 recipient was reused from the Standard route, the historical strict five-percent cap failed by two raw units, BNB stablecoin Pay/Receive is unsupported, gas awareness is incomplete, and browser-local encrypted identity recovery is not cross-device recovery. Public addresses, amounts, timing, CCTP burn/mint and pool activity remain correlation risks. No complete anonymity, universal unlinkability, production readiness, seed-phrase-only recovery or three-run completion claim for the open categories is made.

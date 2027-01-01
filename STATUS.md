@@ -2879,3 +2879,196 @@ UI `11/11`, gas retry `4/4`, gas preflight `10/10` and Pay `6/6` pass. The
 isolated render is layout evidence only; no live wallet signature or broadcast
 was performed, and real-passphrase continuation remains unverified in this
 turn.
+
+## Receive #1 MetaMask approval reconciled; burn prompt ready — 2027-01-01
+
+The preserved independent Base Sepolia payer browser was revalidated after the
+customer authorized the exact approval. Read-only chain evidence at
+`2027-01-01T05:49:38.815Z` showed Account 2
+`0xbAf228755E5D97112F6EfBf79E03d179eE534fdA` with `0.059974 USDC`,
+`0.000500 ETH`, and an exact `0.050006 USDC` allowance to the Circle
+TokenMessenger. The finalized approval is
+`0xbc2c7f90ae7cfa8c7ca1702231b62640b903437993607fc85cd0d65efd9f7bdc`,
+confirmed in Base Sepolia block `0x4ba0939` at `2027-01-01T05:40:53Z`,
+with receipt status `0x1`, exact Approval event amount `50006` units and
+actual gas fee `0.000001307922217987 ETH`.
+
+The checkout's read-only validation was rerun successfully, clearing the
+stale pre-finalization allowance error. The application then prepared the
+separate MetaMask burn prompt and stopped before confirmation. At
+`2027-01-01T05:54:08.166Z`, the deterministic payload was independently
+revalidated: Base domain `6`, Stellar domain `27`, `depositForBurnWithHook`,
+amount `50006` (`0.050006 USDC`), max CCTP fee `6` (`0.000006 USDC`), Fast
+threshold `1000`, Stellar forwarder bytes32 as both mint recipient and
+destination caller, and hook recipient
+`GDGP7TZ4PS3ANGQ7IN3BFLHOPOI6K2K7YMIEZF2K3WEGD2WSH52YSXTM` bound to
+request `receive-909d3dff-f5a7-41d4-80a9-bfc4f3f3f680`. No burn transaction
+has been submitted. Customer intervention is required only at the open
+MetaMask `Confirm` boundary for this exact burn.
+
+## Receive #1 burn failure reconciled; retry fail-closed — 2027-01-01
+
+The customer clicked Confirm on the prepared MetaMask burn prompt, after which
+the wallet reported failure and Tacenda displayed its generic checkout error.
+Read-only reconciliation completed at `2027-01-01T06:06:23.271Z` through
+`2027-01-01T06:11:17.863Z`:
+
+- No transaction hash was returned or retained; the payer latest and pending
+  nonce both remained `0x1`, and no matching pending transaction exists.
+- Account `0xbAf228755E5D97112F6EfBf79E03d179eE534fdA` still has
+  `0.059974 USDC`, `0.000500 ETH`, and exactly `0.050006 USDC` allowance to
+  the Circle TokenMessenger. The earlier approval remains reusable.
+- `eth_call` of the exact burn returned `0x`, and `eth_estimateGas` succeeded
+  with `0x1e1ab`; the CCTP calldata itself does not reproduce a contract
+  revert.
+- A 10,000-block Base Sepolia event scan found no new `DepositForBurn` for
+  the payer and no new approval. No CCTP message, attestation or burn receipt
+  exists.
+- The request-bound Stellar address exists but has zero USDC and only its
+  account/trustline setup history. There is no shielding or Vault credit.
+
+The payer account currently returns EIP-7702 delegation code
+`0xef010063c0c19a282a1b52b07dd5a65b58948a07dae32b`, delegating to MetaMask's
+Delegator implementation. The evidence therefore classifies this as a
+MetaMask delegated-account/sponsored-execution rejection before broadcast,
+not an on-chain revert. The exact raw wallet message cannot be recovered from
+the old generic UI state because it discarded the cross-realm provider error;
+the checkout now preserves wallet/RPC codes and transaction hashes when
+available.
+
+The focused correction in `frontend/src/components/ReceivingCheckout.tsx`
+now detects the EIP-7702 code during read-only validation, explains that this
+Receive checkout requires ordinary EOA execution, blocks authorization after
+failure, and does not request another approval or burn from the failed state.
+Focused Receive/provider/CCTP verification passed `39/39`; TypeScript and
+`git diff --check` also passed. No full regression suite, storage reset,
+identity replacement, approval, burn or other transaction was performed.
+
+Retry is not yet safe. The minimum wallet-side action is to revert the
+MetaMask smart-account setting for Base Sepolia (a wallet operation that may
+itself require a small testnet gas transaction), then revalidate the same
+request and allowance. Until that is done, do not authorize anything in the
+preserved browser.
+
+## Receive #1 EIP-7702 reassessment and execution-path correction — 2027-01-01
+
+The prior blanket EIP-7702 conclusion is superseded. Delegated code did not
+prove that ordinary `eth_sendTransaction` was impossible, and Tacenda did not
+recover the original raw wallet error. Receive no longer rejects solely from
+`eth_getCode`.
+
+Fresh read-only reconciliation at `2027-01-01T06:41:20.819Z` found Account 2
+`0xbAf228755E5D97112F6EfBf79E03d179eE534fdA` with `59974` raw (`0.059974`)
+USDC, `499812319927468` wei (`0.000499812319927468` ETH), exact TokenMessenger
+allowance `50006` raw (`0.050006` USDC), and latest/pending nonce `0x3`.
+Chain-head code is now `0x`. A finalized type-4 set-code transaction
+`0xfb57036f2d29677958def3d19c6e62d0e50e8485645238b654598b9dc3561044` at
+Base block `79316587` cleared the prior delegation; it is not a CCTP burn.
+There is no new payer-bound `DepositForBurn`; the request-bound Stellar
+address remains at `0.0000000` USDC with no shielding or Vault credit.
+
+The exact request-bound burn, simulated with Account 2 as `from`, returned
+`0x` and estimated `0x1e1ab` gas at `2027-01-01T06:45:09.192Z`. The earlier
+approval hash is also not a plain EOA-shaped transaction: it is type 2 from
+`0xb01caea8c6c47bbf4f4b4c5080ca642043359c2e` to
+`0xdb9b1e94b5b69df7e401ddbede43491141047db3`, with calldata containing the
+Account 2 approval. That proves wallet-side transformation for the approval,
+not that delegation caused the later burn failure.
+
+Historical receipts prove both shapes: Base Receive Client A succeeded
+through a type-2 wrapper call; Arbitrum Receive Client B succeeded as a
+type-2 direct hook call; historical private and Standard Pay burns succeeded
+as direct type-0 calls. The hook and delegated execution are therefore not
+standalone root causes. The concrete source difference was that Standard
+CCTP ran a bound-provider `eth_call` plus `eth_estimateGas` immediately before
+its burn prompt, while Receive only did configured gas preflight. Both use
+explicit provider binding, account/network checks, exact allowance checks and
+plain `eth_sendTransaction`; Tacenda calls no `wallet_sendCalls`, EIP-4337 or
+sponsorship API.
+
+The smallest correction removes the unsupported delegation block and adds the
+same final provider simulation to Receive. Structured wallet/RPC error and
+hash reporting remains, as does the post-failure revalidation gate. Focused
+verification passed `39/39`, TypeScript and `git diff --check`. No full suite,
+storage reset, identity replacement, approval, burn or wallet configuration
+change was performed. The existing Chrome view was visually inspected at
+`2027-01-01T06:46Z`: Receive #1 remains loaded with `0.050000 USDC`, Base
+Sepolia, fresh `0.050006` quote and MetaMask Account 2, with no prompt open.
+Next action is **Connect wallet and review**, then **Validate payment without
+signing**. Do not authorize an upgrade or a second approval; stop at the next
+valid burn prompt.
+
+## Receive #1 recipient verification correction — 2027-01-01
+
+The supplied burn and arrival were independently reconciled read-only. At
+`2027-01-01T07:12:40.300Z`, Base Sepolia and Circle Iris reported:
+
+- source burn `0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f`
+  is finalized with receipt status `0x1`, type `0x4`, outer target
+  `0xdb9b1e94b5b69df7e401ddbede43491141047db3`, and gas used `0x48902`;
+- the receipt contains an authenticated `DepositForBurn` emitted by the
+  configured TokenMessenger, with native Base USDC, depositor
+  `0xbAf228755E5D97112F6EfBf79E03d179eE534fdA`, gross `50006`, destination
+  domain `27`, Stellar forwarder mint recipient and destination caller, max fee
+  `6`, Fast finality `1000`, and the exact Receive #1 hook;
+- Iris status is `complete`, nonce
+  `0xdcc18ac23f7f1ba3f8461298120952fa7ebc7329f67fdd2dceadecb8d698e0e6`, and
+  the attested net is `50000` (`0.050000 USDC`); the existing Stellar arrival
+  remains `2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117`.
+
+The recipient failure was an application assumption, not a failed payment:
+the verifier required the outer transaction `to` to equal TokenMessenger. The
+MetaMask type-4 wrapper placed TokenMessenger in an internal call, so that
+check rejected a valid burn before inspecting the authenticated receipt event.
+
+The smallest correction is in `frontend/src/lib/cctp-runtime.ts` and
+`frontend/src/lib/cctp.mjs`: wrapper transactions are now accepted only when
+the configured TokenMessenger receipt event matches the Iris attestation on
+contract, token, depositor, amount, destination domain and messenger, caller,
+fee, finality and exact request-bound hook. Direct EOA calls retain their
+calldata and sender checks. Multiple matching burns are blocked as ambiguous;
+nonce usage and existing-credit checks remain unchanged.
+
+Focused CCTP, Receive request and Receive balance tests pass `34/34`; TypeScript
+and `git diff --check` pass. No payment, burn, approval, storage reset,
+identity replacement, shielding operation or Vault mutation was performed.
+The preserved request, receiving identity and Vault are ready for the manual
+recipient step: click **Verify received payment** again. Do not send another
+payment and do not click **Shield verified payment into Vault** until the
+updated verifier reports the existing burn as verified.
+
+## Submission documentation — Stellar customer-value correction — 2027-01-01
+
+The judge-facing documentation now connects customer problems directly to the
+Stellar capability that solves them. README, customer-value map, attribution,
+architecture, engineering decisions, journey index, capability matrix, rubric,
+demo narrative and Gas Station acceptance docs were updated.
+
+Gas Station wording now distinguishes the customer payment asset, Stellar's
+funding/treasury infrastructure, LayerZero transport and native ETH/tBNB
+received. Customer-funded XLM and bounded customer-funded USDC are documented
+as two inputs converging on the same Stellar-powered delivery path, with the
+USDC collection/delivery custody and non-atomic limits preserved. No runtime
+code, wallet state, storage, transaction or deployment was changed.
+## Receive #1 final acceptance — 2027-01-01
+
+The preserved Receive #1 request
+`receive-909d3dff-f5a7-41d4-80a9-bfc4f3f3f680` is now complete. The existing
+Base burn
+`0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f`, Stellar
+arrival
+`2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117` and SPP
+shielding transaction
+`137ed2e6dc923a269b2b319a4dc29c7b46a3b5bececc91514c794d132b904a86` are
+successful and independently reconciled. The shielding XDR contains
+`ext_amount=0.0500000` and `public_amount=0.0499000`; the `0.0001000 USDC`
+difference is the deployed SPP pool fee. The receiving G's public USDC balance
+is `0.0000000`, and the browser-local request/Activity record stores all three
+hashes with status `complete`.
+
+The successful manual sequence opened Vault first, unlocked the existing Vault,
+returned to Receive and shielded the existing verified arrival. The direct
+Receive inline unlock still has a signer-discovery UX inconsistency. No signer
+replacement, storage reset, new request, new payer transaction or additional
+wallet authorization was performed. Full evidence is in
+`docs/RECEIVE_1_ACCEPTANCE_2027-01-01.md`.

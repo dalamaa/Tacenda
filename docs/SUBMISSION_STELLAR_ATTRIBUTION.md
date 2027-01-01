@@ -20,8 +20,9 @@ services.
   so a customer can use a Private route without first moving all funds to
   Stellar.
 - A request-bound Receive checkout lets a payer use a supported EVM wallet
-  without receiving the recipient's primary wallet relationship. Final
-  Receive #1 shielding and Vault credit remain pending.
+  without receiving the recipient's primary wallet relationship. Receive #1
+  now has complete preserved checkout-to-Vault evidence; the direct Receive
+  inline unlock still has a separate signer-discovery UX inconsistency.
 - The USDC-funded Gas Station branch accepts an explicitly authorized bounded
   USDC charge from a supported EVM wallet; the Stellar treasury funds the
   LayerZero delivery with XLM. The direct-XLM branch explicitly requires the
@@ -75,7 +76,7 @@ These are different technologies with different roles:
 | Capability | Customer problem | Tacenda action | What Stellar makes possible | Customer gain | Verified evidence |
 | --- | --- | --- | --- | --- | --- |
 | Private Pay | Fragmented stablecoins and unnecessary public exposure | Allocate exact source fragments and choose Private settlement | SPP private notes, Stellar-side settlement and a fresh payout G | A narrower direct signer edge between primary holdings and merchant exit | [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md) and the linked payment reconciliations |
-| Private Receive | Receiving should not expose the primary wallet | Verify request-bound CCTP and route it through an independent receiving G | SPP delegated deposit separates receiving signer from primary note owner | A payer can use an external supported chain without receiving the primary wallet relationship | Client A/B deposits and partial Receive #1 evidence in [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md) |
+| Private Receive | Receiving should not expose the primary wallet | Verify request-bound CCTP, route it through an independent receiving G and shield the verified arrival | SPP delegated deposit separates receiving signer from primary note owner and creates the protected note | A payer can use an external supported chain without receiving the primary wallet relationship; the recipient receives `0.0499000 USDC` of protected credit from a `0.0500000 USDC` arrival after the pool fee | Client A/B deposits and complete Receive #1 evidence in [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md) and [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md) |
 | Private Vault | Protected balances need synchronization and recoverable spending | Encrypt local identity material, sync notes and withdraw through the payment lifecycle | Stellar/Soroban state, SPP notes and confidential-token foundation provide protected state | Protected balance inspection, spending, withdrawal and verified portable recovery milestone | [`SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md`](SUBMISSION_CUSTOMER_VALUE_STELLAR_MAP.md) and the portable Vault report |
 | Gas Station | Stablecoins are unusable when destination native gas is missing | Bind one refill, reconcile exact delivery and prevent duplicate GUID execution | Stellar funds the LayerZero source with XLM for both direct-XLM and bounded-USDC customer branches | Native ETH/tBNB arrives even when the customer paid with USDC and did not hold XLM | [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md) and [`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md) |
 | Standard fragmented payment | Funds are split and fee arithmetic is risky | Allocate raw units and execute public CCTP/transfer settlement | Stellar is intentionally not required | One exact public payment with an honest privacy boundary | Standard `1.000000 USDC` ledger evidence |

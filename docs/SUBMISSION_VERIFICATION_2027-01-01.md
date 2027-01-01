@@ -22,4 +22,14 @@ are different commands and checkpoints. Earlier records such as `162/162` and
 published full-suite result for this snapshot and retains both environment
 failures rather than relabeling them as passes.
 
-Automated tests verify source behavior and controlled fixtures. They do not prove that the current public deployment can connect to a wallet, access a browser-local Vault, or complete an unrecorded financial journey. Historical Fragmented Private #1 includes one reconciled live Ethereum Sepolia customer execution; that does not claim a current public-browser replay. The current Receive #1 chain evidence is independently reconciled through Stellar arrival; shielding into the recipient Vault remains pending.
+Automated tests verify source behavior and controlled fixtures. They do not prove that the current public deployment can connect to a wallet, access a browser-local Vault, or complete an unrecorded financial journey. Historical Fragmented Private #1 includes one reconciled live Ethereum Sepolia customer execution; that does not claim a current public-browser replay. Receive #1 now has one independently reconciled complete local/Testnet checkout-to-Vault acceptance in the preserved browser profile; it used the safe Vault-first unlock sequence and is documented separately from public-deployment availability. The direct Receive inline unlock's signer-discovery inconsistency remains a UX finding, not an unverified shielding stage.
+
+## Receive #1 live acceptance addendum
+
+The preserved request `receive-909d3dff-f5a7-41d4-80a9-bfc4f3f3f680` is saved as
+`complete` with the Base burn, Stellar arrival and SPP shielding hashes. The
+shielding transaction succeeded from the independent receiving G, encoded
+`0.0499000 USDC` as its SPP `public_amount` after the `0.0001000 USDC` pool fee,
+and left the receiving G's public USDC balance at zero. This is a verified
+customer acceptance, not a new test run or a claim about the public Vercel
+wallet-connected deployment. See [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md).

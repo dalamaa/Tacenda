@@ -47,7 +47,7 @@ volume, liquidity-growth or acquisition result is claimed.
 | What Tacenda does | Tacenda creates a request-bound receiving G and independent payer checkout, verifies the payer's authenticated CCTP burn and attestation, and routes the Stellar arrival toward a protected deposit. |
 | What Stellar makes possible | Stellar SPP supports the delegated boundary where the receiving G signs the public deposit while the primary note owner remains the protected note recipient. |
 | What the customer gains | The payer can use a supported EVM wallet without receiving the customer's primary wallet relationship; the customer gets a receiving identity designed for shielding into protected state. |
-| Verified evidence | Client A and Client B are reconciled receiving deposit graphs. Receive #1 has a verified Base burn, Circle attestation and `0.050000 USDC` Stellar arrival; final shielding and Vault credit remain pending. See [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md). |
+| Verified evidence | Client A and Client B are reconciled receiving deposit graphs. Receive #1 is a complete preserved checkout-to-Vault journey: Base burn, `0.050000 USDC` Stellar arrival and shielding transaction encoding a `0.0499000 USDC` protected credit. See [`SUBMISSION_JOURNEY_INDEX.md`](SUBMISSION_JOURNEY_INDEX.md) and [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md). |
 
 ## Private Vault
 

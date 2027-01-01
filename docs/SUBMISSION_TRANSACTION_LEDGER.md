@@ -156,6 +156,33 @@ and one Ethereum Sepolia customer route execution**. This run qualifies under
 Pay Privately and corrected fragmented payments. It does not complete either
 three-run category by itself.
 
+## Demo 7 — Receive #1 independent checkout-to-Vault, `.050000 USDC`
+
+Customer journey: a Base Sepolia payer uses the preserved request-bound
+checkout → Circle CCTP → Stellar mint/forward → independent receiving G → SPP
+shielding into the protected note owner. This is one complete Receive journey;
+it is distinct from the earlier Client A and Client B receiving deposit graphs.
+
+| Stage | Source / destination | Amount and result | Evidence |
+| --- | --- | --- | --- |
+| Base source burn | Preserved Receive #1 payer → Stellar domain 27 | `0.050006 USDC` gross; `0.000006 USDC` CCTP reserve; `0.050000 USDC` net arrival | [`0x868751…412f`](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f) |
+| Stellar mint/forward | CCTP forwarder → request-bound receiving G `GDGP7TZ4…YSXTM` | Successful `mint_and_forward`; `0.0500000 USDC` public arrival; Horizon fee `58536` stroops | [`2d9fb760…f117`](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117) |
+| SPP shielding | Receiving G → SPP USDC pool | Successful `transact`; `ext_amount=0.0500000 USDC`, `public_amount=499000` seven-decimal units = `0.0499000 USDC`; `0.0001000 USDC` pool fee; Horizon fee `9986372` stroops | [`137ed2e6…4a86`](https://stellar.expert/explorer/testnet/tx/137ed2e6dc923a269b2b319a4dc29c7b46a3b5bececc91514c794d132b904a86) |
+| Final public balance | Receiving G | `0.0000000 USDC` remains after shielding; no second shielding transaction appears in the account history | [Receiving G account](https://stellar.expert/explorer/testnet/account/GDGP7TZ4PS3ANGQ7IN3BFLHOPOI6K2K7YMIEZF2K3WEGD2WSH52YSXTM) |
+
+The saved browser request is `complete` and stores the source burn, Stellar
+arrival and SPP settlement hashes. The settlement recovery checkpoint binds
+the same three hashes and reuses the saved deposit hash on a resume, so the
+existing evidence is exact-once. The customer completed this accepted journey
+by unlocking Vault first, returning to Receive and authorizing shielding of
+the existing arrival. The direct Receive inline unlock's signer-discovery
+inconsistency remains a UX finding; no replacement signer was created.
+
+Verdict: **LIVE VERIFIED for one preserved independent checkout-to-Vault
+journey**. This is a historical/local Testnet acceptance, not a claim that the
+public Vercel deployment has just repeated the wallet-connected flow. Full
+reconciliation details are in [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md).
+
 ## Recovery evidence — isolated Brave Path A, no new transaction
 
 On 2026-12-31, the encrypted identity backup was imported into a separate

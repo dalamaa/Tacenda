@@ -1,7 +1,12 @@
 # MetaMask Account 2 provider-binding correction — 2027-01-01
 
-Status: **LOCALLY VERIFIED THROUGH THE FIRST METAMASK TRANSACTION PROMPT;
-NO APPROVAL OR BURN SUBMITTED**.
+Status: **HISTORICAL CHECKPOINT — SUPERSEDED BY RECEIVE #1 FINAL ACCEPTANCE**.
+
+This provider-binding checkpoint predates the preserved Receive #1 completion.
+The final request, arrival and shielding evidence are in
+[`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md). The
+correction remains part of the source history; its earlier “no burn submitted”
+status is not the current Receive status.
 
 ## Scope preserved
 
@@ -119,9 +124,10 @@ estimate was `0x1e1ab` at `0x5b8d80` wei (`0.000000739842 ETH` before any
 Base L1 data-fee component). MetaMask shows this customer prompt as paid by
 MetaMask and includes smart-account activation.
 
-The valid MetaMask burn prompt is open and no burn has been confirmed. CCTP
-attestation, Stellar arrival, shielding and final Vault credit remain pending
-customer authorization and subsequent settlement.
+At this historical checkpoint, the valid MetaMask burn prompt was open and no
+burn had been confirmed. That statement is superseded by the final Receive #1
+acceptance record; the later existing burn, arrival and shielding hashes are
+listed there.
 
 ## Focused verification
 

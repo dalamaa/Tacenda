@@ -8,6 +8,17 @@ reconciliation document, not a score or a product claim beyond the referenced
 scope. The investigation was read-only: no wallet authorization, transaction,
 deployment, dependency upgrade or browser-storage change was performed.
 
+## Final Receive #1 status supersession
+
+The earlier finding below predates the preserved Receive #1 completion. The
+existing Base burn, Stellar arrival and SPP shielding transaction are now
+independently reconciled, the request is saved as `complete`, and one complete
+checkout-to-Vault journey is counted. The successful manual sequence opened
+Vault first, then returned to Receive. The direct Receive inline unlock's
+signer-discovery error remains a UX inconsistency; no replacement signer was
+created. Current hashes and accounting are in
+[`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md).
+
 ## Executive finding
 
 The review was correct that several technical boundaries were too easy to miss.
@@ -26,7 +37,7 @@ The most important factual conclusions are:
 | Gas Station economics | **Agree with the concern** | The strongest USDC refill collected `0.001000 USDC` while the treasury spent `0.4645475 XLM`, plus relayer costs. This is Testnet evidence and is not cost-recovery or sustainable-pricing evidence. |
 | Privacy | **Agree with the correlation warning** | Private settlement reduces a direct primary-note-owner-to-merchant signer edge. It does not hide the public source graph, amounts, timing, payout address, pool events or operator visibility. |
 | Historical defects | **Partially agree** | P2's cap failure, reused merchant, fee-line omission and Vault-selection issue are real historical findings. The current published source includes targeted corrections for allocation, selection, provider binding, recovery and exact-once Gas Station delivery, but current public-browser replay is not claimed. |
-| Receive completion | **Agree** | Client A/B deposit graphs and Receive #1 Stellar arrival are genuine evidence. Complete independent checkout-to-Vault journeys remain `0`; Receive #1 shielding and Vault credit are not verified. |
+| Receive completion | **Superseded by final acceptance** | Client A/B deposit graphs remain genuine component evidence. Receive #1 now has a complete preserved checkout-to-Vault graph with `0.0499000 USDC` protected credit. The earlier zero-count/arrival-only statement is historical; the direct Receive inline unlock inconsistency remains disclosed. |
 | Dependency security | **Agree** | The current installed tree reports `32` audit findings: `1` critical, `28` high and `3` moderate. No dependency remediation was applied in this pass. |
 
 ## 1. Why Stellar matters to Gas Station
@@ -100,7 +111,7 @@ component operations are shown separately.
 | External USDC source burns into Private Stellar settlement | Seven source burns and seven corresponding Circle-attested Stellar arrivals across P1, P2, post-cancellation and corrected Fragmented Private #1: `1 + 2 + 2 + 2`. | The four ledger records and linked Circle Iris/Stellar transactions. The private-only `.490000` journey starts from existing private notes and is not counted as an inbound arrival. |
 | Private SPP deposits | Seven private-route deposits: `1 + 2 + 2 + 0 + 2` across P1, P2, post-cancellation, private-only and corrected Fragmented Private #1. | The linked Stellar transactions in the ledger and reconciliations. |
 | Private withdrawals and outbound CCTP exits | Five private withdrawals/outbound burns, one for each completed Private Pay outcome. | P1/P2/post-cancellation/private-only/Fragmented Private #1 evidence. |
-| Independent Receive arrivals | Three distinct external-to-Stellar arrivals totaling `.550000 USDC`: Client A `.200000`, Client B `.300000`, Receive #1 `.050000`. Client A/B reached SPP deposits; Receive #1 has not reached verified shielding. | [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md), [`METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md`](METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md) and README Receive evidence. |
+| Independent Receive arrivals | Three distinct external-to-Stellar arrivals totaling `.550000 USDC`: Client A `.200000`, Client B `.300000`, Receive #1 `.050000`. Client A/B reached SPP deposits; Receive #1 now also has verified shielding with `.0499000 USDC` protected credit. | [`SUBMISSION_TRANSACTION_LEDGER.md`](SUBMISSION_TRANSACTION_LEDGER.md), [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md) and README Receive evidence. |
 | Accepted Gas Station source executions | Three confirmed Soroban `send_gas_drop` source transactions: two customer-funded XLM and one treasury-funded XLM for the bounded-USDC branch. | Arbitrum [`b0c81188…08cc`](https://stellar.expert/explorer/testnet/tx/b0c81188236624c1cc3ad965f1c1cf74afae6ccfbf1d32a9756ff713a7408cc2), BNB [`df03f8f8…565f`](https://stellar.expert/explorer/testnet/tx/df03f8f861cad31ff7d537f5c7318e9ac63b9ac8b98879df95569dd4ee7565f0), USDC-funded [`8e8764b9…a4e079`](https://stellar.expert/explorer/testnet/tx/8e8764b9461d7b5ed47ec4a355fda11288a47e3b88be396623726b04a8a4e079). |
 | Native gas delivered through Stellar-funded LayerZero | Arbitrum customer-XLM: `.000005 ETH`; BNB customer-XLM: `.00001 tBNB`; Arbitrum bounded-USDC: `.000005 ETH`. Each has one matching receiver event and consumed GUID. | [`GAS_STATION_CUSTOMER_ACCEPTANCE.md`](GAS_STATION_CUSTOMER_ACCEPTANCE.md) and [`GASLESS_USDC_IMPLEMENTATION_2026-12-30.md`](GASLESS_USDC_IMPLEMENTATION_2026-12-30.md). |
 
@@ -156,7 +167,7 @@ margin; none is claimed or added here.
 | Observer | Directly visible | Protected or separated | Remaining linkability |
 | --- | --- | --- | --- |
 | Merchant in Private Pay | Merchant address, exact received amount and destination-chain receipt; the merchant does not receive the primary EVM funding wallet as the public settlement signer in the demonstrated private route. | The SPP note owner and the fresh payout signer are distinct roles. | Amount, timing, payout address history, destination and public CCTP exit remain visible. |
-| Payer in Receive | Request-bound receiving G and the public payment request; payer can use a supported EVM wallet and does not receive the recipient's Vault credentials or primary Stellar wallet. | The receiving signer G is separate from the protected primary note owner; SPP delegated deposit binds those roles. | The receiving G, source burn, amount, timing, Stellar arrival and SPP deposit are public. Final Receive #1 shielding is not verified. |
+| Payer in Receive | Request-bound receiving G and the public payment request; payer can use a supported EVM wallet and does not receive the recipient's Vault credentials or primary Stellar wallet. | The receiving signer G is separate from the protected primary note owner; SPP delegated deposit binds those roles. | The receiving G, source burn, amount, timing, Stellar arrival and SPP deposit are public. Receive #1 shielding is verified; the protected note contents remain private. |
 | Public chain observer | Source wallet, approvals, CCTP burns/mints, Circle messages, Stellar arrivals, funding G, SPP public event envelopes, payout G, amounts, timing and destination activity. | SPP encrypted note contents, openings, commitments and exact private note lineage are not exposed as ordinary Horizon asset-balance changes. | Amount/timing correlation, repeated identity use, pool activity and operational patterns remain inferable. A fresh G is not an anonymity proof. |
 | Relayer/service operator | Customer address, bounded authorization, request state, source/destination, collection and delivery status, and treasury source for the USDC Gas Station path. | Browser secrets are not placed in the repository; the USDC branch is explicitly custodial and non-atomic. | The operator can observe and potentially misdirect/fail to refund within the stated server/key trust boundary. |
 
@@ -183,7 +194,7 @@ that requirement.
 | Over-approval | Ethereum in corrected Fragmented Private #1 was manually approved for `1.300000 USDC`, while `0.803341` was consumed and `0.496659` remained. | The Base approval was exact and current review code binds approval amount to the reviewed leg; the residual was not silently consumed and no revocation was submitted. | **Historical authorization boundary / evidence limitation.** Residual allowance remains a customer-controlled on-chain state; do not call it consumed cost or claim that a later receipt revoked it. |
 | Wrapped CCTP verification | Outer-transaction-only target checks can reject a legitimate wrapper/delegated provider call. | Published commit [`fd82370`](https://github.com/dalamaa/Tacenda/commit/fd8237025c99f31e673dcd30943780c2e3f15156) binds the selected provider and authenticates the configured TokenMessenger `DepositForBurn` event against the request. Focused CCTP/Receive/provider tests are `34/34` in the published snapshot. | **Corrected and automated-test verified; current public-browser wrapper acceptance remains unverified.** |
 | Gas Station duplicate delivery | The historical native-drop experiment did not provide the product-level packet-consumption boundary. | The published value-bearing receiver in `GasStationReceiver.sol` checks trusted peer, exact amount/recipient, consumes GUID once and forwards atomically. Commit [`375d799`](https://github.com/dalamaa/Tacenda/commit/375d799b4060b49c39e77f4901ea447836c17008) contains the route proof; [`0c156a6`](https://github.com/dalamaa/Tacenda/commit/0c156a6cb6e7a01f169265513aa7c4326bd7f663) records BNB customer acceptance. Solidity tests and three live Testnet deliveries found one event and one credit per GUID. | **Corrected and live verified for accepted Arbitrum/BNB routes.** Automatic resend and production-scale retry guarantees are not claimed. |
-| Receive completion | Client A/Base and Client B/Arbitrum deposits are real; Receive #1 has verified Base burn, attestation and `.050000 USDC` Stellar arrival. | Current README, capability matrix and request implementation stop the claim at arrival. The recipient must import the source burn and explicitly shield; no final Receive #1 shield/Vault credit evidence is published. | **Evidence reconciliation, not a completed feature.** Complete independent checkout-to-Vault journeys remain `0`. |
+| Receive completion | Client A/Base and Client B/Arbitrum deposits are real; Receive #1 has verified Base burn, attestation, `.050000 USDC` Stellar arrival and SPP shielding. | The final acceptance record links the three transactions and saved `complete` request. The accepted manual sequence opened Vault first; the direct Receive inline unlock remains a UX inconsistency. | **One completed acceptance.** Complete independent checkout-to-Vault journeys are `1`; later note-level receiving-to-spend lineage remains unproven. |
 
 ## 6. Contradictory or stale documentation
 
@@ -195,7 +206,7 @@ that requirement.
 | Test totals `162/162`, `31/31`, `34/34` and `165/167` | These are different dated scopes: `162/162` was an earlier full bundle, `31/31` a Pay/lifecycle focused bundle, `34/34` the current CCTP/Receive/provider focused suite and `165/167` the later full snapshot with two environment failures. None should be substituted for another. |
 | Missing contract identifier table | A judge-facing identifier table was added to the README and the full configuration table remains in `SUBMISSION_TRANSACTION_LEDGER.md`. |
 | Confidential Tokens attributed as the Private route | The published attribution already distinguishes Confidential Tokens from SPP: it is an isolated confidential-token foundation, not proof of the SPP route and not a replacement for SPP. Full current receive-to-spend integration remains partial. |
-| Receiving/shielding described as complete | Current documents distinguish Client A/B completed deposit graphs, Receive #1 arrival and incomplete final shielding. No complete checkout-to-Vault count is claimed. |
+| Receiving/shielding described as complete | Current documents distinguish Client A/B component graphs from the one complete Receive #1 checkout-to-Vault acceptance and disclose the direct Receive inline unlock inconsistency. |
 
 ## 7. npm vulnerabilities and runtime compatibility
 
@@ -255,7 +266,8 @@ The evidence supports the following blockers without adding speculative ones:
 - Testnet-only operation; no production treasury, relayer, pricing or key
   management claim.
 - Current public-browser wallet replay is not claimed for the historical Pay
-  results, and Receive #1 still lacks final shielding/Vault credit.
+  results. Receive #1 has completed in the preserved local/Testnet profile,
+  while the public Vercel wallet-connected replay remains unclaimed.
 - The bounded-USDC Gas Station branch is custodial and non-atomic; treasury
   replenishment and sustainable pricing are not implemented.
 - Gas Station fee-bump and sponsored-reserve mechanisms are not implemented;

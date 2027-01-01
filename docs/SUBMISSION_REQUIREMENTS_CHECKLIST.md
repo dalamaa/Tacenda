@@ -31,7 +31,8 @@ Checked: 2027-01-01. Source: the [official Stellar Hacks: Full Orbit event page]
 - [x] Testnet-only status and incomplete/simulated boundaries are explicit.
 - [x] Component transactions are not counted as separate customer journeys.
 - [x] The historical strict-cap failure and reused recipient are disclosed.
-- [x] Receive #1 is labeled partial until shielding and final Vault credit are verified.
+- [x] Receive #1 is now recorded as one complete checkout-to-Vault acceptance, with the Vault-first unlock sequence and all three transaction hashes in [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md).
+- [x] The direct Receive inline unlock inconsistency is disclosed as a UX finding; no replacement signer or storage reset was used.
 - [x] BNB native Gas Station is separated from unsupported BNB stablecoin Pay/Receive.
 - [ ] Confirm the final DoraHacks Build submission and any external form fields.
 - [ ] Add a real demo video only if an accessible recording is produced and reviewed.

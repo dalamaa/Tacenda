@@ -150,6 +150,40 @@ flowchart LR
 
 The receiving G is not the primary note owner. Client A and Client B prove this public deposit boundary on Testnet. They do not, by themselves, prove that the exact notes later funded the `.490000` withdrawal.
 
+### Receive #1 accepted execution
+
+The preserved Receive #1 request completed the full customer graph:
+
+```mermaid
+sequenceDiagram
+  participant P as Base payer
+  participant C as Circle CCTP
+  participant G as Independent receiving G
+  participant S as Stellar SPP pool
+  participant V as Protected Vault note owner
+
+  P->>C: Burn 0.050006 USDC
+  C->>G: Mint/forward 0.050000 USDC
+  G->>S: Public SPP input 0.050000 USDC
+  S-->>V: Protected note amount 0.0499000 USDC
+```
+
+The source burn, Stellar mint/forward and shielding transaction are
+`0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f`,
+`2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117` and
+`137ed2e6dc923a269b2b319a4dc29c7b46a3b5bececc91514c794d132b904a86`.
+The shielding XDR records `ext_amount=0.0500000` and
+`public_amount=0.0499000`; the difference is the deployed `0.0001000 USDC`
+SPP pool fee. The receiving G's public USDC balance is zero after shielding,
+and its account history contains one shielding transaction after the arrival.
+The request and Activity record persist all three hashes as `complete`.
+
+The manual acceptance opened the Vault first, then returned to Receive and
+shielded the existing arrival. The direct Receive inline unlock still reports
+a saved withdrawal-signer inconsistency in this browser state. That is a
+documented UX/recovery boundary, not a reason to create a replacement signer,
+weaken withdrawal authorization or rerun the payer leg.
+
 ## Spending existing private holdings
 
 ```mermaid

@@ -6,13 +6,30 @@ Network policy: Testnet only; no customer transaction, browser-storage reset, id
 
 ## 2027-01-01 addendum
 
-Receive #1 now has independently reconciled Base burn, Circle Iris completion
-and Stellar arrival evidence for `0.050000 USDC`. The recipient-side verifier
-was corrected to authenticate the configured TokenMessenger `DepositForBurn`
-event inside a MetaMask wrapper transaction rather than requiring the outer
-transaction destination to equal TokenMessenger. Final SPP shielding and Vault
-credit have not been verified, so this remains a partial Receive acceptance and
-does not change the complete checkout-to-Vault count of zero. See the
+### Final Receive #1 acceptance supersedes the earlier partial status
+
+The preserved request is now complete. The Base burn
+[`0x868751…412f`](https://sepolia.basescan.org/tx/0x868751edaafc0340c5154f625a5446ad018f4aee6fb655a17a43c1ca6718412f),
+Stellar arrival
+[`2d9fb760…f117`](https://stellar.expert/explorer/testnet/tx/2d9fb7604d5b33d161f6587c154d51aed469ab2951e6a87238f98f8ea4e0f117) and
+SPP shielding
+[`137ed2e6…4a86`](https://stellar.expert/explorer/testnet/tx/137ed2e6dc923a269b2b319a4dc29c7b46a3b5bececc91514c794d132b904a86) are
+successful. The shielding XDR encodes `0.0499000 USDC` as the protected
+credit after the `0.0001000 USDC` pool fee. The browser-local request and
+Activity record are saved as `complete`. The accepted manual sequence opened
+Vault first and then returned to Receive; the earlier direct Receive unlock
+error remains a UX inconsistency and was not bypassed with a replacement
+signer. See [`RECEIVE_1_ACCEPTANCE_2027-01-01.md`](RECEIVE_1_ACCEPTANCE_2027-01-01.md).
+
+The following earlier text is retained as a historical checkpoint and is
+superseded by the final acceptance above. At that checkpoint, Receive #1 had
+independently reconciled Base burn, Circle Iris completion and Stellar arrival
+evidence for `0.050000 USDC`. The recipient-side verifier was corrected to
+authenticate the configured TokenMessenger `DepositForBurn` event inside a
+MetaMask wrapper transaction rather than requiring the outer transaction
+destination to equal TokenMessenger. Final SPP shielding and Vault credit were
+then still unverified; that historical partial status no longer controls the
+current count. See the
 [journey index](SUBMISSION_JOURNEY_INDEX.md) and
 [provider correction](METAMASK_PROVIDER_BINDING_CORRECTION_2027-01-01.md).
 
@@ -112,7 +129,7 @@ private-only payments are variants of Pay Privately.
 | Major capability | Verified | Target | Remaining | Interpretation |
 | --- | ---: | ---: | ---: | --- |
 | Pay Privately | 5 | 3 | 0 | P1, historical P2, the distinct post-cancellation payment, private-only and corrected Fragmented Private #1 completed private settlements. P2 is not a corrected-cap pass. |
-| Receive Privately | 0 | 3 | 3 | Zero complete checkout-to-Vault journeys are claimed, not zero receiving evidence: Client A/B are deposit graphs and Receive #1 is partially accepted through Stellar arrival. |
+| Receive Privately | 1 | 3 | 2 | One complete preserved checkout-to-Vault journey is verified for Receive #1. Client A/B remain separate deposit graphs and are not counted as complete checkout journeys. |
 | Fragmented payments with verified limits | 1 | 3 | 2 | Corrected Fragmented Private #1 matched the reviewed integer caps exactly; P2 remains excluded after its two-raw-unit cap overrun. |
 | USDC-funded gas refill + payment | 1 | 3 | 2 if practical | `d5129b5`; limited custodial Testnet scope. |
 | XLM-funded gas refill + payment | 2 | 3 | 1 if practical | `c68dc09` Arbitrum + Standard payment and `0c156a6` BNB + native transfer. |
@@ -128,7 +145,7 @@ executable while BNB stablecoin Pay/Receive remains unsupported.
 | Public deployed surface | LIVE VERIFIED | Current alias and `/receive-test` are HTTP reachable and the deployment status is successful. Rendered browser flow remains unverified on the public origin. |
 | Pay Privately / cross-chain private settlement | LIVE VERIFIED for five distinct historical completed journeys; IMPLEMENTED BUT LIVE UNVERIFIED for the current deployed interaction | P1, historical P2, the separate post-cancellation payment, private-only and corrected Fragmented Private #1 have successful private settlement graphs. P2’s strict utilization rule failed historically and P2 used a reused merchant address, so it does not count toward corrected fragmented-cap acceptance. No current-deployment browser execution was performed in this audit. |
 | Standard fragmented payment | LIVE VERIFIED for one historical execution; IMPLEMENTED BUT LIVE UNVERIFIED for current interaction | The exact merchant transfer and CCTP mint are reconciled. It is a separate public route. |
-| Receive Privately | LIVE VERIFIED as two historical deposit graphs plus one partial request-bound checkout; INCOMPLETE as the major customer capability | Client A and B each have successful CCTP arrival and SPP deposit records. Receive #1 adds a verified Base burn, attestation and Stellar arrival. No complete checkout-to-Vault execution is claimed; final shielding/Vault credit remains pending. |
+| Receive Privately | LIVE VERIFIED as two historical deposit graphs plus one complete request-bound checkout-to-Vault acceptance | Client A and B each have successful CCTP arrival and SPP deposit records. Receive #1 adds a verified Base burn, attestation, Stellar arrival and SPP shielding transaction encoding the `0.0499000 USDC` protected credit. The direct Receive inline unlock remains a UX inconsistency; the accepted sequence used Vault-first unlock. |
 | Adaptive allocation | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | The planner is implemented and targeted tests cover it. Adaptive live execution was not used or verified. |
 | Transaction recovery and duplicate prevention | IMPLEMENTED AND AUTOMATED-TEST VERIFIED | Stage/hash persistence, replacement observation and consumed CCTP nonce checks are covered by source and regression evidence; no current live recovery run is claimed. |
 | Private note lineage from receiving to `.490000` spend | INCOMPLETE | Deposits and private-only spend are separately successful; the exact notes that funded the withdrawal are not demonstrated. |
@@ -183,18 +200,25 @@ Remaining documentation assets to capture manually are listed in [SUBMISSION_DEM
 
 ## 8. Final customer acceptance gate
 
-The application should not be presented as an integrated receiving-to-spending product until a customer can complete, in one preserved Testnet browser profile and with no synthetic state:
+The Receive checkout-to-Vault gate is now complete for one preserved Testnet
+browser profile. The broader receiving-to-spending lineage gate remains open
+because the exact received note later spent is not proven. The accepted Receive
+sequence was:
 
-1. Prepare or unlock the existing primary private identity.
+1. Open Vault and unlock the existing primary private identity.
 2. Run Client A and Client B with genuinely independent payer wallets, verifying source chain, wallet address, amount, fee and approval boundary before authorization.
 3. Observe each CCTP burn, Stellar mint/forward and delegated SPP deposit.
 4. Synchronize the Vault and record note count, private balance and ledger evidence without exposing secrets.
 5. Start a new private payment, confirm a fresh payout identity distinct from the note owner, review exact debit/fees/recipient and complete `.490000` or another approved Testnet amount.
 6. Verify that the private withdrawal, outbound CCTP burn, destination mint and recipient credit reconcile exactly.
 7. Refresh, reopen history and confirm exact-once receipt/recovery behavior.
-8. Capture clean-console behavior through Pay → Vault → Pay and the required responsive viewports.
+8. Return to Receive, shield the existing verified arrival and confirm the saved Activity receipt.
+9. Capture clean-console behavior through Pay → Vault → Pay and the required responsive viewports.
 
-Until this gate is completed, label receiving and private spending as separate verified capabilities with an incomplete integrated journey.
+The direct Receive inline unlock inconsistency remains a material UX finding,
+but it does not invalidate the verified Receive #1 chain graph or its saved
+receipt. Continue to label the later receiving-to-spend note lineage as
+unproven.
 
 ## 9. Prioritized submission checklist
 
